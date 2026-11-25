@@ -70,6 +70,10 @@ def _unique_object(pairs):
     return result
 
 
+#: The newest PinList minor this reader knows; a newer one warns.
+NEWEST_PIN_LIST_MINOR = 2
+
+
 def _pin_list_version(value):
     # Same governed sidecar policy as chiplet-spec, with legacy integer 1.
     # Importing the reference reader here would require PyYAML in KiCad's GUI.
@@ -78,8 +82,10 @@ def _pin_list_version(value):
     match = re.fullmatch(r"([0-9]+)\.([0-9]+)(?:\.[0-9]+)?", value) if isinstance(value, str) else None
     if match is None or match[1].lstrip("0") != "1":
         raise PadDomainError("Unsupported source PinList version %r" % value)
-    if match[2].strip("0"):
-        warnings.warn("Reading newer PinList minor version %s as 1.0" % value,
+    if int(match[2]) > NEWEST_PIN_LIST_MINOR:
+        warnings.warn("Pin list version %s is newer than 1.%d, the newest this reader "
+                      "knows. It is read as 1.%d."
+                      % (value, NEWEST_PIN_LIST_MINOR, NEWEST_PIN_LIST_MINOR),
                       UserWarning, stacklevel=3)
 
 
