@@ -194,12 +194,12 @@ def test_coincident_repeated_pin_names_are_ambiguous():
 
 
 @pytest.mark.parametrize("version", [1, "1.0", "1.0.1", "01.00.03",
-                                     "1.1", "1.2", "1.2.3", "01.02"])
+                                     "1.1", "1.2", "1.2.3", "01.02", "1." + "0" * 5000 + "2"])
 def test_supported_source_pin_list_versions(version):
     doc = document()
     doc["die"]["pin_list"]["version"] = version
     with warnings.catch_warnings():
-        warnings.simplefilter("error")  # 1.2 is the newest it knows: read silently.
+        warnings.simplefilter("error")  # Minors 0 to 2 read silently.
         assert decode_domains(json.dumps(doc), "U1", "attachment")
 
 
@@ -211,7 +211,8 @@ def test_unsupported_source_pin_list_versions(version):
         decode_domains(json.dumps(doc), "U1", "attachment")
 
 
-@pytest.mark.parametrize("version", ["1.3", "1.3.0", "1.10", "01.03"])
+@pytest.mark.parametrize("version", ["1.3", "1.3.0", "1.10", "01.03",
+                                     "1." + "9" * 5000])
 def test_newer_source_pin_list_minor_warns_and_accepts(version):
     doc = document()
     doc["die"]["pin_list"]["version"] = version
