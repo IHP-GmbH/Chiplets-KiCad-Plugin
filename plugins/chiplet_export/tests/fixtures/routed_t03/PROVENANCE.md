@@ -10,6 +10,14 @@ A second compute gave the same bytes. `--report-pair` checks that the masked
 `inputs/export.json` gives the same oracle as the report the run wrote, whose
 sha256 was `6b89739002d5d8c7c69fc46a0331e0ab12b16e757f416bc77ad4ee4f3796afbf`.
 
+The two pin lists were computed again when the sidecar began to keep each
+pin's role and direction, in the same image, from the plugin at commit
+`4aa260b6ebf47d70f363daad008daad03bc4743e`, with the same command but no `--report-pair`; the
+masked `inputs/export.json` is unchanged. A second compute gave the same
+bytes. The other five outputs came out byte for byte as before, and the two
+pin lists differ from the first run's only by the added `role` and
+`direction` keys. `oracle/run.json` is this second run's record.
+
 Inputs (sha256):
 
 - `inputs/cf_typical_03_from_schematic.draft.kicad_pcb` `3e6e7d1d17c1a30f753c955041432d4c447c1a00bfc43291c270ed3b1ca29d90`
@@ -21,8 +29,8 @@ Inputs (sha256):
 
 Outputs, `oracle/` (sha256):
 
-- `U1_pins.json` `9c3cfb686a46c8636401474451105e1a74db7cdff8189410b41e3f4d3c4e544c`
-- `U2_pins.json` `caadb192db60bbaaa50631180ec77b6f96490e30ebbe78ef2891c6dd82d2eea7`
+- `U1_pins.json` `82dcc2474ecf7378f65dbbc9ad2134d53f455820f0e09e42079655eead97c389`
+- `U2_pins.json` `ac17eb645cfbfd00dc4cc4114913e7744a721b9f749b1eb8d6990eff996c9981`
 - `cf_typical_03_from_schematic.draft.chiplet` `e0b6d45649f8acd35302add4dc1f74949098be68a57645755a750ab9b764ff0e`
 - `counts.json` `3f212a8c037517194c36ae9d3f28aa9b74445ed57b3449756ad82535ad14f3ce`
 - `die_connections.json` `19872c2ac55430dfc80fb29ea3eb3c4279beb629cf1f87de2b9dbe94bb488f00`
