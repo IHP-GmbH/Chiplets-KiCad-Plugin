@@ -12,8 +12,9 @@ sha256 was `6b89739002d5d8c7c69fc46a0331e0ab12b16e757f416bc77ad4ee4f3796afbf`.
 
 The two pin lists were computed again when the sidecar began to keep each
 pin's role and direction, in the same image, from the plugin at commit
-`4aa260b6ebf47d70f363daad008daad03bc4743e`,
-with the same command but no `--report-pair`: the pin lists are written from
+`725d415457b23810bbfdd41d166f18b8c3dad336` with one file changed:
+`plugins/chiplet_export/pad_domains.py` was blob
+`2c675686d1afa9e20bd862e9cc91365837e208b3`. The run used the same command but no `--report-pair`: the pin lists are written from
 the board alone and never read the report, and `inputs/export.json` is
 unchanged. A second compute gave the same bytes. The other five outputs came
 out byte for byte as before, so the pair check above still covers them, and
