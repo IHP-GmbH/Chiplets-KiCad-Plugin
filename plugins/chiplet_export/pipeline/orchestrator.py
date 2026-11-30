@@ -2138,8 +2138,11 @@ def run_export(board, options, plugin_dir,
                         "Check their w/l/m fields: a bare number is read as "
                         "metres (how the symbol library stores it) and a "
                         "'um'/'u' suffix as micrometres (how the footprint "
-                        "library does). The per-device cause is on the run "
-                        "log."
+                        "library does). The cause for each footprint was "
+                        "printed to standard error, on a line that starts "
+                        "\"Warning: skipping CMIM <ref>:\". The KiCad dialog "
+                        "does not show standard error; run the export from a "
+                        "terminal to see it."
                         % (len(cmim_skipped), ", ".join(cmim_skipped))
                     ),
                 )

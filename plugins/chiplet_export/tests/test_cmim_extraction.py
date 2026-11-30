@@ -88,7 +88,7 @@ def test_unusable_footprints_are_skipped_and_write_no_file(tmp_path, fields):
 
 
 def test_a_footprint_that_cannot_be_described_is_reported_to_the_caller(
-        tmp_path):
+        tmp_path, capsys):
     """The worker's "requested but not placed" guard cannot see this one.
 
     A device dropped during extraction never reaches the sidecar, so unless
@@ -104,6 +104,8 @@ def test_a_footprint_that_cannot_be_described_is_reported_to_the_caller(
     assert write_cmim_devices_json(board, str(tmp_path / "cmim.json"),
                                    skipped=skipped) == 0
     assert skipped == ["C1"]
+    # The export's refusal sends the person to this line.
+    assert capsys.readouterr().err.startswith("Warning: skipping CMIM C1: ")
 
 
 @pytest.mark.parametrize("fields", [
