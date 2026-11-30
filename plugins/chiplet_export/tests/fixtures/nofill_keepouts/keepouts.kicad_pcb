@@ -97,7 +97,7 @@
 		)
 		(fill no)
 		(layer "Edge.Cuts")
-		(uuid "0d53dbc7-c3ff-4c2b-8bc9-b029c07ba0a2")
+		(uuid "0ed19536-8b82-4867-9130-1ae8d6ee57a6")
 	)
 	(gr_rect
 		(start 8 2)
@@ -108,7 +108,7 @@
 		)
 		(fill no)
 		(layer "User.1")
-		(uuid "09177140-dd95-47a0-a057-0a1be1021356")
+		(uuid "37d6548f-9897-43ce-84a1-f19305236f28")
 	)
 	(gr_poly
 		(pts
@@ -120,18 +120,7 @@
 		)
 		(fill no)
 		(layer "User.1")
-		(uuid "2ae2f1c5-8fd1-4a18-8c4d-d3345d085c84")
-	)
-	(gr_rect
-		(start 8 9)
-		(end 12 13)
-		(stroke
-			(width 0.1)
-			(type default)
-		)
-		(fill no)
-		(layer "User.2")
-		(uuid "b25e1378-6e49-408f-8677-68656826e255")
+		(uuid "d6491265-f585-41e7-b05b-6a499e40dc9c")
 	)
 	(gr_poly
 		(pts
@@ -143,13 +132,24 @@
 		)
 		(fill no)
 		(layer "User.2")
-		(uuid "bb7e8c74-26f7-464e-b0b2-f34964165983")
+		(uuid "7cb82d30-59bf-4c5e-94df-ec4b9e1cc938")
+	)
+	(gr_rect
+		(start 8 9)
+		(end 12 13)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "User.2")
+		(uuid "e611e3b7-2411-425c-ac99-8f4e0e1d9f87")
 	)
 	(zone
 		(net 0)
 		(net_name "")
 		(layer "User.1")
-		(uuid "a000a2a7-f87a-401c-b016-a232caca852d")
+		(uuid "5e82b7fe-648b-4b92-a237-72df72549d78")
 		(hatch edge 0.5)
 		(connect_pads
 			(clearance 0)
@@ -181,7 +181,7 @@
 		(net 0)
 		(net_name "")
 		(layer "User.2")
-		(uuid "233dca32-8517-48a9-99a8-2189ccc51852")
+		(uuid "dda3c360-db99-4eff-a462-edeecd3a5f8b")
 		(hatch edge 0.5)
 		(connect_pads
 			(clearance 0)

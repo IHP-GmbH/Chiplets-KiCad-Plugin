@@ -9,7 +9,7 @@ needs, so "just run pytest" only covers part of the suite.
   When `pcbnew` is missing, `pytest.importorskip("pcbnew")` skips those tests
   cleanly instead of failing. Files: `test_chiplet_writer.py`,
   `test_hyperlynx_writer.py`, `test_byte_exact_writers.py`,
-  `test_cmim_extraction.py`, `test_io_pad_ids.py`, `test_nofill_corpus.py` (the keep-out boards `fixtures/nofill_keepouts/make_boards.py` has pcbnew write: every drawn keep-out is in the sidecar, a circle is refused by layer, kind and place, and no other corpus board is refused). `test_board_save.py` (what a GUI save keeps of
+  `test_cmim_extraction.py`, `test_io_pad_ids.py`, `test_nofill_kicad_boards.py` (the keep-out boards `make_nofill_keepout_boards.py` has pcbnew write into `fixtures/nofill_keepouts`: every drawn keep-out is in the sidecar, a circle is refused by layer, kind and place, and no other corpus board is refused). `test_board_save.py` (what a GUI save keeps of
   a flow board) runs its saves in a child process, so on a host it also runs
   with `KICAD_APPDIR` naming a KiCad AppDir. So does the last case of
   `test_plugin_registration.py` (both packages import beside KiCad's pcbnew
