@@ -277,7 +277,8 @@ def _bump_pin(pin, mx, dbu):
     by ``mx``, in fixed nm."""
     # The bump reader uses fixed nm, not PinList.dbu_um. Convert only
     # known geometry fields; do not copy unknown geometry in a new frame.
-    converted = {key: pin[key] for key in ("name", "type", "side", "pad_index")
+    converted = {key: pin[key] for key in ("name", "type", "role", "direction",
+                                           "side", "pad_index")
                  if key in pin}
     converted.setdefault("type", "passive")
     scale = dbu / 0.001

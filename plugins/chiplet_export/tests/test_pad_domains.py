@@ -14,7 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1].parent))
 from chiplet_export.pad_domains import (  # noqa: E402
-    PROPERTY, PadDomainError, decode_domains, footprint_pin_list,
+    PROPERTY, PadDomainError, archive_pin_list, decode_domains, footprint_pin_list,
     archived_die_dimensions, validate_export_pad_sources,
 )
 
@@ -191,6 +191,26 @@ def test_coincident_repeated_pin_names_are_ambiguous():
     fp, _ = footprint(doc)
     with pytest.raises(PadDomainError, match="unique rigid"):
         footprint_pin_list(fp, PCBNEW)
+
+
+def with_roles(doc):
+    """The first pin gets a role and direction; the second keeps neither."""
+    doc["die"]["pin_list"]["pins"][0].update(role="POWER", direction="INOUT")
+    return doc
+
+
+def test_the_archive_sidecar_keeps_the_source_role_and_direction():
+    sidecar = archive_pin_list(with_roles(document()), "U1", "attachment", "flip_chip")
+    first, second = sidecar["pins"]
+    assert (first["role"], first["direction"]) == ("POWER", "INOUT")
+    assert "role" not in second and "direction" not in second  # Nothing invented.
+
+
+def test_the_board_sidecar_keeps_the_source_role_and_direction():
+    fp, _ = footprint(with_roles(document()))
+    first, second = footprint_pin_list(fp, PCBNEW)["pins"]
+    assert (first["role"], first["direction"]) == ("POWER", "INOUT")
+    assert "role" not in second and "direction" not in second
 
 
 @pytest.mark.parametrize("version", [1, "1.0", "1.0.1", "01.00.03",
