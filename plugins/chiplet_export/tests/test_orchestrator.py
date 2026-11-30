@@ -2754,17 +2754,23 @@ def test_a_shape_that_is_no_keepout_refuses_the_export(tmp_path, monkeypatch):
     assert calls == []
 
 
-def _real_keepout_reader():
+def _real_keepout_reader(monkeypatch):
     """The real keep-out reader, taken before the run_export fakes replace
-    its module, and the boards it is to read."""
-    pytest.importorskip("pcbnew", reason="needs pcbnew (KiCad Python)")
-    from chiplet_export.writers.chiplet_writer import write_nofill_regions_json
+    its module, and the boards it is to read. The reader's pcbnew is set to
+    the real one: a stand-in another test imported it under must not read
+    a real board."""
+    pcbnew = pytest.importorskip("pcbnew", reason="needs pcbnew (KiCad Python)")
+    from chiplet_export.writers import chiplet_writer
     from . import make_nofill_keepout_boards as boards
-    return write_nofill_regions_json, boards
+    too_old = boards.too_old_to_read(pcbnew)
+    if too_old:
+        pytest.skip(too_old)
+    monkeypatch.setattr(chiplet_writer, "pcbnew", pcbnew)
+    return chiplet_writer.write_nofill_regions_json, boards
 
 
 def test_the_keepouts_kicad_wrote_reach_the_layout_worker(tmp_path, monkeypatch):
-    reader, boards = _real_keepout_reader()
+    reader, boards = _real_keepout_reader(monkeypatch)
     import pcbnew
     handed = {}
     layout = _layout_worker()
@@ -2781,12 +2787,13 @@ def test_the_keepouts_kicad_wrote_reach_the_layout_worker(tmp_path, monkeypatch)
         pcbnew.LoadBoard(str(boards.BOARD)), _staged_finalize_options(tmp_path),
         '/unused/plugin')
     assert not result.error
+    assert len(handed["regions"]) == 6
     assert boards.sidecar_regions(handed) == boards.expected_regions()
 
 
 def test_a_circle_kicad_wrote_on_a_keepout_layer_refuses_the_export(
         tmp_path, monkeypatch):
-    reader, boards = _real_keepout_reader()
+    reader, boards = _real_keepout_reader(monkeypatch)
     import pcbnew
     calls, _seams = _install_staged_finalize_fakes(monkeypatch)
     sys.modules['chiplet_export.writers.chiplet_writer'] \

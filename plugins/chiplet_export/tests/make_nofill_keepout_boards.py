@@ -18,6 +18,7 @@ The tests import this module for what the boards must give: the drawing
 inputs below are the oracle, not the reader under test.
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -28,7 +29,9 @@ CIRCLE_BOARD = FIXTURES / "keepouts_circle.kicad_pcb"
 #: (layer name, user layer number, sidecar role).
 LAYERS = (("NoMetFiller", 1, "global"), ("TM2.nofill", 2, "TM2"))
 
-OUTLINE_MM = ((0.0, 0.0), (24.0, 16.0))
+#: Off the origin, so a reader that moved to outline-relative coordinates
+#: would give other numbers than the board's own.
+OUTLINE_MM = ((1.0, 1.0), (25.0, 17.0))
 
 #: The circle of keepouts_circle.kicad_pcb: layer, centre and radius in mm.
 CIRCLE = ("TM2.nofill", (21.0, 12.0), 1.0)
@@ -41,7 +44,8 @@ def keepouts(row):
     return (
         ("polygon", ((2.0, y), (6.0, y), (4.0, y + 4.0))),
         ("rectangle", ((8.0, y), (12.0, y), (12.0, y + 4.0), (8.0, y + 4.0))),
-        ("rule area", ((14.0, y), (18.0, y), (18.0, y + 4.0), (14.0, y + 4.0))),
+        ("rule area",
+         ((14.0, y), (18.0, y), (18.0, y + 4.0), (14.0, y + 4.0))),
     )
 
 
@@ -66,6 +70,21 @@ def circle_line():
     """The refusal line the circle of keepouts_circle.kicad_pcb must give."""
     name, (cx, cy), _radius = CIRCLE
     return "%s: circle at (%.3f, %.3f) mm" % (name, cx, cy)
+
+
+def too_old_to_read(pcbnew):
+    """Why this pcbnew cannot read the boards, or None. They are written by
+    the KiCad the tools ship; an older KiCad refuses their file format."""
+    def major_minor(text):
+        match = re.search(r"(\d+)\.(\d+)", text)
+        return (int(match.group(1)), int(match.group(2))) if match else None
+    wrote = major_minor(re.search(r'\(generator_version "([^"]+)"\)',
+                                  BOARD.read_text()).group(1))
+    running = major_minor(pcbnew.GetBuildVersion())
+    if running is None or running < wrote:
+        return ("the keep-out boards were written by KiCad %d.%d; this pcbnew "
+                "is %s" % (wrote + (pcbnew.GetBuildVersion(),)))
+    return None
 
 
 def _layer_id(pcbnew, number):

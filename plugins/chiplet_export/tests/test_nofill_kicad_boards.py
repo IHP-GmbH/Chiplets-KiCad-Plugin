@@ -41,9 +41,14 @@ def _corpus():
 CORPUS = _corpus()
 
 
+TOO_OLD = boards.too_old_to_read(pcbnew)
+
+
 def _read(board_path, tmp_path):
     """The sidecar the reader writes for a board, its unusable lines and the
     number of drawings whose layer it could not read."""
+    if TOO_OLD and board_path in (boards.BOARD, boards.CIRCLE_BOARD):
+        pytest.skip(TOO_OLD)
     unusable, layer_unread = [], []
     path = tmp_path / "nofill.json"
     n = write_nofill_regions_json(
@@ -65,7 +70,7 @@ def test_no_corpus_board_is_refused_for_its_keepouts(board_path, tmp_path):
     assert unread == 0
 
 
-def test_every_keepout_kicad_wrote_is_in_the_sidecar_and_none_refused(tmp_path):
+def test_every_keepout_kicad_wrote_is_in_the_sidecar_none_refused(tmp_path):
     sidecar, unusable, unread = _read(boards.BOARD, tmp_path)
     assert unusable == []
     assert unread == 0
@@ -77,4 +82,5 @@ def test_a_circle_kicad_wrote_on_a_keepout_layer_is_refused(tmp_path):
     sidecar, unusable, unread = _read(boards.CIRCLE_BOARD, tmp_path)
     assert unusable == [boards.circle_line()]
     assert unread == 0
+    assert len(sidecar["regions"]) == 6
     assert boards.sidecar_regions(sidecar) == boards.expected_regions()
