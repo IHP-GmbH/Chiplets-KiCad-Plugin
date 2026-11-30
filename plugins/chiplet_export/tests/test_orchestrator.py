@@ -2724,6 +2724,23 @@ def test_an_io_pads_writer_crash_stops_the_export(tmp_path, monkeypatch):
     assert calls == []
 
 
+def test_a_cmim_writer_crash_stops_the_export(tmp_path, monkeypatch):
+    """A board's integrated capacitors that cannot be read are not a warning:
+    going on would ship a layout without them on a run that exits 0."""
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+    writer = sys.modules['chiplet_export.writers.chiplet_writer']
+
+    def crash(_board, _path, **_kw):
+        raise OSError("disk full")
+
+    writer.write_cmim_devices_json = crash
+    options = _staged_finalize_options(tmp_path)
+    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin')
+    assert result.error.startswith('CMIM writer crashed: disk full\n')
+    assert 'Traceback' in result.error
+    assert calls == []
+
+
 # ---------------------------------------------------------------------------
 # Connection-method availability: the worker's connection_methods.py report
 # ---------------------------------------------------------------------------

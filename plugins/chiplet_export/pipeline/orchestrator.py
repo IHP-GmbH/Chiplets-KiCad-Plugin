@@ -2073,12 +2073,16 @@ def run_export(board, options, plugin_dir,
         if not effective_cmim_devices:
             cmim_auto = os.path.join(tmpdir, "%s_cmim_devices.json" % board_name)
             cmim_skipped = []
+            # As with the io pads: a crash here would otherwise leave every
+            # cap_cmim out of the layout on a run that exits 0.
             try:
                 n_cmim = source.write_cmim_devices_json(cmim_auto,
                                                         skipped=cmim_skipped)
             except Exception as exc:
-                n_cmim = 0
-                _log("Warning: CMIM auto-extraction failed: %s" % exc)
+                return ExportResult(
+                    error="CMIM writer crashed: %s\n%s"
+                          % (exc, traceback.format_exc()),
+                )
 
             if cmim_skipped:
                 # Symmetric with the worker's "requested but not placed" guard:
