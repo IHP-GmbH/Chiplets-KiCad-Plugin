@@ -2,7 +2,7 @@
   "format": "chiplet-export-refusals",
   "version": 1,
   "tool": "chiplet-export",
-  "scope": "The refusal ids the plugin source spells. An id a newer external reader adds and the export passes on verbatim is not listed.",
+  "scope": "The refusal ids the plugin source names. An id a newer external reader adds and the export passes on verbatim is not listed.",
   "readers": "A reader ignores top-level keys it does not know, so a later key is an addition. Rows owned by chiplet-spec take their wording from chiplet-spec's package validator.",
   "refusals": [
     {
