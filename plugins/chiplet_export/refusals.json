@@ -2,7 +2,7 @@
   "format": "chiplet-export-refusals",
   "version": 1,
   "scope": "The refusal ids the plugin source names. An id a newer external reader adds and the export passes on verbatim is not listed.",
-  "readers": "A reader ignores top-level keys it does not know, so a later key is an addition. A row with no meaning takes its wording from chiplet-spec's package validator.",
+  "readers": "A reader ignores top-level keys it does not know, so adding a key later does not change the version. A row without a meaning field takes its text from the package validator of chiplet-spec.",
   "refusals": [
     {
       "id": "CARRIER_UNSUPPORTED_TECHNOLOGY",
