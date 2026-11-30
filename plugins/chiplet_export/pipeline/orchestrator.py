@@ -2073,8 +2073,6 @@ def run_export(board, options, plugin_dir,
         if not effective_cmim_devices:
             cmim_auto = os.path.join(tmpdir, "%s_cmim_devices.json" % board_name)
             cmim_skipped = []
-            # As with the io pads: a crash here would otherwise leave every
-            # cap_cmim out of the layout on a run that exits 0.
             try:
                 n_cmim = source.write_cmim_devices_json(cmim_auto,
                                                         skipped=cmim_skipped)
