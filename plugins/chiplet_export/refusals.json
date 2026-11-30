@@ -1,0 +1,58 @@
+{
+  "format": "chiplet-export-refusals",
+  "version": 1,
+  "tool": "chiplet-export",
+  "scope": "The refusal ids the plugin source spells. An id a newer external reader adds and the export passes on verbatim is not listed.",
+  "readers": "A reader ignores top-level keys it does not know, so a later key is an addition. Rows owned by chiplet-spec take their wording from chiplet-spec's package validator.",
+  "refusals": [
+    {
+      "id": "CARRIER_UNSUPPORTED_TECHNOLOGY",
+      "owner": "chiplet_kicad_plugin",
+      "meaning": "The interposer technology is not intm4tm2, the only carrier technology the export supports."
+    },
+    {
+      "id": "PACKAGE_MANIFEST_MISSING",
+      "owner": "chiplet-spec"
+    },
+    {
+      "id": "PACKAGE_MANIFEST_UNREADABLE",
+      "owner": "chiplet-spec"
+    },
+    {
+      "id": "PACKAGE_MEMBER_ABSENT",
+      "owner": "chiplet-spec"
+    },
+    {
+      "id": "PACKAGE_MEMBER_MISSING",
+      "owner": "chiplet-spec"
+    },
+    {
+      "id": "PACKAGE_MEMBER_PATH",
+      "owner": "chiplet-spec"
+    },
+    {
+      "id": "PACKAGE_METHODS_FAB_PARAMS_DISAGREE",
+      "owner": "chiplet-spec"
+    },
+    {
+      "id": "PACKAGE_METHODS_FAB_PARAMS_MISSING",
+      "owner": "chiplet-spec"
+    },
+    {
+      "id": "PACKAGE_ROLE_NOT_MODELLED",
+      "owner": "chiplet-spec"
+    },
+    {
+      "id": "PACKAGE_SCHEMA_INVALID",
+      "owner": "chiplet-spec"
+    },
+    {
+      "id": "PACKAGE_SCHEMA_VERSION",
+      "owner": "chiplet-spec"
+    },
+    {
+      "id": "PACKAGE_STACK_KEY",
+      "owner": "chiplet-spec"
+    }
+  ]
+}
