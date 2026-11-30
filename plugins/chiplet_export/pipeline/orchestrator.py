@@ -1730,6 +1730,16 @@ def _write_outputs_manifest(output_dir, board_name, content_guard_note="", *,
         pass
 
 
+def describe_unusable_keepouts(lines):
+    """The refusal for shapes on the no-fill keep-out layers that are no
+    keep-out, one "<layer>: <kind>[ at (x, y) mm]" line each."""
+    return ("These shapes on the no-fill keep-out layers cannot be used:\n"
+            "%s\n"
+            "A keep-out must be a closed polygon, a rectangle or a rule area.\n"
+            "Redraw each shape as one of these, or delete it, then export again."
+            % "\n".join("  " + line for line in lines))
+
+
 def run_export(board, options, plugin_dir,
                on_log=None, cancel_event=None) -> ExportResult:
     """End-to-end export driven by the dialog's Run button.
@@ -2098,14 +2108,7 @@ def run_export(board, options, plugin_dir,
                      % len(nofill_layer_unread))
             if nofill_unusable:
                 return ExportResult(
-                    error="These shapes on the no-fill keep-out layers cannot "
-                          "be used:\n%s\n"
-                          "A keep-out must be a closed polygon, a rectangle or "
-                          "a rule area.\n"
-                          "Redraw each shape as one of these, or delete it, "
-                          "then export again."
-                          % "\n".join("  " + line for line in nofill_unusable),
-                )
+                    error=describe_unusable_keepouts(nofill_unusable))
             if n_nofill:
                 effective_nofill = nofill_auto
                 _log("Auto-extracted %d no-fill region(s) from %s"

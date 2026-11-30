@@ -518,14 +518,6 @@ def write_nofill_regions_json(board, output_path, unusable=None,
     """
     import json
 
-    unread = object()
-
-    def _layer(item):
-        try:
-            return board.GetLayerName(item.GetLayer())
-        except Exception:
-            return unread
-
     def _unusable(layer, kind, item):
         if unusable is None:
             return
@@ -538,8 +530,9 @@ def write_nofill_regions_json(board, output_path, unusable=None,
         unusable.append("%s: %s%s" % (layer, kind, where))
 
     def _keepout_layer(item):
-        layer = _layer(item)
-        if layer is unread:
+        try:
+            layer = board.GetLayerName(item.GetLayer())
+        except Exception:
             if layer_unread is not None:
                 layer_unread.append(item)
             return None, None

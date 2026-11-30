@@ -2734,7 +2734,7 @@ def test_an_adapter_text_variable_typo_is_refused_before_any_output(
 def test_a_shape_that_is_no_keepout_refuses_the_export(tmp_path, monkeypatch):
     calls, _seams = _install_staged_finalize_fakes(monkeypatch)
 
-    def unusable_shapes(_board, _path, unusable=None, layer_unread=None):
+    def unusable_shapes(_board, _path, *, unusable, layer_unread):
         unusable.extend(["TM2.nofill: circle at (1.500, 2.250) mm",
                          "M4.nofill: shape that cannot be read"])
         return 0
@@ -2754,11 +2754,63 @@ def test_a_shape_that_is_no_keepout_refuses_the_export(tmp_path, monkeypatch):
     assert calls == []
 
 
+def _kicad_keepout_board(name):
+    """A board of fixtures/nofill_keepouts, loaded by the real pcbnew, with
+    the real keep-out reader and the fixture's own expectations."""
+    pcbnew = pytest.importorskip("pcbnew", reason="needs pcbnew (KiCad Python)")
+    import importlib.util
+    from chiplet_export.writers import chiplet_writer
+    folder = Path(__file__).resolve().parent / "fixtures" / "nofill_keepouts"
+    spec = importlib.util.spec_from_file_location(
+        "nofill_make_boards", folder / "make_boards.py")
+    make_boards = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(make_boards)
+    board = pcbnew.LoadBoard(str(folder / getattr(make_boards, name)))
+    return board, chiplet_writer.write_nofill_regions_json, make_boards
+
+
+def test_the_keepouts_kicad_wrote_reach_the_layout_worker(tmp_path, monkeypatch):
+    board, reader, make_boards = _kicad_keepout_board("BOARD")
+    handed = {}
+    layout = _layout_worker()
+
+    def worker(command):
+        sidecar = Path(command[command.index("--nofill-regions") + 1])
+        handed.update(json.loads(sidecar.read_text(encoding="utf-8")))
+        return layout(command)
+
+    _install_staged_finalize_fakes(monkeypatch, layout_worker=worker)
+    sys.modules['chiplet_export.writers.chiplet_writer'] \
+        .write_nofill_regions_json = reader
+    result = orchestrator.run_export(
+        board, _staged_finalize_options(tmp_path), '/unused/plugin')
+    assert not result.error
+    assert make_boards.sidecar_regions(handed) == make_boards.expected_regions()
+
+
+def test_a_circle_kicad_wrote_on_a_keepout_layer_refuses_the_export(
+        tmp_path, monkeypatch):
+    board, reader, make_boards = _kicad_keepout_board("CIRCLE_BOARD")
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+    sys.modules['chiplet_export.writers.chiplet_writer'] \
+        .write_nofill_regions_json = reader
+    options = _staged_finalize_options(tmp_path)
+    result = orchestrator.run_export(board, options, '/unused/plugin')
+    assert result.error == (
+        "These shapes on the no-fill keep-out layers cannot be used:\n"
+        "  %s\n"
+        "A keep-out must be a closed polygon, a rectangle or a rule area.\n"
+        "Redraw each shape as one of these, or delete it, then export again."
+        % make_boards.circle_line())
+    assert not any((Path(options.output_dir) / "layout").iterdir())
+    assert calls == []
+
+
 def test_drawings_whose_layer_cannot_be_read_are_logged_and_the_export_goes_on(
         tmp_path, monkeypatch):
     calls, _seams = _install_staged_finalize_fakes(monkeypatch)
 
-    def two_unread(_board, _path, unusable=None, layer_unread=None):
+    def two_unread(_board, _path, *, unusable, layer_unread):
         layer_unread.extend([object(), object()])
         return 0
 
