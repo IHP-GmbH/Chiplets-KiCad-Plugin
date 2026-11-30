@@ -1922,6 +1922,12 @@ def run_export(board, options, plugin_dir,
                             error_input="export_report")
     except ValueError as exc:
         return ExportResult(error="IO pad carriers refused: %s" % exc)
+    try:
+        source.preflight_adapters(interconnect_manifest)
+    except ValueError as exc:
+        return ExportResult(
+            error="A text variable of the board cannot be used: %s\n"
+                  "Correct the variable in the board, then export again." % exc)
 
     try:
         Path(options.output_dir).mkdir(parents=True, exist_ok=True)
@@ -1946,19 +1952,45 @@ def run_export(board, options, plugin_dir,
     log_fh = None
     log_path = ""
 
-    def _log(line):
-        # Tee to the per-run log file (best-effort) and the dialog callback.
+    def _log_to_file(line):
+        # The per-run log file, best-effort.
         if log_fh is not None:
             try:
                 log_fh.write(line + "\n")
                 log_fh.flush()
             except Exception:
                 pass
+
+    def _log(line):
+        # Tee to the per-run log file and the dialog callback.
+        _log_to_file(line)
         if on_log is not None:
             try:
                 on_log(line)
             except Exception:
                 pass
+
+    def _stopped_while_writing(what, path, exc):
+        """The error an unexpected failure in one writing step ends the export
+        with, also written to the run log it asks the person to send. Only to
+        the file: the dialog and the CLI show the returned error themselves.
+
+        ``what`` names the file ``path`` that step writes, in the words a
+        designer knows. Every such step writes into the temporary folder, and
+        this run has staged nothing in the output folder yet, so the second
+        line is true.
+        """
+        where = "No export files were written to %s." % options.output_dir
+        if log_path:
+            where += " The run log is %s." % log_path
+        error = ("The export stopped while it wrote the %s %s: %s\n%s\n"
+                 "This is an unexpected failure, not a design check. Please "
+                 "report it with the run log.\n%s"
+                 % (what, os.path.basename(path), exc, where,
+                    "".join(traceback.format_exception(
+                        type(exc), exc, exc.__traceback__))))
+        _log_to_file(error)
+        return ExportResult(error=error)
 
     # Set once the intermediate is staged next to the canonical .chiplet and
     # cleared once that file has either replaced the canonical one or been
@@ -1994,10 +2026,7 @@ def run_export(board, options, plugin_dir,
             try:
                 hyp_ok = source.write_hyperlynx(hyp_path)
             except Exception as exc:
-                return ExportResult(
-                    error="Hyperlynx writer crashed: %s\n%s"
-                          % (exc, traceback.format_exc()),
-                )
+                return _stopped_while_writing("Hyperlynx file", hyp_path, exc)
             if not hyp_ok:
                 return ExportResult(
                     error=(
@@ -2014,10 +2043,8 @@ def run_export(board, options, plugin_dir,
                 export_report=export_report,
             )
         except Exception as exc:
-            return ExportResult(
-                error="Chiplet writer crashed: %s\n%s"
-                      % (exc, traceback.format_exc()),
-            )
+            return _stopped_while_writing(
+                ".chiplet file", chiplet_intermediate, exc)
         if not chiplet_ok:
             return ExportResult(
                 error="Chiplet writer aborted (could not open the "
@@ -2041,10 +2068,8 @@ def run_export(board, options, plugin_dir,
             try:
                 n_io = source.write_io_pads_json(io_pads_auto, export_report=export_report)
             except Exception as exc:
-                return ExportResult(
-                    error="IO pads writer crashed: %s\n%s"
-                          % (exc, traceback.format_exc()),
-                )
+                return _stopped_while_writing(
+                    "io pad list", io_pads_auto, exc)
             if n_io:
                 effective_io_pads = io_pads_auto
                 _log("Auto-extracted %d io_pad(s) from %s" % (n_io, source.origin))
@@ -2077,10 +2102,8 @@ def run_export(board, options, plugin_dir,
                 n_cmim = source.write_cmim_devices_json(cmim_auto,
                                                         skipped=cmim_skipped)
             except Exception as exc:
-                return ExportResult(
-                    error="CMIM writer crashed: %s\n%s"
-                          % (exc, traceback.format_exc()),
-                )
+                return _stopped_while_writing(
+                    "cap_cmim list", cmim_auto, exc)
 
             if cmim_skipped:
                 # Symmetric with the worker's "requested but not placed" guard:

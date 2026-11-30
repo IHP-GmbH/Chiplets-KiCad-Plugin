@@ -212,7 +212,7 @@ def validate_interconnect_ids(adapter=None, die_methods=None, manifest=None):
     Called at export time so a typo in the INTERCONNECT_ADAPTER text variable
     or in a per-die CONNECTION field surfaces in the export run instead of
     later in studio or the assembly DRC. When the interconnect PDK is not
-    discoverable the check degrades to a single stderr warning: the .chiplet
+    discoverable the check degrades to a stderr warning: the .chiplet
     is machine-local and both downstream consumers re-validate loudly.
 
     Raises:

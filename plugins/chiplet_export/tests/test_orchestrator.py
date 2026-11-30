@@ -1444,6 +1444,7 @@ def _install_run_export_fakes(monkeypatch, writer_probe=None,
     writer.write_io_pads_json = lambda *_a, **_kw: 0
     writer.write_cmim_devices_json = lambda *_a, **_kw: 0
     writer.write_nofill_regions_json = lambda *_a, **_kw: 0
+    writer.read_adapters = lambda *_a, **_kw: ("", "intm4tm2")
     writer.write_die_pin_lists = lambda *_a, **_kw: {}
     writer.read_die_connections = lambda *_a, **_kw: dict(
         die_connections or {})
@@ -2709,35 +2710,84 @@ def test_a_board_report_refusal_is_distinguished_before_output_creation(tmp_path
     assert calls == []
 
 
-def test_an_io_pads_writer_crash_stops_the_export(tmp_path, monkeypatch):
-    """A layout without its io pads is not a warning: the worker never runs."""
+def test_an_adapter_text_variable_typo_is_refused_before_any_output(
+        tmp_path, monkeypatch):
+    """A design input, not an unexpected failure: the writer refuses the same
+    value, but by then the run would tell the person to report a bug."""
     calls, _seams = _install_staged_finalize_fakes(monkeypatch)
-    writer = sys.modules['chiplet_export.writers.chiplet_writer']
 
-    def crash(_board, _path, **_kw):
-        raise OSError("disk full")
+    def refuse(_board, _manifest=None):
+        raise ValueError("unknown interconnect adapter 'ihp_cupilar' "
+                         "(INTERCONNECT_ADAPTER text variable)")
 
-    writer.write_io_pads_json = crash
+    sys.modules['chiplet_export.writers.chiplet_writer'].read_adapters = refuse
     options = _staged_finalize_options(tmp_path)
     result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin')
-    assert result.error.startswith('IO pads writer crashed: disk full\n')
+    assert result.error == (
+        "A text variable of the board cannot be used: unknown interconnect "
+        "adapter 'ihp_cupilar' (INTERCONNECT_ADAPTER text variable)\n"
+        "Correct the variable in the board, then export again.")
+    assert not Path(options.output_dir).exists()
     assert calls == []
 
 
-def test_a_cmim_writer_crash_stops_the_export(tmp_path, monkeypatch):
-    """A board's integrated capacitors that cannot be read are not a warning:
-    going on would ship a layout without them on a run that exits 0."""
-    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
-    writer = sys.modules['chiplet_export.writers.chiplet_writer']
+@pytest.mark.parametrize("module, attr, what", [
+    ("hyperlynx_writer", "write_hyperlynx", "Hyperlynx file demo.hyp"),
+    ("chiplet_writer", "write_chiplet", ".chiplet file demo.chiplet"),
+    ("chiplet_writer", "write_io_pads_json", "io pad list demo_io_pads.json"),
+    ("chiplet_writer", "write_cmim_devices_json",
+     "cap_cmim list demo_cmim_devices.json"),
+])
+def test_a_failure_while_writing_stops_the_export(
+        tmp_path, monkeypatch, module, attr, what):
+    """Going on would ship a layout without that file's content on a run that
+    exits 0, so each writing step stops the export with one form: what it was
+    writing, that no export files were written, where the run log is."""
+    from chiplet_export.pipeline.export_exit import export_exit
 
-    def crash(_board, _path, **_kw):
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+    monkeypatch.setattr(orchestrator, "_open_run_log", _open_run_log)
+
+    def crash(*_a, **_kw):
         raise OSError("disk full")
 
-    writer.write_cmim_devices_json = crash
+    setattr(sys.modules['chiplet_export.writers.' + module], attr, crash)
+    options = _staged_finalize_options(tmp_path)
+    shown = []
+    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin',
+                                     on_log=shown.append)
+
+    out = Path(options.output_dir)
+    (log,) = (out / "logs").glob("*.log")
+    lines = result.error.split("\n")
+    assert lines[0] == "The export stopped while it wrote the %s: disk full" % what
+    assert lines[1] == ("No export files were written to %s. The run log is %s."
+                        % (options.output_dir, log))
+    assert lines[2] == ("This is an unexpected failure, not a design check. "
+                        "Please report it with the run log.")
+    assert lines[3] == "Traceback (most recent call last):"
+    assert log.read_text(encoding="utf-8").endswith(result.error + "\n")
+    # The caller shows the returned error; the live log must not show it first.
+    assert not any("The export stopped" in line for line in shown)
+    assert export_exit(result)[0] == 1
+    assert sorted(p.name for p in out.iterdir()) == ["layout", "logs"]
+    assert not any((out / "layout").iterdir())
+    assert calls == []
+
+
+def test_a_failure_while_writing_without_a_run_log_names_only_the_folder(
+        tmp_path, monkeypatch):
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+    monkeypatch.setattr(orchestrator, "_open_run_log", lambda *_a: (None, ""))
+
+    def crash(*_a, **_kw):
+        raise OSError("disk full")
+
+    sys.modules['chiplet_export.writers.chiplet_writer'].write_chiplet = crash
     options = _staged_finalize_options(tmp_path)
     result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin')
-    assert result.error.startswith('CMIM writer crashed: disk full\n')
-    assert 'Traceback' in result.error
+    assert result.error.split("\n")[1] == (
+        "No export files were written to %s." % options.output_dir)
     assert calls == []
 
 

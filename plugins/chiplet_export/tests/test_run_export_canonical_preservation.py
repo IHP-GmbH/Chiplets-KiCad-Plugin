@@ -147,7 +147,8 @@ lines = []
 options = orc.ExportOptions(output_dir=OUT, emit_chiplet=True,
                             emit_complete_gds=False, force={force!r},
                             worker_python_override=sys.executable)
-board = types.SimpleNamespace(Footprints=lambda: [])
+# No project: the text variables read as unset, as on a board without any.
+board = types.SimpleNamespace(Footprints=lambda: [], GetProject=lambda: None)
 result = orc.run_export(board, options, {plugin_root!r}, on_log=lines.append)
 
 manifest = ""

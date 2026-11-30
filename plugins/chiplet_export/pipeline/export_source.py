@@ -89,6 +89,11 @@ class BoardSource(ExportSource):
     def preflight_carriers(self, export_report):
         return _chiplet_writer().preflight_carriers(self.board, export_report)
 
+    def preflight_adapters(self, interconnect_manifest):
+        """Refuse (ValueError) an adapter in the board's text variables that
+        the .chiplet writer would refuse, before any output exists."""
+        _chiplet_writer().read_adapters(self.board, interconnect_manifest)
+
     # The intermediates the worker reads.
 
     def write_hyperlynx(self, path):

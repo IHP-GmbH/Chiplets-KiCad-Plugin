@@ -222,6 +222,9 @@ class RoutedSource(ExportSource):
         the preflight read and checked it."""
         self.prepared
 
+    def preflight_adapters(self, interconnect_manifest):
+        """Both adapters are given explicitly, and preflight checked them."""
+
     # The intermediates the worker reads.
 
     def write_chiplet(self, path, *, interconnect_manifest, export_report):
