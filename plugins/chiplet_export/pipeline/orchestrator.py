@@ -1926,7 +1926,8 @@ def run_export(board, options, plugin_dir,
         source.preflight_adapters(interconnect_manifest)
     except ValueError as exc:
         return ExportResult(
-            error="The board's text variables cannot be used: %s" % exc)
+            error="A text variable of the board cannot be used: %s\n"
+                  "Correct the variable in the board, then export again." % exc)
 
     try:
         Path(options.output_dir).mkdir(parents=True, exist_ok=True)
@@ -1951,14 +1952,18 @@ def run_export(board, options, plugin_dir,
     log_fh = None
     log_path = ""
 
-    def _log(line):
-        # Tee to the per-run log file (best-effort) and the dialog callback.
+    def _log_to_file(line):
+        # The per-run log file, best-effort.
         if log_fh is not None:
             try:
                 log_fh.write(line + "\n")
                 log_fh.flush()
             except Exception:
                 pass
+
+    def _log(line):
+        # Tee to the per-run log file and the dialog callback.
+        _log_to_file(line)
         if on_log is not None:
             try:
                 on_log(line)
@@ -1967,7 +1972,8 @@ def run_export(board, options, plugin_dir,
 
     def _stopped_while_writing(what, path, exc):
         """The error an unexpected failure in one writing step ends the export
-        with, also written to the run log it asks the person to send.
+        with, also written to the run log it asks the person to send. Only to
+        the file: the dialog and the CLI show the returned error themselves.
 
         ``what`` names the file ``path`` that step writes, in the words a
         designer knows. Every such step writes into the temporary folder, and
@@ -1983,7 +1989,7 @@ def run_export(board, options, plugin_dir,
                  % (what, os.path.basename(path), exc, where,
                     "".join(traceback.format_exception(
                         type(exc), exc, exc.__traceback__))))
-        _log(error)
+        _log_to_file(error)
         return ExportResult(error=error)
 
     # Set once the intermediate is staged next to the canonical .chiplet and

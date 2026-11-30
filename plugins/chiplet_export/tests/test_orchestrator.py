@@ -2724,8 +2724,9 @@ def test_an_adapter_text_variable_typo_is_refused_before_any_output(
     options = _staged_finalize_options(tmp_path)
     result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin')
     assert result.error == (
-        "The board's text variables cannot be used: unknown interconnect "
-        "adapter 'ihp_cupilar' (INTERCONNECT_ADAPTER text variable)")
+        "A text variable of the board cannot be used: unknown interconnect "
+        "adapter 'ihp_cupilar' (INTERCONNECT_ADAPTER text variable)\n"
+        "Correct the variable in the board, then export again.")
     assert not Path(options.output_dir).exists()
     assert calls == []
 
@@ -2752,7 +2753,9 @@ def test_a_failure_while_writing_stops_the_export(
 
     setattr(sys.modules['chiplet_export.writers.' + module], attr, crash)
     options = _staged_finalize_options(tmp_path)
-    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin')
+    shown = []
+    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin',
+                                     on_log=shown.append)
 
     out = Path(options.output_dir)
     (log,) = (out / "logs").glob("*.log")
@@ -2764,6 +2767,8 @@ def test_a_failure_while_writing_stops_the_export(
                         "Please report it with the run log.")
     assert lines[3] == "Traceback (most recent call last):"
     assert log.read_text(encoding="utf-8").endswith(result.error + "\n")
+    # The caller shows the returned error; the live log must not show it first.
+    assert not any("The export stopped" in line for line in shown)
     assert export_exit(result)[0] == 1
     assert sorted(p.name for p in out.iterdir()) == ["layout", "logs"]
     assert not any((out / "layout").iterdir())
