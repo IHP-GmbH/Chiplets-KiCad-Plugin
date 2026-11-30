@@ -33,6 +33,7 @@ NO_KICAD_VIEW = ("%s: this technology package has no KiCad view (carrier.kicad_l
                  "and a kicad_copper_layer for every routing layer.")
 _KICAD_COPPER = re.compile(r"(?:F|B|In[1-9][0-9]*)\.Cu")
 POSITION_TOL_UM = 0.002  # 1 nm export/API quantization; not a design tolerance.
+_NEWEST_PIN_LIST_MINOR = 2  # the newest PinList minor this reader knows
 
 
 class PadDomainError(ValueError):
@@ -78,8 +79,12 @@ def _pin_list_version(value):
     match = re.fullmatch(r"([0-9]+)\.([0-9]+)(?:\.[0-9]+)?", value) if isinstance(value, str) else None
     if match is None or match[1].lstrip("0") != "1":
         raise PadDomainError("Unsupported source PinList version %r" % value)
-    if match[2].strip("0"):
-        warnings.warn("Reading newer PinList minor version %s as 1.0" % value,
+    # Compared by digits first: int() refuses a very long digit string.
+    minor = match[2].lstrip("0")
+    if len(minor) > 1 or int(minor or "0") > _NEWEST_PIN_LIST_MINOR:
+        warnings.warn("Pin list version %s is newer than 1.%d, the newest this reader "
+                      "knows. It is read as 1.%d."
+                      % (value, _NEWEST_PIN_LIST_MINOR, _NEWEST_PIN_LIST_MINOR),
                       UserWarning, stacklevel=3)
 
 

@@ -4,6 +4,7 @@
 import copy
 import json
 import os
+import warnings
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -212,11 +213,14 @@ def test_the_board_sidecar_keeps_the_source_role_and_direction():
     assert "role" not in second and "direction" not in second
 
 
-@pytest.mark.parametrize("version", [1, "1.0", "1.0.1", "01.00.03"])
+@pytest.mark.parametrize("version", [1, "1.0", "1.0.1", "01.00.03",
+                                     "1.1", "1.2", "1.2.3", "01.02", "1." + "0" * 5000 + "2"])
 def test_supported_source_pin_list_versions(version):
     doc = document()
     doc["die"]["pin_list"]["version"] = version
-    assert decode_domains(json.dumps(doc), "U1", "attachment")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # Minors 0 to 2 read silently.
+        assert decode_domains(json.dumps(doc), "U1", "attachment")
 
 
 @pytest.mark.parametrize("version", [True, 1.0, "1", "2.0", " 1.0", "1.0\n", "1.٠", None])
@@ -227,11 +231,16 @@ def test_unsupported_source_pin_list_versions(version):
         decode_domains(json.dumps(doc), "U1", "attachment")
 
 
-def test_newer_source_pin_list_minor_warns_and_accepts():
+@pytest.mark.parametrize("version", ["1.3", "1.3.0", "1.10", "01.03",
+                                     "1." + "9" * 5000])
+def test_newer_source_pin_list_minor_warns_and_accepts(version):
     doc = document()
-    doc["die"]["pin_list"]["version"] = "1.2.3"
-    with pytest.warns(UserWarning, match="newer PinList minor"):
-        decode_domains(json.dumps(doc), "U1", "attachment")
+    doc["die"]["pin_list"]["version"] = version
+    with pytest.warns(UserWarning) as caught:
+        assert decode_domains(json.dumps(doc), "U1", "attachment")
+    assert [str(w.message) for w in caught] == [
+        "Pin list version %s is newer than 1.2, the newest this reader knows. "
+        "It is read as 1.2." % version]
 
 
 def test_carrier_layer_uses_canonical_kicad_enum_not_fixed_numeric_id():
