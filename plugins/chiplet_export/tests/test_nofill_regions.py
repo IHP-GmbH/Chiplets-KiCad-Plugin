@@ -134,7 +134,7 @@ def test_a_shape_that_is_no_keepout_is_reported_with_its_layer_kind_and_place(
         board, str(out), unusable=unusable, layer_unread=layer_unread) == 0
     assert unusable == [
         "TM2.nofill: line at (1.500, 2.250) mm",
-        "TM2.nofill: line at (1.500, 2.250) mm",
+        "TM2.nofill: curve at (1.500, 2.250) mm",
         "NoMetFiller: arc at (1.500, 2.250) mm",
         "NoMetFiller: circle at (1.500, 2.250) mm",
         "M4.nofill: shape that cannot be read at (1.500, 2.250) mm",

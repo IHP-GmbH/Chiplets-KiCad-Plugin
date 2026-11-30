@@ -543,7 +543,7 @@ def write_nofill_regions_json(board, output_path, unusable=None,
         # with none reads no further SHAPE_T names.
         return {
             pcbnew.SHAPE_T_SEGMENT: "line",
-            pcbnew.SHAPE_T_BEZIER: "line",
+            pcbnew.SHAPE_T_BEZIER: "curve",
             pcbnew.SHAPE_T_ARC: "arc",
             pcbnew.SHAPE_T_CIRCLE: "circle",
         }.get(shape, "shape that cannot be read")
