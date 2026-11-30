@@ -11,6 +11,7 @@ Frame and anchor semantics follow
 chiplet-system-spec/docs/coord_frame_contract.md sections 1 and 2 and the writer contract (section 4).
 """
 
+import math
 import os
 import sys
 from collections import namedtuple
@@ -409,10 +410,12 @@ def write_cmim_devices_json(board, output_path, skipped=None):
 
         w_um = parse_length_um(w_text)
         l_um = parse_length_um(l_text)
+        # A non-finite length ("inf", "nan", "1e400") parses as a float but
+        # describes no capacitor.
         bad = []
-        if w_um is None:
+        if w_um is None or not math.isfinite(w_um):
             bad.append('w="%s"' % w_text)
-        if l_um is None:
+        if l_um is None or not math.isfinite(l_um):
             bad.append('l="%s"' % l_text)
         if bad:
             _skip(ref, "unparseable %s" % ", ".join(bad))
@@ -420,7 +423,7 @@ def write_cmim_devices_json(board, output_path, skipped=None):
 
         try:
             m = int(float(m_text))
-        except ValueError:
+        except (ValueError, OverflowError):  # OverflowError: m="inf", "1e400"
             _skip(ref, 'unparseable m="%s"' % m_text)
             continue
 

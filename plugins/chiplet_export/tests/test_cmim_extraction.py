@@ -106,6 +106,27 @@ def test_a_footprint_that_cannot_be_described_is_reported_to_the_caller(
     assert skipped == ["C1"]
 
 
+@pytest.mark.parametrize("fields", [
+    {"m": "inf"},
+    {"m": "1e400"},
+    {"w": "inf"},
+    {"l": "nan"},
+    {"w": "1e400um"},
+], ids=["m_inf", "m_overflow", "w_inf", "l_nan", "w_overflow"])
+def test_a_non_finite_field_is_reported_by_reference(tmp_path, fields):
+    """Each of these parses as a float yet describes no capacitor. Without
+    the check, m="inf" crashed the writer and w="inf" or l="nan" reached the
+    sidecar."""
+    out = tmp_path / "cmim.json"
+    board = _board_with_cmim(dict({"Model": "cap_cmim", "w": "8.11um",
+                                   "l": "8.11um"}, **fields))
+    skipped = []
+
+    assert write_cmim_devices_json(board, str(out), skipped=skipped) == 0
+    assert skipped == ["C1"]
+    assert not out.exists()
+
+
 def test_orientation_is_recorded_for_the_gds_frame(tmp_path):
     board = _board_with_cmim({"Model": "cap_cmim", "w": "20um", "l": "5um"})
     board.Footprints()[0].SetOrientationDegrees(90.0)
