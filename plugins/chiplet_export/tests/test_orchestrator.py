@@ -2754,6 +2754,31 @@ def test_a_shape_that_is_no_keepout_refuses_the_export(tmp_path, monkeypatch):
     assert calls == []
 
 
+def test_a_cap_cmim_that_cannot_be_described_refuses_and_says_where_the_cause_is(
+        tmp_path, monkeypatch):
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+
+    def skips(_board, _path, *, skipped):
+        skipped.extend(["C1", "C7"])
+        return 0
+
+    sys.modules['chiplet_export.writers.chiplet_writer'] \
+        .write_cmim_devices_json = skips
+    options = _staged_finalize_options(tmp_path)
+    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin')
+    assert result.error == (
+        "2 cap_cmim footprint(s) could not be exported: C1, C7.\n"
+        "Check their w/l/m fields: a bare number is read as metres (how the "
+        "symbol library stores it) and a 'um'/'u' suffix as micrometres (how "
+        "the footprint library does). The cause for each footprint was "
+        "printed to standard error, on a line that starts \"Warning: skipping "
+        "CMIM <ref>:\". The KiCad dialog does not show standard error; run "
+        "the export from a terminal to see it.")
+    out = Path(options.output_dir)
+    assert not any((out / "layout").iterdir())
+    assert calls == []
+
+
 def _real_keepout_reader(monkeypatch):
     """The real keep-out reader, taken before the run_export fakes replace
     its module, and the boards it is to read. The reader's pcbnew is set to
