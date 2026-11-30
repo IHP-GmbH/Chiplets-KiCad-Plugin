@@ -41,6 +41,10 @@ class ExportSource:
         ``worker_python()`` gives the worker interpreter, for a source whose
         readers run there (a board's do not); ``cancel_event`` cancels them."""
 
+    def preflight_adapters(self, interconnect_manifest):
+        """Refuse (ValueError) adapter ids the export cannot use, before any
+        output exists. A source that checks them in preflight does nothing."""
+
     def load_readers(self):
         """Import what the readers need; a failure here comes before any
         output exists."""
@@ -88,6 +92,9 @@ class BoardSource(ExportSource):
 
     def preflight_carriers(self, export_report):
         return _chiplet_writer().preflight_carriers(self.board, export_report)
+
+    def preflight_adapters(self, interconnect_manifest):
+        _chiplet_writer().read_adapters(self.board, interconnect_manifest)
 
     # The intermediates the worker reads.
 

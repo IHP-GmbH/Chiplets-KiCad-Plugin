@@ -1444,6 +1444,7 @@ def _install_run_export_fakes(monkeypatch, writer_probe=None,
     writer.write_io_pads_json = lambda *_a, **_kw: 0
     writer.write_cmim_devices_json = lambda *_a, **_kw: 0
     writer.write_nofill_regions_json = lambda *_a, **_kw: 0
+    writer.read_adapters = lambda *_a, **_kw: ("", "intm4tm2")
     writer.write_die_pin_lists = lambda *_a, **_kw: {}
     writer.read_die_connections = lambda *_a, **_kw: dict(
         die_connections or {})
@@ -2709,6 +2710,26 @@ def test_a_board_report_refusal_is_distinguished_before_output_creation(tmp_path
     assert calls == []
 
 
+def test_an_adapter_text_variable_typo_is_refused_before_any_output(
+        tmp_path, monkeypatch):
+    """A design input, not an unexpected failure: the writer refuses the same
+    value, but by then the run would tell the person to report a bug."""
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+
+    def refuse(_board, _manifest=None):
+        raise ValueError("unknown interconnect adapter 'ihp_cupilar' "
+                         "(INTERCONNECT_ADAPTER text variable)")
+
+    sys.modules['chiplet_export.writers.chiplet_writer'].read_adapters = refuse
+    options = _staged_finalize_options(tmp_path)
+    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin')
+    assert result.error == (
+        "The board's text variables cannot be used: unknown interconnect "
+        "adapter 'ihp_cupilar' (INTERCONNECT_ADAPTER text variable)")
+    assert not Path(options.output_dir).exists()
+    assert calls == []
+
+
 @pytest.mark.parametrize("module, attr, what", [
     ("hyperlynx_writer", "write_hyperlynx", "Hyperlynx file demo.hyp"),
     ("chiplet_writer", "write_chiplet", ".chiplet file demo.chiplet"),
@@ -2742,6 +2763,7 @@ def test_a_failure_while_writing_stops_the_export(
     assert lines[2] == ("This is an unexpected failure, not a design check. "
                         "Please report it with the run log.")
     assert lines[3] == "Traceback (most recent call last):"
+    assert log.read_text(encoding="utf-8").endswith(result.error + "\n")
     assert export_exit(result)[0] == 1
     assert sorted(p.name for p in out.iterdir()) == ["layout", "logs"]
     assert not any((out / "layout").iterdir())
@@ -2750,8 +2772,8 @@ def test_a_failure_while_writing_stops_the_export(
 
 def test_a_failure_while_writing_without_a_run_log_names_only_the_folder(
         tmp_path, monkeypatch):
-    """The harness opens no run log, as when its folder cannot be written."""
     calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+    monkeypatch.setattr(orchestrator, "_open_run_log", lambda *_a: (None, ""))
 
     def crash(*_a, **_kw):
         raise OSError("disk full")
