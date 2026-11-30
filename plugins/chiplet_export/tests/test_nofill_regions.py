@@ -68,9 +68,7 @@ def test_writer_uses_only_shape_names_pcbnew_defines():
 
 
 def test_rect_polygon_and_zone_on_nofill_layers_are_all_extracted(tmp_path, monkeypatch):
-    monkeypatch.setitem(sys.modules, "pcbnew", PCBNEW)
-    from chiplet_export.writers import chiplet_writer
-    monkeypatch.setattr(chiplet_writer, "pcbnew", PCBNEW)
+    chiplet_writer = _install(monkeypatch)
 
     layers = {1: "TM2.nofill", 2: "NoMetFiller", 3: "M4.nofill", 4: "F.Fab"}
     drawings = [
@@ -92,3 +90,74 @@ def test_rect_polygon_and_zone_on_nofill_layers_are_all_extracted(tmp_path, monk
     assert [r["role"] for r in regions] == ["TM2", "global", "M4"]
     assert regions[0]["polygon_um"] == [[0, 0], [10, 0], [10, -20], [0, -20]]
     assert regions[1]["polygon_um"] == [[0, 0], [5, 0], [5, -5]]
+
+
+def _raises():
+    raise RuntimeError("unreadable")
+
+
+def _install(monkeypatch):
+    monkeypatch.setitem(sys.modules, "pcbnew", PCBNEW)
+    from chiplet_export.writers import chiplet_writer
+    monkeypatch.setattr(chiplet_writer, "pcbnew", PCBNEW)
+    return chiplet_writer
+
+
+def test_a_shape_that_is_no_keepout_is_reported_with_its_layer_kind_and_place(
+        tmp_path, monkeypatch):
+    """Each was left out with no word, and the fill then landed where the
+    designer had drawn it."""
+    chiplet_writer = _install(monkeypatch)
+    layers = {1: "TM2.nofill", 2: "NoMetFiller", 3: "M4.nofill", 4: "F.Fab"}
+    at = dict(GetPosition=_pt(1500, 2250))
+    drawings = [
+        _shape(1, PCBNEW.SHAPE_T_SEGMENT, **at),
+        _shape(1, PCBNEW.SHAPE_T_BEZIER, **at),
+        _shape(2, PCBNEW.SHAPE_T_ARC, **at),
+        _shape(2, PCBNEW.SHAPE_T_CIRCLE, **at),
+        _shape(3, 99, **at),
+        _shape(4, PCBNEW.SHAPE_T_CIRCLE, **at),           # not a keep-out layer
+    ]
+    unreadable_shape = _shape(3, None)
+    unreadable_shape.GetShape = _raises
+    unreadable_shape.GetPosition = _raises
+    drawings.append(unreadable_shape)
+    zone = SimpleNamespace(GetLayer=lambda: 2, Outline=_raises,
+                           GetPosition=lambda: _pt(10, 20))
+    board = SimpleNamespace(
+        GetDrawings=lambda: drawings, Zones=lambda: [zone],
+        GetLayerName=lambda layer: layers[layer])
+    unusable, layer_unread = [], []
+
+    out = tmp_path / "nofill.json"
+    assert chiplet_writer.write_nofill_regions_json(
+        board, str(out), unusable=unusable, layer_unread=layer_unread) == 0
+    assert unusable == [
+        "TM2.nofill: line at (1.500, 2.250) mm",
+        "TM2.nofill: curve at (1.500, 2.250) mm",
+        "NoMetFiller: arc at (1.500, 2.250) mm",
+        "NoMetFiller: circle at (1.500, 2.250) mm",
+        "M4.nofill: shape that cannot be read at (1.500, 2.250) mm",
+        "M4.nofill: shape that cannot be read",
+        "NoMetFiller: rule area whose outline cannot be read at (0.010, 0.020) mm",
+    ]
+    assert layer_unread == []
+    assert not out.exists()
+
+
+def test_a_drawing_whose_layer_cannot_be_read_is_counted_not_refused(
+        tmp_path, monkeypatch):
+    chiplet_writer = _install(monkeypatch)
+    drawing = _shape(None, PCBNEW.SHAPE_T_CIRCLE)
+    drawing.GetLayer = _raises
+    zone = SimpleNamespace(GetLayer=_raises)
+    board = SimpleNamespace(
+        GetDrawings=lambda: [drawing], Zones=lambda: [zone],
+        GetLayerName=lambda layer: "NoMetFiller")
+    unusable, layer_unread = [], []
+
+    assert chiplet_writer.write_nofill_regions_json(
+        board, str(tmp_path / "nofill.json"), unusable=unusable,
+        layer_unread=layer_unread) == 0
+    assert unusable == []
+    assert len(layer_unread) == 2

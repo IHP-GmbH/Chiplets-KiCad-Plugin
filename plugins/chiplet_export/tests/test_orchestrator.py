@@ -2731,10 +2731,108 @@ def test_an_adapter_text_variable_typo_is_refused_before_any_output(
     assert calls == []
 
 
+def test_a_shape_that_is_no_keepout_refuses_the_export(tmp_path, monkeypatch):
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+
+    def unusable_shapes(_board, _path, *, unusable, layer_unread):
+        unusable.extend(["TM2.nofill: circle at (1.500, 2.250) mm",
+                         "M4.nofill: shape that cannot be read"])
+        return 0
+
+    sys.modules['chiplet_export.writers.chiplet_writer'] \
+        .write_nofill_regions_json = unusable_shapes
+    options = _staged_finalize_options(tmp_path)
+    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin')
+    assert result.error == (
+        "These shapes on the no-fill keep-out layers cannot be used:\n"
+        "  TM2.nofill: circle at (1.500, 2.250) mm\n"
+        "  M4.nofill: shape that cannot be read\n"
+        "A keep-out must be a closed polygon, a rectangle or a rule area.\n"
+        "Redraw each shape as one of these, or delete it, then export again.")
+    out = Path(options.output_dir)
+    assert not any((out / "layout").iterdir())
+    assert calls == []
+
+
+def _real_keepout_reader(monkeypatch):
+    """The real keep-out reader, taken before the run_export fakes replace
+    its module, and the boards it is to read. The reader's pcbnew is set to
+    the real one: a stand-in another test imported it under must not read
+    a real board."""
+    pcbnew = pytest.importorskip("pcbnew", reason="needs pcbnew (KiCad Python)")
+    from chiplet_export.writers import chiplet_writer
+    from . import make_nofill_keepout_boards as boards
+    too_old = boards.too_old_to_read(pcbnew)
+    if too_old:
+        pytest.skip(too_old)
+    monkeypatch.setattr(chiplet_writer, "pcbnew", pcbnew)
+    return chiplet_writer.write_nofill_regions_json, boards
+
+
+def test_the_keepouts_kicad_wrote_reach_the_layout_worker(tmp_path, monkeypatch):
+    reader, boards = _real_keepout_reader(monkeypatch)
+    import pcbnew
+    handed = {}
+    layout = _layout_worker()
+
+    def worker(command):
+        sidecar = Path(command[command.index("--nofill-regions") + 1])
+        handed.update(json.loads(sidecar.read_text(encoding="utf-8")))
+        return layout(command)
+
+    _install_staged_finalize_fakes(monkeypatch, layout_worker=worker)
+    sys.modules['chiplet_export.writers.chiplet_writer'] \
+        .write_nofill_regions_json = reader
+    result = orchestrator.run_export(
+        pcbnew.LoadBoard(str(boards.BOARD)), _staged_finalize_options(tmp_path),
+        '/unused/plugin')
+    assert not result.error
+    assert len(handed["regions"]) == 6
+    assert boards.sidecar_regions(handed) == boards.expected_regions()
+
+
+def test_a_circle_kicad_wrote_on_a_keepout_layer_refuses_the_export(
+        tmp_path, monkeypatch):
+    reader, boards = _real_keepout_reader(monkeypatch)
+    import pcbnew
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+    sys.modules['chiplet_export.writers.chiplet_writer'] \
+        .write_nofill_regions_json = reader
+    options = _staged_finalize_options(tmp_path)
+    result = orchestrator.run_export(
+        pcbnew.LoadBoard(str(boards.CIRCLE_BOARD)), options, '/unused/plugin')
+    assert result.error == orchestrator.describe_unusable_keepouts(
+        [boards.circle_line()])
+    assert not any((Path(options.output_dir) / "layout").iterdir())
+    assert calls == []
+
+
+def test_drawings_whose_layer_cannot_be_read_are_logged_and_the_export_goes_on(
+        tmp_path, monkeypatch):
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+
+    def two_unread(_board, _path, *, unusable, layer_unread):
+        layer_unread.extend([object(), object()])
+        return 0
+
+    sys.modules['chiplet_export.writers.chiplet_writer'] \
+        .write_nofill_regions_json = two_unread
+    options = _staged_finalize_options(tmp_path)
+    shown = []
+    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin',
+                                     on_log=shown.append)
+    assert ("2 drawings were skipped because their layer could not be read. "
+            "A keep-out among them is not in the layout.") in shown
+    assert not result.error
+    assert calls
+
+
 @pytest.mark.parametrize("module, attr, what", [
     ("hyperlynx_writer", "write_hyperlynx", "Hyperlynx file demo.hyp"),
     ("chiplet_writer", "write_chiplet", ".chiplet file demo.chiplet"),
     ("chiplet_writer", "write_io_pads_json", "io pad list demo_io_pads.json"),
+    ("chiplet_writer", "write_nofill_regions_json",
+     "no-fill keep-out list demo_nofill_regions.json"),
     ("chiplet_writer", "write_cmim_devices_json",
      "cap_cmim list demo_cmim_devices.json"),
 ])

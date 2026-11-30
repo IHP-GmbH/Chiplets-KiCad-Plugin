@@ -238,7 +238,7 @@ class RoutedSource(ExportSource):
         shutil.copyfile(self.io_pads_path, path)
         return len(self.prepared.io_pads)
 
-    def write_nofill_regions_json(self, path):
+    def write_nofill_regions_json(self, path, *, unusable, layer_unread):
         """None: the routed documents carry no no-fill region (flow-authored
         keep-outs come as --nofill-regions on both paths)."""
         return 0

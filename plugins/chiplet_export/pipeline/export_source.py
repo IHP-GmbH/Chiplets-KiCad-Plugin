@@ -109,8 +109,9 @@ class BoardSource(ExportSource):
         return _chiplet_writer().write_io_pads_json(
             self.board, path, export_report=export_report)
 
-    def write_nofill_regions_json(self, path):
-        return _chiplet_writer().write_nofill_regions_json(self.board, path)
+    def write_nofill_regions_json(self, path, *, unusable, layer_unread):
+        return _chiplet_writer().write_nofill_regions_json(
+            self.board, path, unusable=unusable, layer_unread=layer_unread)
 
     def write_cmim_devices_json(self, path, *, skipped):
         return _chiplet_writer().write_cmim_devices_json(

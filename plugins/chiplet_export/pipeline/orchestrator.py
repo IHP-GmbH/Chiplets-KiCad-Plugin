@@ -1730,6 +1730,16 @@ def _write_outputs_manifest(output_dir, board_name, content_guard_note="", *,
         pass
 
 
+def describe_unusable_keepouts(lines):
+    """The refusal for shapes on the no-fill keep-out layers that are no
+    keep-out, one "<layer>: <kind>[ at (x, y) mm]" line each."""
+    return ("These shapes on the no-fill keep-out layers cannot be used:\n"
+            "%s\n"
+            "A keep-out must be a closed polygon, a rectangle or a rule area.\n"
+            "Redraw each shape as one of these, or delete it, then export again."
+            % "\n".join("  " + line for line in lines))
+
+
 def run_export(board, options, plugin_dir,
                on_log=None, cancel_event=None) -> ExportResult:
     """End-to-end export driven by the dialog's Run button.
@@ -2081,11 +2091,24 @@ def run_export(board, options, plugin_dir,
         if not effective_nofill:
             nofill_auto = os.path.join(tmpdir,
                                        "%s_nofill_regions.json" % board_name)
+            nofill_unusable = []
+            nofill_layer_unread = []
+            # Going on without the keep-outs would let the fill land where the
+            # designer forbade it, on a run that exits 0.
             try:
-                n_nofill = source.write_nofill_regions_json(nofill_auto)
+                n_nofill = source.write_nofill_regions_json(
+                    nofill_auto, unusable=nofill_unusable,
+                    layer_unread=nofill_layer_unread)
             except Exception as exc:
-                n_nofill = 0
-                _log("Warning: no-fill region extraction failed: %s" % exc)
+                return _stopped_while_writing(
+                    "no-fill keep-out list", nofill_auto, exc)
+            if nofill_layer_unread:
+                _log("%d drawings were skipped because their layer could not "
+                     "be read. A keep-out among them is not in the layout."
+                     % len(nofill_layer_unread))
+            if nofill_unusable:
+                return ExportResult(
+                    error=describe_unusable_keepouts(nofill_unusable))
             if n_nofill:
                 effective_nofill = nofill_auto
                 _log("Auto-extracted %d no-fill region(s) from %s"
