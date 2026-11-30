@@ -2774,6 +2774,8 @@ def test_a_cap_cmim_that_cannot_be_described_refuses_and_says_where_the_cause_is
         "printed to standard error, on a line that starts \"Warning: skipping "
         "CMIM <ref>:\". The KiCad dialog does not show standard error; run "
         "the export from a terminal to see it.")
+    out = Path(options.output_dir)
+    assert not any((out / "layout").iterdir())
     assert calls == []
 
 
