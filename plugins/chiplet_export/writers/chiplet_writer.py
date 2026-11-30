@@ -498,7 +498,8 @@ def _iter_polyset_rings_um(poly_set):
             yield ring
 
 
-def write_nofill_regions_json(board, output_path):
+def write_nofill_regions_json(board, output_path, unusable=None,
+                              layer_unread=None):
     """Extract no-fill (keep-out) regions from the dedicated board layers.
 
     Reads graphic polygons/rectangles (PCB_SHAPE) and rule-area/keepout zones
@@ -507,15 +508,52 @@ def write_nofill_regions_json(board, output_path):
     matching write_io_pads_json. The sidecar (not the .hyp) is the transport:
     the .hyp carries only net-attached metal, so a keep-out could not ride it.
 
+    `unusable`, when given, collects one "<layer>: <kind>[ at (x, y) mm]" line
+    for each shape on a keep-out layer that is no keep-out: a line, an arc or
+    a circle, or one that cannot be read. `layer_unread`, when given, collects
+    each drawing whose layer cannot be read, so whether it is a keep-out is
+    unknown. The caller decides: without the lists they are only left out.
+
     Returns the number of regions written (0 -> nothing written, no file).
     """
     import json
 
-    def _role(item):
+    unread = object()
+
+    def _layer(item):
         try:
-            return NOFILL_LAYER_ROLES.get(board.GetLayerName(item.GetLayer()))
+            return board.GetLayerName(item.GetLayer())
         except Exception:
-            return None
+            return unread
+
+    def _unusable(layer, kind, item):
+        if unusable is None:
+            return
+        try:
+            pos = item.GetPosition()
+            where = " at (%.3f, %.3f) mm" % (_iu_to_um(pos.x) / 1000.0,
+                                             _iu_to_um(pos.y) / 1000.0)
+        except Exception:
+            where = ""
+        unusable.append("%s: %s%s" % (layer, kind, where))
+
+    def _keepout_layer(item):
+        layer = _layer(item)
+        if layer is unread:
+            if layer_unread is not None:
+                layer_unread.append(item)
+            return None, None
+        return layer, NOFILL_LAYER_ROLES.get(layer)
+
+    def _open_kind(shape):
+        # Looked up only for a shape already on a keep-out layer, so a board
+        # with none reads no further SHAPE_T names.
+        return {
+            pcbnew.SHAPE_T_SEGMENT: "line",
+            pcbnew.SHAPE_T_BEZIER: "line",
+            pcbnew.SHAPE_T_ARC: "arc",
+            pcbnew.SHAPE_T_CIRCLE: "circle",
+        }.get(shape, "shape that cannot be read")
 
     regions = []
 
@@ -526,12 +564,13 @@ def write_nofill_regions_json(board, output_path):
     for item in list(board.GetDrawings()):
         if not isinstance(item, pcbnew.PCB_SHAPE):
             continue
-        role = _role(item)
+        layer, role = _keepout_layer(item)
         if role is None:
             continue
         try:
             shape = item.GetShape()
         except Exception:
+            _unusable(layer, "shape that cannot be read", item)
             continue
         if shape == pcbnew.SHAPE_T_POLY:
             _emit(role, _iter_polyset_rings_um(item.GetPolyShape()))
@@ -543,15 +582,18 @@ def write_nofill_regions_json(board, output_path):
                 [_iu_to_um(b.x), -_iu_to_um(b.y)],
                 [_iu_to_um(a.x), -_iu_to_um(b.y)],
             ]])
-        # segment/arc/circle are not closed keep-out areas; skip them.
+        else:
+            # Not a closed area: a keep-out it cannot be.
+            _unusable(layer, _open_kind(shape), item)
 
     for zone in list(board.Zones()):
-        role = _role(zone)
+        layer, role = _keepout_layer(zone)
         if role is None:
             continue
         try:
             outline = zone.Outline()
         except Exception:
+            _unusable(layer, "rule area whose outline cannot be read", zone)
             continue
         _emit(role, _iter_polyset_rings_um(outline))
 

@@ -2731,10 +2731,55 @@ def test_an_adapter_text_variable_typo_is_refused_before_any_output(
     assert calls == []
 
 
+def test_a_shape_that_is_no_keepout_refuses_the_export(tmp_path, monkeypatch):
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+
+    def unusable_shapes(_board, _path, unusable=None, layer_unread=None):
+        unusable.extend(["TM2.nofill: circle at (1.500, 2.250) mm",
+                         "M4.nofill: shape that cannot be read"])
+        return 0
+
+    sys.modules['chiplet_export.writers.chiplet_writer'] \
+        .write_nofill_regions_json = unusable_shapes
+    options = _staged_finalize_options(tmp_path)
+    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin')
+    assert result.error == (
+        "These shapes on the no-fill keep-out layers cannot be used:\n"
+        "  TM2.nofill: circle at (1.500, 2.250) mm\n"
+        "  M4.nofill: shape that cannot be read\n"
+        "A keep-out must be a closed polygon, a rectangle or a rule area.\n"
+        "Redraw each shape as one of these, or delete it, then export again.")
+    out = Path(options.output_dir)
+    assert not any((out / "layout").iterdir())
+    assert calls == []
+
+
+def test_drawings_whose_layer_cannot_be_read_are_logged_and_the_export_goes_on(
+        tmp_path, monkeypatch):
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+
+    def two_unread(_board, _path, unusable=None, layer_unread=None):
+        layer_unread.extend([object(), object()])
+        return 0
+
+    sys.modules['chiplet_export.writers.chiplet_writer'] \
+        .write_nofill_regions_json = two_unread
+    options = _staged_finalize_options(tmp_path)
+    shown = []
+    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin',
+                                     on_log=shown.append)
+    assert ("2 drawings were skipped because their layer could not be read. "
+            "A keep-out among them is not in the layout.") in shown
+    assert not result.error
+    assert calls
+
+
 @pytest.mark.parametrize("module, attr, what", [
     ("hyperlynx_writer", "write_hyperlynx", "Hyperlynx file demo.hyp"),
     ("chiplet_writer", "write_chiplet", ".chiplet file demo.chiplet"),
     ("chiplet_writer", "write_io_pads_json", "io pad list demo_io_pads.json"),
+    ("chiplet_writer", "write_nofill_regions_json",
+     "no-fill keep-out list demo_nofill_regions.json"),
     ("chiplet_writer", "write_cmim_devices_json",
      "cap_cmim list demo_cmim_devices.json"),
 ])
