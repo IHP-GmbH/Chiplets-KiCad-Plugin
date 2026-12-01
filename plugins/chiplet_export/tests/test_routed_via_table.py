@@ -9,7 +9,7 @@ engine gives for the pad. A mismatch is refused, naming the via type, and
 nothing is written. So is a --tech-json that is missing, unreadable or short
 of a key, and a document of another major version.
 
-typical_03 draws 22 single TopVia2 cuts with no pitch; the two-cut variant
+typical_03 draws 22 single TopVia2 cuts with no pitch; the cut array variant
 below gives the pitch and cut count comparisons an operand.
 """
 
@@ -49,15 +49,21 @@ def _first_drawn(document):
     return next(net for net in document["nets"] if net["drawn"])["drawn"][0]
 
 
-def _two_cuts(pitch=None, k=2):
-    """The first drawn via as a two-cut TopVia2 array on the pad the table
-    gives for two cuts."""
+def _cut_array(pitch=None, k=2):
+    """The first via as a k x k TopVia2 cut array, drawn as one tile on the pad
+    the table gives for two cuts a side. The cuts sit at the tile's pitch, so
+    the document reads and only the table can refuse it."""
     pad = 2 * TV2["enc"] + 2 * TV2["size"] + TV2["sep"]
+    step = TV2["size"] + TV2["sep"] if pitch is None else pitch
 
     def edit(document):
-        drawn = _first_drawn(document)
-        drawn.update(pad=[pad, pad], k=k,
-                     pitch=TV2["size"] + TV2["sep"] if pitch is None else pitch)
+        net = next(net for net in document["nets"] if net["drawn"])
+        drawn, single = _first_drawn(document), net["vias"][0]
+        drawn.update(pad=[pad, pad], k=k, pitch=step)
+        offsets = [(i - (k - 1) / 2) * step for i in range(k)]
+        net["vias"][0:1] = [dict(single, x=drawn["x"] + dx, y=drawn["y"] + dy,
+                                 size=None, array="a0")
+                            for dy in offsets for dx in offsets]
     return edit
 
 
@@ -74,12 +80,12 @@ def test_document_vias_match_engine_table(tmp_path, generator):
 
 
 def test_a_two_cut_array_from_the_table_passes(tmp_path, generator):
-    _h.check_routed_via_table(generator, _drawn(tmp_path, _two_cuts()))
+    _h.check_routed_via_table(generator, _drawn(tmp_path, _cut_array()))
 
 
 @pytest.mark.parametrize("edit, what", [
-    (_two_cuts(pitch=TV2["size"] + TV2["sep"] + 0.01), "pitch"),
-    (_two_cuts(k=3), "cuts"),
+    (_cut_array(pitch=TV2["size"] + TV2["sep"] + 0.01), "pitch"),
+    (_cut_array(k=3), "cuts"),
 ], ids=["pitch", "count"])
 def test_a_two_cut_array_off_the_table_is_refused(tmp_path, generator, edit, what):
     with pytest.raises(_h.ViaTableRefused) as exc:
@@ -172,7 +178,7 @@ def test_the_worker_refuses_before_writing(tmp_path, capsys, case):
     if case == "version":
         document = stage(tmp_path, lambda d: d.update(version="2.0"))
     elif case == "via table":
-        document = stage(tmp_path, _two_cuts(pitch=TV2["size"] + TV2["sep"] + 0.01))
+        document = stage(tmp_path, _cut_array(pitch=TV2["size"] + TV2["sep"] + 0.01))
     else:
         document = stage(tmp_path)
         kwargs["tech_json_path"] = str(tmp_path / "absent.json")
@@ -180,6 +186,8 @@ def test_the_worker_refuses_before_writing(tmp_path, capsys, case):
     err = capsys.readouterr().err
     assert ok is False
     assert "Routed geometry refused" in err and "no layout" in err
+    if case == "via table":
+        assert "TV2" in err and "pitch" in err
     assert not out.parent.exists() or not any(out.parent.iterdir())
 
 
