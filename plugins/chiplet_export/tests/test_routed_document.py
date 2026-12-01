@@ -180,6 +180,95 @@ def test_a_changed_document_is_refused(document, case):
     assert message in str(exc.value)
 
 
+PITCH = 1.8
+
+
+def _with_array(document):
+    """The routed_t03 document with a 3 x 2 cut array added to the first net with vias, after
+    its first via, drawn as drawn_vias tiles it: one 2 x 2 tile, then two single cuts down the
+    longer side, the tile set where the array's first cut is placed."""
+    changed = copy.deepcopy(document)
+    net = next(net for net in changed["nets"] if net["vias"])
+    single = net["drawn"][0]
+    x0, y0 = net["vias"][0]["x"] + 20.0, net["vias"][0]["y"]
+    placed = {key: single[key] for key in ("via", "top_layer", "bottom_layer")}
+    cuts = [dict(placed, x=x0 + i * PITCH, y=y0 + j * PITCH, size=None, array="a0")
+            for j in range(2) for i in range(3)]
+    tiles = [dict(single, x=x0 + PITCH / 2, y=y0 + PITCH / 2, k=2, pitch=PITCH, pad=[3.7, 3.7]),
+             dict(single, x=x0 + 2 * PITCH, y=y0, k=1, pitch=None),
+             dict(single, x=x0 + 2 * PITCH, y=y0 + PITCH, k=1, pitch=None)]
+    net["vias"][1:1] = cuts
+    net["drawn"][1:1] = tiles
+    return changed, net
+
+
+def test_a_net_with_a_cut_array_reads_as_its_tiles(document):
+    """The specification gives drawn one entry per single cut or square tile; expanding the
+    tiles gives back the array's cuts."""
+    changed, net = _with_array(document)
+    assert len(net["vias"]) == len(net["drawn"]) + 3
+    check_nets(changed)
+
+
+def _tile_moved(net):
+    net["drawn"][1]["x"] += PITCH
+
+
+def _tile_short(net):
+    """The array last in its net, its last tile not drawn."""
+    del net["vias"][7:]
+    del net["drawn"][3:]
+
+
+def _tile_extra(net):
+    net["drawn"].insert(4, copy.deepcopy(net["drawn"][3]))
+
+
+def _tile_other_via(net):
+    net["drawn"][1]["top_layer"], net["drawn"][1]["bottom_layer"] = "TopMetal1", "Metal5"
+
+
+def _tiles_late(net):
+    """The tile set after the single cut placed after the array."""
+    tiles = net["drawn"][1:4]
+    del net["drawn"][1:4]
+    net["drawn"][2:2] = tiles
+
+
+def _drawn_past_the_last(net):
+    net["drawn"].append(copy.deepcopy(net["drawn"][-1]))
+
+
+def _array_mixes_vias(net):
+    net["vias"][1]["via"] = "TopVia1_C"
+
+
+def _single_draws_an_array(net):
+    net["drawn"][0].update(k=2, pitch=PITCH)
+
+
+ARRAY_CASES = {
+    "a tile off its cuts": (_tile_moved, "the array does not place"),
+    "an array drawn short": (_tile_short, "undrawn"),
+    "a tile too many": (_tile_extra, "placed x"),
+    "a tile of another via": (_tile_other_via, "drawn tile"),
+    "a tile set not at its first cut": (_tiles_late, "the array does not place"),
+    "an array of two vias": (_array_mixes_vias, "mixes vias"),
+    "a drawn via past the last placed": (_drawn_past_the_last, "vias and draws"),
+    "a single cut drawn as an array": (_single_draws_an_array, "one cut"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(ARRAY_CASES))
+def test_a_changed_array_is_refused(document, case):
+    edit, message = ARRAY_CASES[case]
+    changed, net = _with_array(document)
+    edit(net)
+    with pytest.raises(DocumentRefused) as exc:
+        check_nets(changed)
+    assert message in str(exc.value)
+
+
 def test_a_device_without_a_bound_pin_list_is_refused(document):
     """Before any file is read: the pin list of the first device is unbound."""
     changed = copy.deepcopy(document)

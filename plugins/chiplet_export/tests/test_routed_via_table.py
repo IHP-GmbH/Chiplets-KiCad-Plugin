@@ -9,7 +9,7 @@ engine gives for the pad. A mismatch is refused, naming the via type, and
 nothing is written. So is a --tech-json that is missing, unreadable or short
 of a key, and a document of another major version.
 
-typical_03 draws 22 single TopVia2 cuts with no pitch; the two-cut variant
+typical_03 draws 22 single TopVia2 cuts with no pitch; the cut array variant
 below gives the pitch and cut count comparisons an operand.
 """
 
@@ -50,14 +50,20 @@ def _first_drawn(document):
 
 
 def _two_cuts(pitch=None, k=2):
-    """The first drawn via as a two-cut TopVia2 array on the pad the table
-    gives for two cuts."""
+    """The first via as a k x k TopVia2 cut array, drawn as one tile on the pad
+    the table gives for two cuts a side. The cuts sit at the tile's pitch, so
+    the document reads and only the table can refuse it."""
     pad = 2 * TV2["enc"] + 2 * TV2["size"] + TV2["sep"]
+    step = TV2["size"] + TV2["sep"] if pitch is None else pitch
 
     def edit(document):
-        drawn = _first_drawn(document)
-        drawn.update(pad=[pad, pad], k=k,
-                     pitch=TV2["size"] + TV2["sep"] if pitch is None else pitch)
+        net = next(net for net in document["nets"] if net["drawn"])
+        drawn, single = net["drawn"][0], net["vias"][0]
+        drawn.update(pad=[pad, pad], k=k, pitch=step)
+        offsets = [(i - (k - 1) / 2) * step for i in range(k)]
+        net["vias"][0:1] = [dict(single, x=drawn["x"] + dx, y=drawn["y"] + dy,
+                                 size=None, array="a0")
+                            for dy in offsets for dx in offsets]
     return edit
 
 
@@ -180,6 +186,8 @@ def test_the_worker_refuses_before_writing(tmp_path, capsys, case):
     err = capsys.readouterr().err
     assert ok is False
     assert "Routed geometry refused" in err and "no layout" in err
+    if case == "via table":
+        assert "TV2" in err and "pitch" in err
     assert not out.parent.exists() or not any(out.parent.iterdir())
 
 
