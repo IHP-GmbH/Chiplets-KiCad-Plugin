@@ -25,6 +25,7 @@ net class). A via's ``array`` groups the cuts one set of drawn tiles stands
 for. Coordinates and widths are micrometres in the interposer GDS frame.
 """
 
+import collections
 import hashlib
 import json
 import math
@@ -311,17 +312,19 @@ def check_nets(document):
         for j, drawn in enumerate(net["drawn"]):
             what = "%s drawn via %d" % (label, j)
             _keys(drawn, DRAWN_KEYS, what)
+            _number(drawn["x"], what + ".x")
+            _number(drawn["y"], what + ".y")
             _drawn_values(drawn, what)
         _match_drawn(label, net["vias"], net["drawn"], dbu)
     return nets
 
 
 def _match_drawn(label, vias, drawn, dbu):
-    """Refuse a net whose drawn vias are not its placed ones as interposer-pnr's
-    drawn_vias gives them: each single cut drawn once, as placed, with one cut;
-    each array (the cuts sharing an ``array`` label) as square tiles where its
-    first cut is placed, whose k x k cuts at the stated pitch are the array's
-    cuts, each once."""
+    """Refuse a net whose drawn vias are not its placed ones in interposer-pnr's
+    drawn_vias order: each single cut drawn once, as placed, with one cut; each
+    array (the cuts sharing an ``array`` label) as square tiles drawn where its
+    first cut is placed, whose k x k cuts at the stated pitch cover the array's
+    cuts exactly, each once."""
     arrays = {}
     for via in vias:
         if via.get("array") is not None:
@@ -336,8 +339,8 @@ def _match_drawn(label, vias, drawn, dbu):
                                   drawn, at, dbu)
             continue
         if at == len(drawn):
-            raise DocumentRefused("%s places %d vias and draws %d"
-                                  % (label, len(vias), len(drawn)))
+            raise DocumentRefused("%s is placed and not drawn: %s draws %d vias"
+                                  % (what, label, len(drawn)))
         entry = drawn[at]
         at += 1
         for key in _PLACED:
@@ -348,8 +351,19 @@ def _match_drawn(label, vias, drawn, dbu):
             raise DocumentRefused("%s is one cut and is drawn as %d x %d"
                                   % (what, entry["k"], entry["k"]))
     if at != len(drawn):
-        raise DocumentRefused("%s places %d vias and draws %d"
-                              % (label, len(vias), len(drawn)))
+        raise DocumentRefused("%s drawn via %d stands for no placed via; the %d placed are drawn"
+                              " by the %d before it" % (label, at, len(vias), at))
+
+
+def _tile_cuts(tile, dbu):
+    """The cuts a drawn tile stands for, as dbu grid points. Counted in half
+    dbu from the tile's centre so that a pitch off the dbu grid, which
+    interposer-pnr rounds to it, lands each cut where the engine placed it."""
+    k = tile["k"]
+    pitch = int(round(tile["pitch"] / dbu)) if k > 1 else 0
+    twice = (int(round(2 * tile["x"] / dbu)), int(round(2 * tile["y"] / dbu)))
+    steps = [(2 * i - (k - 1)) * pitch for i in range(k)]
+    return [((twice[0] + dx) // 2, (twice[1] + dy) // 2) for dy in steps for dx in steps]
 
 
 def _match_tiles(what, cuts, drawn, at, dbu):
@@ -357,38 +371,33 @@ def _match_tiles(what, cuts, drawn, at, dbu):
     first = cuts[0]
     if any(cut[key] != first[key] for cut in cuts for key in _ONE_VIA):
         raise DocumentRefused("%s mixes vias; an array is one via" % what)
-
-    def grid(x, y):
-        return (int(round(x / dbu)), int(round(y / dbu)))
-
-    left = {}
-    for cut in cuts:
-        point = grid(cut["x"], cut["y"])
-        left[point] = left.get(point, 0) + 1
+    left = collections.Counter((int(round(cut["x"] / dbu)), int(round(cut["y"] / dbu)))
+                               for cut in cuts)
     while left:
+        undrawn = sum(left.values())
         if at == len(drawn):
             raise DocumentRefused("%s places %d cuts and its tiles leave %d undrawn"
-                                  % (what, len(cuts), sum(left.values())))
+                                  % (what, len(cuts), undrawn))
         tile = drawn[at]
         at += 1
         for key in _ONE_VIA:
             if tile[key] != first[key]:
                 raise DocumentRefused("%s: drawn tile %s %r, placed %r"
                                       % (what, key, tile[key], first[key]))
-        k, pitch = tile["k"], tile["pitch"] or 0.0
-        offsets = [(i - (k - 1) / 2.0) * pitch for i in range(k)]
-        for dx in offsets:
-            for dy in offsets:
-                point = grid(tile["x"] + dx, tile["y"] + dy)
-                if not left.get(point):
-                    raise DocumentRefused(
-                        "%s: the %d x %d tile drawn at (%g, %g) draws a cut at "
-                        "(%g, %g) the array does not place"
-                        % (what, k, k, tile["x"], tile["y"],
-                           tile["x"] + dx, tile["y"] + dy))
-                left[point] -= 1
-                if not left[point]:
-                    del left[point]
+        k = tile["k"]
+        if k * k > undrawn:
+            raise DocumentRefused("%s: the %d x %d tile drawn at (%g, %g) draws more cuts"
+                                  " than the %d the array has left"
+                                  % (what, k, k, tile["x"], tile["y"], undrawn))
+        drawn_cuts = collections.Counter(_tile_cuts(tile, dbu))
+        extra = drawn_cuts - left
+        if extra:
+            x, y = min(extra)
+            raise DocumentRefused(
+                "%s: the %d x %d tile drawn at (%g, %g) draws a cut at (%g, %g) that the array"
+                " does not place or an earlier tile already draws"
+                % (what, k, k, tile["x"], tile["y"], x * dbu, y * dbu))
+        left -= drawn_cuts
     return at
 
 

@@ -49,7 +49,7 @@ def _first_drawn(document):
     return next(net for net in document["nets"] if net["drawn"])["drawn"][0]
 
 
-def _two_cuts(pitch=None, k=2):
+def _cut_array(pitch=None, k=2):
     """The first via as a k x k TopVia2 cut array, drawn as one tile on the pad
     the table gives for two cuts a side. The cuts sit at the tile's pitch, so
     the document reads and only the table can refuse it."""
@@ -58,7 +58,7 @@ def _two_cuts(pitch=None, k=2):
 
     def edit(document):
         net = next(net for net in document["nets"] if net["drawn"])
-        drawn, single = net["drawn"][0], net["vias"][0]
+        drawn, single = _first_drawn(document), net["vias"][0]
         drawn.update(pad=[pad, pad], k=k, pitch=step)
         offsets = [(i - (k - 1) / 2) * step for i in range(k)]
         net["vias"][0:1] = [dict(single, x=drawn["x"] + dx, y=drawn["y"] + dy,
@@ -80,12 +80,12 @@ def test_document_vias_match_engine_table(tmp_path, generator):
 
 
 def test_a_two_cut_array_from_the_table_passes(tmp_path, generator):
-    _h.check_routed_via_table(generator, _drawn(tmp_path, _two_cuts()))
+    _h.check_routed_via_table(generator, _drawn(tmp_path, _cut_array()))
 
 
 @pytest.mark.parametrize("edit, what", [
-    (_two_cuts(pitch=TV2["size"] + TV2["sep"] + 0.01), "pitch"),
-    (_two_cuts(k=3), "cuts"),
+    (_cut_array(pitch=TV2["size"] + TV2["sep"] + 0.01), "pitch"),
+    (_cut_array(k=3), "cuts"),
 ], ids=["pitch", "count"])
 def test_a_two_cut_array_off_the_table_is_refused(tmp_path, generator, edit, what):
     with pytest.raises(_h.ViaTableRefused) as exc:
@@ -178,7 +178,7 @@ def test_the_worker_refuses_before_writing(tmp_path, capsys, case):
     if case == "version":
         document = stage(tmp_path, lambda d: d.update(version="2.0"))
     elif case == "via table":
-        document = stage(tmp_path, _two_cuts(pitch=TV2["size"] + TV2["sep"] + 0.01))
+        document = stage(tmp_path, _cut_array(pitch=TV2["size"] + TV2["sep"] + 0.01))
     else:
         document = stage(tmp_path)
         kwargs["tech_json_path"] = str(tmp_path / "absent.json")

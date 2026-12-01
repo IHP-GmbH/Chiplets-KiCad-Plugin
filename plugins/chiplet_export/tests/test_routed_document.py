@@ -161,7 +161,7 @@ CASES = {
     "a layer the stack does not name": (_unknown_layer, "Metal3"),
     "an empty board name": (_empty_board_name, "board_name"),
     "a drawn via off its placement": (_drawn_moved, "placed x"),
-    "a via drawn short": (_drawn_missing, "places"),
+    "a via drawn short": (_drawn_missing, "placed and not drawn"),
     "a drawn via key": (_drawn_key, "'shape'"),
     "a label that is not a name": (_label_not_a_name, "net_class"),
     "a net twice": (_duplicate_net, "twice"),
@@ -181,6 +181,9 @@ def test_a_changed_document_is_refused(document, case):
 
 
 PITCH = 1.8
+#: Where _with_array puts the array: its six cuts after the net's first via,
+#: its three tiles after the first via's drawing.
+CUTS, TILES = slice(1, 7), slice(1, 4)
 
 
 def _with_array(document):
@@ -197,8 +200,8 @@ def _with_array(document):
     tiles = [dict(single, x=x0 + PITCH / 2, y=y0 + PITCH / 2, k=2, pitch=PITCH, pad=[3.7, 3.7]),
              dict(single, x=x0 + 2 * PITCH, y=y0, k=1, pitch=None),
              dict(single, x=x0 + 2 * PITCH, y=y0 + PITCH, k=1, pitch=None)]
-    net["vias"][1:1] = cuts
-    net["drawn"][1:1] = tiles
+    net["vias"][CUTS.start:CUTS.start] = cuts
+    net["drawn"][TILES.start:TILES.start] = tiles
     return changed, net
 
 
@@ -210,29 +213,55 @@ def test_a_net_with_a_cut_array_reads_as_its_tiles(document):
     check_nets(changed)
 
 
+def test_a_pitch_off_the_dbu_grid_lands_where_the_engine_places_the_cuts(document):
+    """interposer-pnr places an array's cuts at the pitch rounded to the dbu and writes the
+    pitch unrounded: a 4 x 4 tile at 0.2234 um still lands on its 16 cuts."""
+    changed = copy.deepcopy(document)
+    net = next(net for net in changed["nets"] if net["vias"])
+    single, dbu = net["drawn"][0], changed["dbu_um"]
+    step = round(0.2234 / dbu)
+    x0, y0 = round((net["vias"][0]["x"] + 20.0) / dbu), round(net["vias"][0]["y"] / dbu)
+    placed = {key: single[key] for key in ("via", "top_layer", "bottom_layer")}
+    net["vias"][1:1] = [dict(placed, x=(x0 + i * step) * dbu, y=(y0 + j * step) * dbu,
+                             size=None, array="fine")
+                        for j in range(4) for i in range(4)]
+    net["drawn"][1:1] = [dict(single, x=(2 * x0 + 3 * step) / 2.0 * dbu,
+                              y=(2 * y0 + 3 * step) / 2.0 * dbu, k=4, pitch=0.2234)]
+    check_nets(changed)
+
+
 def _tile_moved(net):
-    net["drawn"][1]["x"] += PITCH
+    net["drawn"][TILES.start]["x"] += PITCH / 2
 
 
 def _tile_short(net):
     """The array last in its net, its last tile not drawn."""
-    del net["vias"][7:]
-    del net["drawn"][3:]
+    del net["vias"][CUTS.stop:]
+    del net["drawn"][TILES.stop - 1:]
 
 
 def _tile_extra(net):
-    net["drawn"].insert(4, copy.deepcopy(net["drawn"][3]))
+    net["drawn"].insert(TILES.stop, copy.deepcopy(net["drawn"][TILES.stop - 1]))
+
+
+def _tile_too_large(net):
+    net["drawn"][TILES.start].update(k=3)
 
 
 def _tile_other_via(net):
-    net["drawn"][1]["top_layer"], net["drawn"][1]["bottom_layer"] = "TopMetal1", "Metal5"
+    tile = net["drawn"][TILES.start]
+    tile["top_layer"], tile["bottom_layer"] = "TopMetal1", "Metal5"
+
+
+def _tile_without_x(net):
+    net["drawn"][TILES.start]["x"] = None
 
 
 def _tiles_late(net):
     """The tile set after the single cut placed after the array."""
-    tiles = net["drawn"][1:4]
-    del net["drawn"][1:4]
-    net["drawn"][2:2] = tiles
+    tiles = net["drawn"][TILES]
+    del net["drawn"][TILES]
+    net["drawn"][TILES.start + 1:TILES.start + 1] = tiles
 
 
 def _drawn_past_the_last(net):
@@ -240,7 +269,7 @@ def _drawn_past_the_last(net):
 
 
 def _array_mixes_vias(net):
-    net["vias"][1]["via"] = "TopVia1_C"
+    net["vias"][CUTS.start]["via"] = "TopVia1_C"
 
 
 def _single_draws_an_array(net):
@@ -248,13 +277,15 @@ def _single_draws_an_array(net):
 
 
 ARRAY_CASES = {
-    "a tile off its cuts": (_tile_moved, "the array does not place"),
+    "a tile off its cuts": (_tile_moved, "does not place"),
     "an array drawn short": (_tile_short, "undrawn"),
     "a tile too many": (_tile_extra, "placed x"),
+    "a tile larger than the cuts left": (_tile_too_large, "more cuts than"),
     "a tile of another via": (_tile_other_via, "drawn tile"),
-    "a tile set not at its first cut": (_tiles_late, "the array does not place"),
+    "a tile with no x": (_tile_without_x, "drawn via 1.x"),
+    "a tile set not at its first cut": (_tiles_late, "does not place"),
+    "a drawn via past the last placed": (_drawn_past_the_last, "stands for no placed via"),
     "an array of two vias": (_array_mixes_vias, "mixes vias"),
-    "a drawn via past the last placed": (_drawn_past_the_last, "vias and draws"),
     "a single cut drawn as an array": (_single_draws_an_array, "one cut"),
 }
 
