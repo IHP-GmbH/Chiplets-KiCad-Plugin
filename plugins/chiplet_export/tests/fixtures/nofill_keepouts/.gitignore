@@ -1,0 +1,2 @@
+# Per-user view state KiCad writes beside a board.
+*.kicad_prl

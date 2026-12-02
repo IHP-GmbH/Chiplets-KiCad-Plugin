@@ -6,6 +6,8 @@
     {
       "name": "d2d[0]",
       "type": "input",
+      "role": "SIGNAL",
+      "direction": "INPUT",
       "side": "right",
       "pad_index": 0,
       "center_x_dbu": -695000.0,
@@ -16,6 +18,8 @@
     {
       "name": "d2d[1]",
       "type": "input",
+      "role": "SIGNAL",
+      "direction": "INPUT",
       "side": "right",
       "pad_index": 1,
       "center_x_dbu": -695000.0,
@@ -26,6 +30,8 @@
     {
       "name": "d2d[2]",
       "type": "input",
+      "role": "SIGNAL",
+      "direction": "INPUT",
       "side": "right",
       "pad_index": 2,
       "center_x_dbu": -695000.0,
@@ -36,6 +42,8 @@
     {
       "name": "d2d[3]",
       "type": "input",
+      "role": "SIGNAL",
+      "direction": "INPUT",
       "side": "right",
       "pad_index": 3,
       "center_x_dbu": -695000.0,
@@ -46,6 +54,8 @@
     {
       "name": "VDD",
       "type": "power_in",
+      "role": "POWER",
+      "direction": "INOUT",
       "side": "top",
       "pad_index": 4,
       "center_x_dbu": -400000.0,
@@ -56,6 +66,8 @@
     {
       "name": "ext[0]",
       "type": "bidirectional",
+      "role": "SIGNAL",
+      "direction": "INOUT",
       "side": "left",
       "pad_index": 5,
       "center_x_dbu": -105000.0,
@@ -66,6 +78,8 @@
     {
       "name": "ext[1]",
       "type": "bidirectional",
+      "role": "SIGNAL",
+      "direction": "INOUT",
       "side": "left",
       "pad_index": 6,
       "center_x_dbu": -105000.0,
@@ -76,6 +90,8 @@
     {
       "name": "VSS",
       "type": "power_in",
+      "role": "GROUND",
+      "direction": "INOUT",
       "side": "bottom",
       "pad_index": 7,
       "center_x_dbu": -400000.0,

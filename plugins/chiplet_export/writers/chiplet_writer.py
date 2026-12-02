@@ -11,6 +11,7 @@ Frame and anchor semantics follow
 chiplet-system-spec/docs/coord_frame_contract.md sections 1 and 2 and the writer contract (section 4).
 """
 
+import math
 import os
 import sys
 from collections import namedtuple
@@ -409,10 +410,12 @@ def write_cmim_devices_json(board, output_path, skipped=None):
 
         w_um = parse_length_um(w_text)
         l_um = parse_length_um(l_text)
+        # A non-finite length ("inf", "nan", "1e400") parses as a float but
+        # describes no capacitor.
         bad = []
-        if w_um is None:
+        if w_um is None or not math.isfinite(w_um):
             bad.append('w="%s"' % w_text)
-        if l_um is None:
+        if l_um is None or not math.isfinite(l_um):
             bad.append('l="%s"' % l_text)
         if bad:
             _skip(ref, "unparseable %s" % ", ".join(bad))
@@ -420,7 +423,7 @@ def write_cmim_devices_json(board, output_path, skipped=None):
 
         try:
             m = int(float(m_text))
-        except ValueError:
+        except (ValueError, OverflowError):  # OverflowError: m="inf", "1e400"
             _skip(ref, 'unparseable m="%s"' % m_text)
             continue
 
@@ -495,7 +498,8 @@ def _iter_polyset_rings_um(poly_set):
             yield ring
 
 
-def write_nofill_regions_json(board, output_path):
+def write_nofill_regions_json(board, output_path, unusable=None,
+                              layer_unread=None):
     """Extract no-fill (keep-out) regions from the dedicated board layers.
 
     Reads graphic polygons/rectangles (PCB_SHAPE) and rule-area/keepout zones
@@ -504,15 +508,45 @@ def write_nofill_regions_json(board, output_path):
     matching write_io_pads_json. The sidecar (not the .hyp) is the transport:
     the .hyp carries only net-attached metal, so a keep-out could not ride it.
 
+    `unusable`, when given, collects one "<layer>: <kind>[ at (x, y) mm]" line
+    for each shape on a keep-out layer that is no keep-out: a line, an arc or
+    a circle, or one that cannot be read. `layer_unread`, when given, collects
+    each drawing whose layer cannot be read, so whether it is a keep-out is
+    unknown. The caller decides: without the lists they are only left out.
+
     Returns the number of regions written (0 -> nothing written, no file).
     """
     import json
 
-    def _role(item):
+    def _unusable(layer, kind, item):
+        if unusable is None:
+            return
         try:
-            return NOFILL_LAYER_ROLES.get(board.GetLayerName(item.GetLayer()))
+            pos = item.GetPosition()
+            where = " at (%.3f, %.3f) mm" % (_iu_to_um(pos.x) / 1000.0,
+                                             _iu_to_um(pos.y) / 1000.0)
         except Exception:
-            return None
+            where = ""
+        unusable.append("%s: %s%s" % (layer, kind, where))
+
+    def _keepout_layer(item):
+        try:
+            layer = board.GetLayerName(item.GetLayer())
+        except Exception:
+            if layer_unread is not None:
+                layer_unread.append(item)
+            return None, None
+        return layer, NOFILL_LAYER_ROLES.get(layer)
+
+    def _open_kind(shape):
+        # Looked up only for a shape already on a keep-out layer, so a board
+        # with none reads no further SHAPE_T names.
+        return {
+            pcbnew.SHAPE_T_SEGMENT: "line",
+            pcbnew.SHAPE_T_BEZIER: "curve",
+            pcbnew.SHAPE_T_ARC: "arc",
+            pcbnew.SHAPE_T_CIRCLE: "circle",
+        }.get(shape, "shape that cannot be read")
 
     regions = []
 
@@ -523,12 +557,13 @@ def write_nofill_regions_json(board, output_path):
     for item in list(board.GetDrawings()):
         if not isinstance(item, pcbnew.PCB_SHAPE):
             continue
-        role = _role(item)
+        layer, role = _keepout_layer(item)
         if role is None:
             continue
         try:
             shape = item.GetShape()
         except Exception:
+            _unusable(layer, "shape that cannot be read", item)
             continue
         if shape == pcbnew.SHAPE_T_POLY:
             _emit(role, _iter_polyset_rings_um(item.GetPolyShape()))
@@ -540,15 +575,18 @@ def write_nofill_regions_json(board, output_path):
                 [_iu_to_um(b.x), -_iu_to_um(b.y)],
                 [_iu_to_um(a.x), -_iu_to_um(b.y)],
             ]])
-        # segment/arc/circle are not closed keep-out areas; skip them.
+        else:
+            # Not a closed area: a keep-out it cannot be.
+            _unusable(layer, _open_kind(shape), item)
 
     for zone in list(board.Zones()):
-        role = _role(zone)
+        layer, role = _keepout_layer(zone)
         if role is None:
             continue
         try:
             outline = zone.Outline()
         except Exception:
+            _unusable(layer, "rule area whose outline cannot be read", zone)
             continue
         _emit(role, _iter_polyset_rings_um(outline))
 
@@ -809,6 +847,40 @@ def write_die_outline_layers(board, mapping):
     return changed
 
 
+def read_adapters(board, interconnect_manifest=None):
+    """The board's (interconnect, interposer) adapter ids, from its text
+    variables. Refuses (ValueError naming the variable) a malformed id, and an
+    interconnect adapter the manifest does not know. The export runs this
+    before any output exists, and read_board_facts runs it again.
+    """
+    # Interconnect adapter (optional second axis), read from text var
+    # INTERCONNECT_ADAPTER. Validated against the interconnect PDK manifest
+    # before any output is written, so a typo fails the export here instead
+    # of surfacing later in studio or the assembly DRC.
+    # Text-vars only, mirroring export_chiplet.cpp (GetTextVars()); a board
+    # property must not shadow this or byte-exact parity breaks.
+    interconnect_adapter = _lookup_text_var(board, "INTERCONNECT_ADAPTER")
+    # Shape first, then membership. validate_interconnect_ids degrades to a
+    # warning when the interconnect PDK is not discoverable, which would let a
+    # path-shaped value through unchecked on a host without the PDK; the regex
+    # gate never degrades.
+    validate_adapter_id(interconnect_adapter,
+                        "INTERCONNECT_ADAPTER text variable")
+    validate_interconnect_ids(
+        adapter=interconnect_adapter, manifest=interconnect_manifest)
+
+    # Interposer adapter, emitted in the interposer: block. Validated during
+    # data gathering, not at the emit site: the emit site runs inside the
+    # open output file, so failing there would leave a partial .chiplet.
+    # Text-vars only, mirroring export_chiplet.cpp (GetTextVars()).
+    interposer_adapter = (
+        _lookup_text_var(board, "INTERPOSER_ADAPTER")
+        or DEFAULT_INTERPOSER_ADAPTER
+    )
+    validate_adapter_id(interposer_adapter, "INTERPOSER_ADAPTER text variable")
+    return interconnect_adapter, interposer_adapter
+
+
 def read_board_facts(board, interconnect_manifest=None, export_report=None):
     """Everything write_chiplet takes from `board`, as plain ChipletFacts.
 
@@ -835,32 +907,8 @@ def read_board_facts(board, interconnect_manifest=None, export_report=None):
             "Set it in Board Setup > Text Variables.\n"
         )
 
-    # Interconnect adapter (optional second axis), read from text var
-    # INTERCONNECT_ADAPTER. Validated against the interconnect PDK manifest
-    # before any output is written, so a typo fails the export here instead
-    # of surfacing later in studio or the assembly DRC.
-    # Text-vars only, mirroring export_chiplet.cpp (GetTextVars()); a board
-    # property must not shadow this or byte-exact parity breaks.
-    interconnect_adapter = _lookup_text_var(board, "INTERCONNECT_ADAPTER")
-    # Shape first, then membership. validate_interconnect_ids degrades to a
-    # warning when the interconnect PDK is not discoverable, which would let a
-    # path-shaped value through unchecked on a host without the PDK; the regex
-    # gate never degrades.
-    validate_adapter_id(interconnect_adapter,
-                        "INTERCONNECT_ADAPTER text variable")
-    validate_interconnect_ids(
-        adapter=interconnect_adapter, manifest=interconnect_manifest)
-
-    # Interposer adapter, emitted in the interposer: block. Read and
-    # validated HERE, during data gathering, and not at the emit site: the
-    # emit site runs inside the open output file, so failing there would leave
-    # a partial .chiplet on disk.
-    # Text-vars only, mirroring export_chiplet.cpp (GetTextVars()).
-    interposer_adapter = (
-        _lookup_text_var(board, "INTERPOSER_ADAPTER")
-        or DEFAULT_INTERPOSER_ADAPTER
-    )
-    validate_adapter_id(interposer_adapter, "INTERPOSER_ADAPTER text variable")
+    interconnect_adapter, interposer_adapter = read_adapters(
+        board, interconnect_manifest)
 
     component_techs = {}
     # Which die last named each technology id, for the two-sheets warning.

@@ -222,6 +222,9 @@ class RoutedSource(ExportSource):
         the preflight read and checked it."""
         self.prepared
 
+    def preflight_adapters(self, interconnect_manifest):
+        """Both adapters are given explicitly, and preflight checked them."""
+
     # The intermediates the worker reads.
 
     def write_chiplet(self, path, *, interconnect_manifest, export_report):
@@ -235,7 +238,7 @@ class RoutedSource(ExportSource):
         shutil.copyfile(self.io_pads_path, path)
         return len(self.prepared.io_pads)
 
-    def write_nofill_regions_json(self, path):
+    def write_nofill_regions_json(self, path, *, unusable, layer_unread):
         """None: the routed documents carry no no-fill region (flow-authored
         keep-outs come as --nofill-regions on both paths)."""
         return 0

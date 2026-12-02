@@ -1,6 +1,6 @@
 # Provenance
 
-The oracle was computed once, in a container of the adk-tools image
+The oracle was first computed in a container of the adk-tools image
 `sha256:f608643e3ed84d945992d921ab951d9ccb2e556524ddeffdeb38d32ed00124d9`, with pcbnew 9.99.0-unknown and Python 3.12.3, from the
 plugin at commit `96ef01410450b94dd7951e0d25e887d9fa205105` (its board-path code unchanged from its parent):
 
@@ -9,6 +9,19 @@ plugin at commit `96ef01410450b94dd7951e0d25e887d9fa205105` (its board-path code
 A second compute gave the same bytes. `--report-pair` checks that the masked
 `inputs/export.json` gives the same oracle as the report the run wrote, whose
 sha256 was `6b89739002d5d8c7c69fc46a0331e0ab12b16e757f416bc77ad4ee4f3796afbf`.
+
+The two pin lists were computed again when the sidecar began to keep each
+pin's role and direction, in the same image, from the plugin at commit
+`725d415457b23810bbfdd41d166f18b8c3dad336` with one file changed:
+`plugins/chiplet_export/pad_domains.py` was blob
+`2c675686d1afa9e20bd862e9cc91365837e208b3`. The run used the same command but no `--report-pair`: the pin lists are written from
+the board alone and never read the report, and `inputs/export.json` is
+unchanged. A second compute gave the same bytes. The other five outputs came
+out byte for byte as before, so the pair check above still covers them, and
+the two pin lists differ from the first run's only by the added `role` and
+`direction` keys. `oracle/run.json` is this second run's record; it hashes
+every file under `inputs/`, so it also lists the five files added after the
+first run, which the compute does not read.
 
 Inputs (sha256):
 
@@ -21,8 +34,8 @@ Inputs (sha256):
 
 Outputs, `oracle/` (sha256):
 
-- `U1_pins.json` `9c3cfb686a46c8636401474451105e1a74db7cdff8189410b41e3f4d3c4e544c`
-- `U2_pins.json` `caadb192db60bbaaa50631180ec77b6f96490e30ebbe78ef2891c6dd82d2eea7`
+- `U1_pins.json` `82dcc2474ecf7378f65dbbc9ad2134d53f455820f0e09e42079655eead97c389`
+- `U2_pins.json` `ac17eb645cfbfd00dc4cc4114913e7744a721b9f749b1eb8d6990eff996c9981`
 - `cf_typical_03_from_schematic.draft.chiplet` `e0b6d45649f8acd35302add4dc1f74949098be68a57645755a750ab9b764ff0e`
 - `counts.json` `3f212a8c037517194c36ae9d3f28aa9b74445ed57b3449756ad82535ad14f3ce`
 - `die_connections.json` `19872c2ac55430dfc80fb29ea3eb3c4279beb629cf1f87de2b9dbe94bb488f00`

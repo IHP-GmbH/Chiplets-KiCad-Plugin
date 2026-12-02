@@ -1444,6 +1444,7 @@ def _install_run_export_fakes(monkeypatch, writer_probe=None,
     writer.write_io_pads_json = lambda *_a, **_kw: 0
     writer.write_cmim_devices_json = lambda *_a, **_kw: 0
     writer.write_nofill_regions_json = lambda *_a, **_kw: 0
+    writer.read_adapters = lambda *_a, **_kw: ("", "intm4tm2")
     writer.write_die_pin_lists = lambda *_a, **_kw: {}
     writer.read_die_connections = lambda *_a, **_kw: dict(
         die_connections or {})
@@ -2709,18 +2710,207 @@ def test_a_board_report_refusal_is_distinguished_before_output_creation(tmp_path
     assert calls == []
 
 
-def test_an_io_pads_writer_crash_stops_the_export(tmp_path, monkeypatch):
-    """A layout without its io pads is not a warning: the worker never runs."""
+def test_an_adapter_text_variable_typo_is_refused_before_any_output(
+        tmp_path, monkeypatch):
+    """A design input, not an unexpected failure: the writer refuses the same
+    value, but by then the run would tell the person to report a bug."""
     calls, _seams = _install_staged_finalize_fakes(monkeypatch)
-    writer = sys.modules['chiplet_export.writers.chiplet_writer']
 
-    def crash(_board, _path, **_kw):
-        raise OSError("disk full")
+    def refuse(_board, _manifest=None):
+        raise ValueError("unknown interconnect adapter 'ihp_cupilar' "
+                         "(INTERCONNECT_ADAPTER text variable)")
 
-    writer.write_io_pads_json = crash
+    sys.modules['chiplet_export.writers.chiplet_writer'].read_adapters = refuse
     options = _staged_finalize_options(tmp_path)
     result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin')
-    assert result.error.startswith('IO pads writer crashed: disk full\n')
+    assert result.error == (
+        "A text variable of the board cannot be used: unknown interconnect "
+        "adapter 'ihp_cupilar' (INTERCONNECT_ADAPTER text variable)\n"
+        "Correct the variable in the board, then export again.")
+    assert not Path(options.output_dir).exists()
+    assert calls == []
+
+
+def test_a_shape_that_is_no_keepout_refuses_the_export(tmp_path, monkeypatch):
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+
+    def unusable_shapes(_board, _path, *, unusable, layer_unread):
+        unusable.extend(["TM2.nofill: circle at (1.500, 2.250) mm",
+                         "M4.nofill: shape that cannot be read"])
+        return 0
+
+    sys.modules['chiplet_export.writers.chiplet_writer'] \
+        .write_nofill_regions_json = unusable_shapes
+    options = _staged_finalize_options(tmp_path)
+    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin')
+    assert result.error == (
+        "These shapes on the no-fill keep-out layers cannot be used:\n"
+        "  TM2.nofill: circle at (1.500, 2.250) mm\n"
+        "  M4.nofill: shape that cannot be read\n"
+        "A keep-out must be a closed polygon, a rectangle or a rule area.\n"
+        "Redraw each shape as one of these, or delete it, then export again.")
+    out = Path(options.output_dir)
+    assert not any((out / "layout").iterdir())
+    assert calls == []
+
+
+def test_a_cap_cmim_that_cannot_be_described_refuses_and_says_where_the_cause_is(
+        tmp_path, monkeypatch):
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+
+    def skips(_board, _path, *, skipped):
+        skipped.extend(["C1", "C7"])
+        return 0
+
+    sys.modules['chiplet_export.writers.chiplet_writer'] \
+        .write_cmim_devices_json = skips
+    options = _staged_finalize_options(tmp_path)
+    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin')
+    assert result.error == (
+        "2 cap_cmim footprint(s) could not be exported: C1, C7.\n"
+        "Check their w/l/m fields: a bare number is read as metres (how the "
+        "symbol library stores it) and a 'um'/'u' suffix as micrometres (how "
+        "the footprint library does). The cause for each footprint was "
+        "printed to standard error, on a line that starts \"Warning: skipping "
+        "CMIM <ref>:\". The KiCad dialog does not show standard error; run "
+        "the export from a terminal to see it.")
+    out = Path(options.output_dir)
+    assert not any((out / "layout").iterdir())
+    assert calls == []
+
+
+def _real_keepout_reader(monkeypatch):
+    """The real keep-out reader, taken before the run_export fakes replace
+    its module, and the boards it is to read. The reader's pcbnew is set to
+    the real one: a stand-in another test imported it under must not read
+    a real board."""
+    pcbnew = pytest.importorskip("pcbnew", reason="needs pcbnew (KiCad Python)")
+    from chiplet_export.writers import chiplet_writer
+    from . import make_nofill_keepout_boards as boards
+    too_old = boards.too_old_to_read(pcbnew)
+    if too_old:
+        pytest.skip(too_old)
+    monkeypatch.setattr(chiplet_writer, "pcbnew", pcbnew)
+    return chiplet_writer.write_nofill_regions_json, boards
+
+
+def test_the_keepouts_kicad_wrote_reach_the_layout_worker(tmp_path, monkeypatch):
+    reader, boards = _real_keepout_reader(monkeypatch)
+    import pcbnew
+    handed = {}
+    layout = _layout_worker()
+
+    def worker(command):
+        sidecar = Path(command[command.index("--nofill-regions") + 1])
+        handed.update(json.loads(sidecar.read_text(encoding="utf-8")))
+        return layout(command)
+
+    _install_staged_finalize_fakes(monkeypatch, layout_worker=worker)
+    sys.modules['chiplet_export.writers.chiplet_writer'] \
+        .write_nofill_regions_json = reader
+    result = orchestrator.run_export(
+        pcbnew.LoadBoard(str(boards.BOARD)), _staged_finalize_options(tmp_path),
+        '/unused/plugin')
+    assert not result.error
+    assert len(handed["regions"]) == 6
+    assert boards.sidecar_regions(handed) == boards.expected_regions()
+
+
+def test_a_circle_kicad_wrote_on_a_keepout_layer_refuses_the_export(
+        tmp_path, monkeypatch):
+    reader, boards = _real_keepout_reader(monkeypatch)
+    import pcbnew
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+    sys.modules['chiplet_export.writers.chiplet_writer'] \
+        .write_nofill_regions_json = reader
+    options = _staged_finalize_options(tmp_path)
+    result = orchestrator.run_export(
+        pcbnew.LoadBoard(str(boards.CIRCLE_BOARD)), options, '/unused/plugin')
+    assert result.error == orchestrator.describe_unusable_keepouts(
+        [boards.circle_line()])
+    assert not any((Path(options.output_dir) / "layout").iterdir())
+    assert calls == []
+
+
+def test_drawings_whose_layer_cannot_be_read_are_logged_and_the_export_goes_on(
+        tmp_path, monkeypatch):
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+
+    def two_unread(_board, _path, *, unusable, layer_unread):
+        layer_unread.extend([object(), object()])
+        return 0
+
+    sys.modules['chiplet_export.writers.chiplet_writer'] \
+        .write_nofill_regions_json = two_unread
+    options = _staged_finalize_options(tmp_path)
+    shown = []
+    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin',
+                                     on_log=shown.append)
+    assert ("2 drawings were skipped because their layer could not be read. "
+            "A keep-out among them is not in the layout.") in shown
+    assert not result.error
+    assert calls
+
+
+@pytest.mark.parametrize("module, attr, what", [
+    ("hyperlynx_writer", "write_hyperlynx", "Hyperlynx file demo.hyp"),
+    ("chiplet_writer", "write_chiplet", ".chiplet file demo.chiplet"),
+    ("chiplet_writer", "write_io_pads_json", "io pad list demo_io_pads.json"),
+    ("chiplet_writer", "write_nofill_regions_json",
+     "no-fill keep-out list demo_nofill_regions.json"),
+    ("chiplet_writer", "write_cmim_devices_json",
+     "cap_cmim list demo_cmim_devices.json"),
+])
+def test_a_failure_while_writing_stops_the_export(
+        tmp_path, monkeypatch, module, attr, what):
+    """Going on would ship a layout without that file's content on a run that
+    exits 0, so each writing step stops the export with one form: what it was
+    writing, that no export files were written, where the run log is."""
+    from chiplet_export.pipeline.export_exit import export_exit
+
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+    monkeypatch.setattr(orchestrator, "_open_run_log", _open_run_log)
+
+    def crash(*_a, **_kw):
+        raise OSError("disk full")
+
+    setattr(sys.modules['chiplet_export.writers.' + module], attr, crash)
+    options = _staged_finalize_options(tmp_path)
+    shown = []
+    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin',
+                                     on_log=shown.append)
+
+    out = Path(options.output_dir)
+    (log,) = (out / "logs").glob("*.log")
+    lines = result.error.split("\n")
+    assert lines[0] == "The export stopped while it wrote the %s: disk full" % what
+    assert lines[1] == ("No export files were written to %s. The run log is %s."
+                        % (options.output_dir, log))
+    assert lines[2] == ("This is an unexpected failure, not a design check. "
+                        "Please report it with the run log.")
+    assert lines[3] == "Traceback (most recent call last):"
+    assert log.read_text(encoding="utf-8").endswith(result.error + "\n")
+    # The caller shows the returned error; the live log must not show it first.
+    assert not any("The export stopped" in line for line in shown)
+    assert export_exit(result)[0] == 1
+    assert sorted(p.name for p in out.iterdir()) == ["layout", "logs"]
+    assert not any((out / "layout").iterdir())
+    assert calls == []
+
+
+def test_a_failure_while_writing_without_a_run_log_names_only_the_folder(
+        tmp_path, monkeypatch):
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+    monkeypatch.setattr(orchestrator, "_open_run_log", lambda *_a: (None, ""))
+
+    def crash(*_a, **_kw):
+        raise OSError("disk full")
+
+    sys.modules['chiplet_export.writers.chiplet_writer'].write_chiplet = crash
+    options = _staged_finalize_options(tmp_path)
+    result = orchestrator.run_export(_RunExportBoard(), options, '/unused/plugin')
+    assert result.error.split("\n")[1] == (
+        "No export files were written to %s." % options.output_dir)
     assert calls == []
 
 

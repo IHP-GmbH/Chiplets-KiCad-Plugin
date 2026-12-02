@@ -1,0 +1,45 @@
+{
+  "format": "chiplet-export-refusals",
+  "version": 1,
+  "scope": "The refusal ids the plugin source names. An id a newer external reader adds and the export passes on verbatim is not listed.",
+  "readers": "A reader ignores top-level keys it does not know, so adding a key later does not change the version. A row without a meaning field takes its text from the package validator of chiplet-spec.",
+  "refusals": [
+    {
+      "id": "CARRIER_UNSUPPORTED_TECHNOLOGY",
+      "meaning": "The interposer technology is not intm4tm2, the only carrier technology the export supports."
+    },
+    {
+      "id": "PACKAGE_MANIFEST_MISSING"
+    },
+    {
+      "id": "PACKAGE_MANIFEST_UNREADABLE"
+    },
+    {
+      "id": "PACKAGE_MEMBER_ABSENT"
+    },
+    {
+      "id": "PACKAGE_MEMBER_MISSING"
+    },
+    {
+      "id": "PACKAGE_MEMBER_PATH"
+    },
+    {
+      "id": "PACKAGE_METHODS_FAB_PARAMS_DISAGREE"
+    },
+    {
+      "id": "PACKAGE_METHODS_FAB_PARAMS_MISSING"
+    },
+    {
+      "id": "PACKAGE_ROLE_NOT_MODELLED"
+    },
+    {
+      "id": "PACKAGE_SCHEMA_INVALID"
+    },
+    {
+      "id": "PACKAGE_SCHEMA_VERSION"
+    },
+    {
+      "id": "PACKAGE_STACK_KEY"
+    }
+  ]
+}

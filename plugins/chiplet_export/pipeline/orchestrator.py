@@ -1730,6 +1730,16 @@ def _write_outputs_manifest(output_dir, board_name, content_guard_note="", *,
         pass
 
 
+def describe_unusable_keepouts(lines):
+    """The refusal for shapes on the no-fill keep-out layers that are no
+    keep-out, one "<layer>: <kind>[ at (x, y) mm]" line each."""
+    return ("These shapes on the no-fill keep-out layers cannot be used:\n"
+            "%s\n"
+            "A keep-out must be a closed polygon, a rectangle or a rule area.\n"
+            "Redraw each shape as one of these, or delete it, then export again."
+            % "\n".join("  " + line for line in lines))
+
+
 def run_export(board, options, plugin_dir,
                on_log=None, cancel_event=None) -> ExportResult:
     """End-to-end export driven by the dialog's Run button.
@@ -1922,6 +1932,12 @@ def run_export(board, options, plugin_dir,
                             error_input="export_report")
     except ValueError as exc:
         return ExportResult(error="IO pad carriers refused: %s" % exc)
+    try:
+        source.preflight_adapters(interconnect_manifest)
+    except ValueError as exc:
+        return ExportResult(
+            error="A text variable of the board cannot be used: %s\n"
+                  "Correct the variable in the board, then export again." % exc)
 
     try:
         Path(options.output_dir).mkdir(parents=True, exist_ok=True)
@@ -1946,19 +1962,45 @@ def run_export(board, options, plugin_dir,
     log_fh = None
     log_path = ""
 
-    def _log(line):
-        # Tee to the per-run log file (best-effort) and the dialog callback.
+    def _log_to_file(line):
+        # The per-run log file, best-effort.
         if log_fh is not None:
             try:
                 log_fh.write(line + "\n")
                 log_fh.flush()
             except Exception:
                 pass
+
+    def _log(line):
+        # Tee to the per-run log file and the dialog callback.
+        _log_to_file(line)
         if on_log is not None:
             try:
                 on_log(line)
             except Exception:
                 pass
+
+    def _stopped_while_writing(what, path, exc):
+        """The error an unexpected failure in one writing step ends the export
+        with, also written to the run log it asks the person to send. Only to
+        the file: the dialog and the CLI show the returned error themselves.
+
+        ``what`` names the file ``path`` that step writes, in the words a
+        designer knows. Every such step writes into the temporary folder, and
+        this run has staged nothing in the output folder yet, so the second
+        line is true.
+        """
+        where = "No export files were written to %s." % options.output_dir
+        if log_path:
+            where += " The run log is %s." % log_path
+        error = ("The export stopped while it wrote the %s %s: %s\n%s\n"
+                 "This is an unexpected failure, not a design check. Please "
+                 "report it with the run log.\n%s"
+                 % (what, os.path.basename(path), exc, where,
+                    "".join(traceback.format_exception(
+                        type(exc), exc, exc.__traceback__))))
+        _log_to_file(error)
+        return ExportResult(error=error)
 
     # Set once the intermediate is staged next to the canonical .chiplet and
     # cleared once that file has either replaced the canonical one or been
@@ -1994,10 +2036,7 @@ def run_export(board, options, plugin_dir,
             try:
                 hyp_ok = source.write_hyperlynx(hyp_path)
             except Exception as exc:
-                return ExportResult(
-                    error="Hyperlynx writer crashed: %s\n%s"
-                          % (exc, traceback.format_exc()),
-                )
+                return _stopped_while_writing("Hyperlynx file", hyp_path, exc)
             if not hyp_ok:
                 return ExportResult(
                     error=(
@@ -2014,10 +2053,8 @@ def run_export(board, options, plugin_dir,
                 export_report=export_report,
             )
         except Exception as exc:
-            return ExportResult(
-                error="Chiplet writer crashed: %s\n%s"
-                      % (exc, traceback.format_exc()),
-            )
+            return _stopped_while_writing(
+                ".chiplet file", chiplet_intermediate, exc)
         if not chiplet_ok:
             return ExportResult(
                 error="Chiplet writer aborted (could not open the "
@@ -2041,10 +2078,8 @@ def run_export(board, options, plugin_dir,
             try:
                 n_io = source.write_io_pads_json(io_pads_auto, export_report=export_report)
             except Exception as exc:
-                return ExportResult(
-                    error="IO pads writer crashed: %s\n%s"
-                          % (exc, traceback.format_exc()),
-                )
+                return _stopped_while_writing(
+                    "io pad list", io_pads_auto, exc)
             if n_io:
                 effective_io_pads = io_pads_auto
                 _log("Auto-extracted %d io_pad(s) from %s" % (n_io, source.origin))
@@ -2056,11 +2091,24 @@ def run_export(board, options, plugin_dir,
         if not effective_nofill:
             nofill_auto = os.path.join(tmpdir,
                                        "%s_nofill_regions.json" % board_name)
+            nofill_unusable = []
+            nofill_layer_unread = []
+            # Going on without the keep-outs would let the fill land where the
+            # designer forbade it, on a run that exits 0.
             try:
-                n_nofill = source.write_nofill_regions_json(nofill_auto)
+                n_nofill = source.write_nofill_regions_json(
+                    nofill_auto, unusable=nofill_unusable,
+                    layer_unread=nofill_layer_unread)
             except Exception as exc:
-                n_nofill = 0
-                _log("Warning: no-fill region extraction failed: %s" % exc)
+                return _stopped_while_writing(
+                    "no-fill keep-out list", nofill_auto, exc)
+            if nofill_layer_unread:
+                _log("%d drawings were skipped because their layer could not "
+                     "be read. A keep-out among them is not in the layout."
+                     % len(nofill_layer_unread))
+            if nofill_unusable:
+                return ExportResult(
+                    error=describe_unusable_keepouts(nofill_unusable))
             if n_nofill:
                 effective_nofill = nofill_auto
                 _log("Auto-extracted %d no-fill region(s) from %s"
@@ -2077,8 +2125,8 @@ def run_export(board, options, plugin_dir,
                 n_cmim = source.write_cmim_devices_json(cmim_auto,
                                                         skipped=cmim_skipped)
             except Exception as exc:
-                n_cmim = 0
-                _log("Warning: CMIM auto-extraction failed: %s" % exc)
+                return _stopped_while_writing(
+                    "cap_cmim list", cmim_auto, exc)
 
             if cmim_skipped:
                 # Symmetric with the worker's "requested but not placed" guard:
@@ -2090,8 +2138,11 @@ def run_export(board, options, plugin_dir,
                         "Check their w/l/m fields: a bare number is read as "
                         "metres (how the symbol library stores it) and a "
                         "'um'/'u' suffix as micrometres (how the footprint "
-                        "library does). The per-device cause is on the run "
-                        "log."
+                        "library does). The cause for each footprint was "
+                        "printed to standard error, on a line that starts "
+                        "\"Warning: skipping CMIM <ref>:\". The KiCad dialog "
+                        "does not show standard error; run the export from a "
+                        "terminal to see it."
                         % (len(cmim_skipped), ", ".join(cmim_skipped))
                     ),
                 )
