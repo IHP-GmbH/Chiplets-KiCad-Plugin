@@ -67,7 +67,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 
 | date | move | what changed for this plugin |
 |---|---|---|
-| 2026-12-04 | 1.27.0 to 1.28.0, the die abstract's schema and its names (`schemas/die_abstract.schema.json`, `ready_die_names`) | Release number only. Both changes are outside the reader, in a schema and a module this plugin does not vendor. Oracle bytes unchanged. |
+| 2026-12-04 | 1.27.0 to 1.28.0, the die abstract's schema (`schemas/die_abstract.schema.json`) and its names in `ready_die_names` | Release number only. The schema is not read here, and `ready_die_names` is a module this plugin does not vendor. Oracle bytes unchanged. |
 | 2026-11-22 | 1.26.0 to 1.27.0, the version 2 content form of a die's build record and contract (`die_content`) | Release number only. The change is in `die_content`, which this plugin does not vendor. Oracle bytes unchanged. |
 | 2026-11-20 | 1.24.0 to 1.26.0, a method's pad parameters under their interconnect methods 1.2 names (`technology_package.method_fab_params`), and `die_content`, the content form of a die's build record and contract | Release number only. Both changes are in modules this plugin does not vendor; the plugin applies the pad parameter rule in `carrier_profile.method_fab_params`. Oracle bytes unchanged. |
 | 2026-11-20 | 1.23.0 to 1.24.0, the pin list's derived `type` (role and direction) | Release number only. The change is in `pins` and `technology_package`, which this plugin does not vendor. Oracle bytes unchanged. |
