@@ -59,8 +59,10 @@ What this copy holds the plugin to, at 1.29.0:
 - The plugin calls neither `split_top_level_keys` nor the root block capture
   (`capture_top_level_blocks`).
 
-Each move of the pin since 1.4.0, newest first. "Frontier identical" means the two
-readers refuse the same oracle documents, which
+Each move of the reader's release since 1.4.0, newest first. Rows up to 2026-11-10 also
+record moves of the pin within a release; since then such a move changes only the commit
+named above and gets no row. "Frontier identical" means the two readers refuse the same
+oracle documents, which
 `test_a_reader_whose_answers_changed_moved_more_than_the_patch` checks on every re-vendor;
 on those rows the refusal messages were compared too, and match. The corpus is the
 line-break and grammar oracle, so that is the frontier it covers.
@@ -115,8 +117,9 @@ checkout's working tree, so when the oracle moves upstream this repo goes red an
 decide, which is the whole reason the fixture is consumed here instead of transcribed.
 
 **Two rules in `layer_map.py`, copied, not a file**
-`_unportable` is chiplet-spec's `technology_package._unportable` and `_contract_version` its
-`_parse_contract_version` (`reference/python/chiplet_format_io`), at the pin
+`_unportable` is chiplet-spec's `technology_package._unportable`, and `_contract_version` is
+`_parse_contract_version` from the package's `__init__.py`, which `technology_package` imports
+(both under `reference/python/chiplet_format_io`), at the pin
 `vendor/chiplet_format_io.SOURCE` names. They are copied rather than imported because
 `layer_map` loads in the KiCad process, which has neither the vendored reader's YAML nor
 jsonschema. Gated by `tests/test_carrier_package.py`, which runs both on a list of inputs
