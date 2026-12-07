@@ -30,9 +30,9 @@ that is kept and never rebased, squashed or deleted; never the head of a branch 
 because a pin has to name a commit that survives whatever the merge does.
 
 **`vendor/chiplet_format_io/__init__.py`**
-from `reference/python/chiplet_format_io/__init__.py` at commit `c432393`,
-sha256 `2bfd489e591e14f26bfbd93017b48004f6ae8458a5250570d02ce033440aabb7`,
-reader release 1.29.0.
+from `reference/python/chiplet_format_io/__init__.py` at commit `ba7fa39`,
+sha256 `8afe1889f5f88dc5c683af892b323c40d760d96615494ef8f44048149c1f7e18`,
+reader release 1.30.0.
 Gated by `tests/test_vendored_copies.py`. `vendor/chiplet_format_io.SOURCE` states the
 same pin in the format gds_to_kicad's copy uses, and the gate checks it too.
 Its license is the repository's `LICENSES/Apache-2.0.txt`, the bytes of upstream's
@@ -41,7 +41,7 @@ it. Not gated: re-copy it only if upstream changes it. It sits outside the packa
 because adk-tools' `ci/check_vendored_reader.py` holds every file under a copy to a file of
 the reference, and the reference directory carries no license.
 
-What this copy holds the plugin to, at 1.29.0:
+What this copy holds the plugin to, at 1.30.0:
 
 - A document of format `1.5` or below reads without the newer-minor warning
   (`ACCEPTED_FORMAT_VERSIONS`). The assembly stamp `SUPPORTED_FORMAT_VERSION` is `1.0`.
@@ -56,6 +56,9 @@ What this copy holds the plugin to, at 1.29.0:
   a source; the writer emits none.
 - A closed-vocabulary member newer than the document's stamp is refused (`MEMBER_SINCE`;
   today only `solder_bump`, since 1.1). The writer emits no `solder_bump` interface.
+- A die orientation other than `face_up` or `flip_chip` is not refused by the reader. It is carried as written,
+  and reported only to a caller that passes `on_warn` (`KNOWN_ORIENTATIONS`); no read here passes one. The
+  plugin's refusals of such a value are its own (`pad_domains.py`, and `hyp_to_gds.py` under `--with-chiplets`).
 - The plugin calls neither `split_top_level_keys` nor the root block capture
   (`capture_top_level_blocks`).
 
@@ -69,6 +72,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 
 | date | move | what changed for this plugin |
 |---|---|---|
+| 2026-12-07 | 1.29.0 to 1.30.0, the two die orientations (`KNOWN_ORIENTATIONS`) and a warning on any other | No change in behaviour here: the warning goes only to `on_warn`, which no read here passes, and nothing new is refused. Oracle bytes unchanged. |
 | 2026-12-07 | 1.28.0 to 1.29.0, the saved state's schema (`schemas/saved_state.schema.json`) and its reader in `saved_state` | Release number only. The schema is not read here, and `saved_state` is a module this plugin does not vendor. Oracle bytes unchanged. |
 | 2026-12-04 | 1.27.0 to 1.28.0, the die abstract's schema (`schemas/die_abstract.schema.json`) and its names in `ready_die_names` | Release number only. The schema is not read here, and `ready_die_names` is a module this plugin does not vendor. Oracle bytes unchanged. |
 | 2026-11-22 | 1.26.0 to 1.27.0, the version 2 content form of a die's build record and contract (`die_content`) | Release number only. The change is in `die_content`, which this plugin does not vendor. Oracle bytes unchanged. |
@@ -99,7 +103,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 | 2026-09-05 | 1.4.0 to 1.5.0 | Additive: `split_top_level_keys` and `TopLevelKeys`. |
 
 **`tests/fixtures/top_level_blocks_cases.json`**
-from `conformance/fixtures/top_level_blocks_cases.json` at commit `c432393`,
+from `conformance/fixtures/top_level_blocks_cases.json` at commit `ba7fa39`,
 sha256 `45c37f47f142d88c63dfd3056a3dceba07afe6f2035d25243b7f87f2c37bccd0`,
 oracle version 5. Its commit is the reader's pin.
 Gated by `tests/test_top_level_block_grammar.py`
