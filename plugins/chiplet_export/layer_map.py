@@ -222,10 +222,11 @@ def expand_path_vars(path: Optional[str], *, env=None, start=None,
 
 
 # The member path and version rules below are chiplet-spec's
-# (reference/python/chiplet_format_io: technology_package._unportable and
-# _parse_contract_version), copied so this reader refuses what the package
-# validator refuses and nothing else; tests/test_carrier_package.py holds
-# them equal when a chiplet-spec checkout is at hand.
+# (reference/python/chiplet_format_io: technology_package._unportable, and
+# _parse_contract_version from __init__.py, which technology_package
+# imports), copied so this reader refuses what the package validator refuses
+# and nothing else; tests/test_carrier_package.py holds them equal when a
+# chiplet-spec checkout is at hand.
 _DRIVE = re.compile(r"^[A-Za-z]:")
 
 
