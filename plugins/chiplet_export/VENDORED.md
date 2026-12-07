@@ -56,9 +56,10 @@ What this copy holds the plugin to, at 1.30.0:
   a source; the writer emits none.
 - A closed-vocabulary member newer than the document's stamp is refused (`MEMBER_SINCE`;
   today only `solder_bump`, since 1.1). The writer emits no `solder_bump` interface.
-- A die orientation other than `face_up` or `flip_chip` is not refused by the reader. It is carried as written,
-  and reported only to a caller that passes `on_warn` (`KNOWN_ORIENTATIONS`); no read here passes one. The
-  plugin's refusals of such a value are its own (`pad_domains.py`, and `hyp_to_gds.py` under `--with-chiplets`).
+- A die orientation other than `face_up` or `flip_chip` is not refused by the reader. It is carried as
+  written, and reported only to a caller that passes `on_warn` (`KNOWN_ORIENTATIONS`); no `.chiplet` load
+  here passes one. The plugin refuses such a value only in `hyp_to_gds.py`, when `--with-chiplets` and
+  `--update-chiplet-file` are both given; `--update-chiplet-file` alone skips the die and keeps the value.
 - The plugin calls neither `split_top_level_keys` nor the root block capture
   (`capture_top_level_blocks`).
 
@@ -72,7 +73,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 
 | date | move | what changed for this plugin |
 |---|---|---|
-| 2026-12-07 | 1.29.0 to 1.30.0, the two die orientations (`KNOWN_ORIENTATIONS`) and a warning on any other | No change in behaviour here: the warning goes only to `on_warn`, which no read here passes, and nothing new is refused. Oracle bytes unchanged. |
+| 2026-12-07 | 1.29.0 to 1.30.0, the two die orientations (`KNOWN_ORIENTATIONS`) and a warning on any other | No change in behaviour here: the warning goes only to `on_warn`, which no `.chiplet` load here passes, and nothing new is refused. Oracle bytes unchanged. |
 | 2026-12-07 | 1.28.0 to 1.29.0, the saved state's schema (`schemas/saved_state.schema.json`) and its reader in `saved_state` | Release number only. The schema is not read here, and `saved_state` is a module this plugin does not vendor. Oracle bytes unchanged. |
 | 2026-12-04 | 1.27.0 to 1.28.0, the die abstract's schema (`schemas/die_abstract.schema.json`) and its names in `ready_die_names` | Release number only. The schema is not read here, and `ready_die_names` is a module this plugin does not vendor. Oracle bytes unchanged. |
 | 2026-11-22 | 1.26.0 to 1.27.0, the version 2 content form of a die's build record and contract (`die_content`) | Release number only. The change is in `die_content`, which this plugin does not vendor. Oracle bytes unchanged. |
