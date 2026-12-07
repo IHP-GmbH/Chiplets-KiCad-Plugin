@@ -8,7 +8,7 @@ edit fails the suite instead of drifting quietly into a second, diverging origin
 Re-vendor with a plain copy of the upstream file. The same commit updates the revision and
 sha256 in the copy's SOURCE file, which the gates read the pin from, and in its entry here.
 For the reader it also updates the release in its entry and in the heading of its standing
-rules, any rule the new copy changed, and its table of moves.
+rules, any rule the new copy changed, and, when the release moves, its table of moves.
 `tests/test_vendored_copies.py` holds the pin, the release and each rule's value to the
 copy. Never edit a vendored file in place: change it upstream and re-vendor. A copy edited locally is no longer a copy, and
 what gets edited away first is exactly the property that made it trustworthy.
