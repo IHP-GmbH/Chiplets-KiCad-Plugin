@@ -4152,10 +4152,11 @@ def _refuse_undefined_orientations(data, path):
     """Raise ValueError for a component whose orientation the frame contract
     does not define. Coordinate frame contract 2.4 defines face_up and
     flip_chip, which the vendored reader's KNOWN_ORIENTATIONS copies, and
-    says an exporter must reject any other value. An absent, empty or null
-    value passes this check, as an absent field does. The message names the
-    two values; tests/test_vendored_copies.py holds KNOWN_ORIENTATIONS to
-    them."""
+    says an exporter must reject any other value. An empty or null value
+    passes, as an absent field does; what such a die then gets is
+    update_chiplet_file's connection rule, not this check's. The message
+    names the two values; tests/test_vendored_copies.py holds
+    KNOWN_ORIENTATIONS to them."""
     known = _vendored_cfio().KNOWN_ORIENTATIONS
     for comp in data.get('components') or []:
         orient = comp.get('orientation') or ''
@@ -4351,7 +4352,7 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
         data = _vendored_cfio().load(str(chiplet_file), allow_intermediate=True)
         # Before any other check and any write, with or without a method. In
         # a worker run the head has refused it already; a direct caller gets
-        # False, with the text after "Error updating chiplet file".
+        # the same refusal, as False.
         _refuse_undefined_orientations(data, chiplet_path)
 
         # Every die sized or exempt before a byte is written (DieOutlineRefused

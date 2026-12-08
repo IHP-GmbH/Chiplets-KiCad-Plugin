@@ -606,13 +606,8 @@ def _run_worker(tmp_path, hyp, out, chiplet, flags):
                           text=True, timeout=300)
 
 
-@pytest.mark.parametrize("flags,cause", [
-    ([], "no die outline layer was given for any die"),
-    (["--die-outline-layers", "U1=7/7"], "die outline layer 7/7 is not in"),
-], ids=["no-flags", "layer-absent"])
-def test_refusal_leaves_the_output_dir_byte_identical(tmp_path, flags, cause):
-    hyp, _unused, out, chiplet = _board(tmp_path)
-    # A previous export's outputs, which a refused run must not touch.
+def _seed_previous_export(out):
+    """A previous export's outputs, which a refused run must not touch."""
     for name, text in [
             ("layout/demo_interposer.gds", "old interposer"),
             ("layout/demo_interposer.boundaries.json", "{}"),
@@ -623,6 +618,15 @@ def test_refusal_leaves_the_output_dir_byte_identical(tmp_path, flags, cause):
             ("MANIFEST.md", "old manifest")]:
         (out / name).parent.mkdir(parents=True, exist_ok=True)
         (out / name).write_text(text)
+
+
+@pytest.mark.parametrize("flags,cause", [
+    ([], "no die outline layer was given for any die"),
+    (["--die-outline-layers", "U1=7/7"], "die outline layer 7/7 is not in"),
+], ids=["no-flags", "layer-absent"])
+def test_refusal_leaves_the_output_dir_byte_identical(tmp_path, flags, cause):
+    hyp, _unused, out, chiplet = _board(tmp_path)
+    _seed_previous_export(out)
     before = _tree_state(str(tmp_path))
     result = _run_worker(tmp_path, hyp, out, chiplet, flags)
     assert result.returncode == 1, result.stderr
@@ -633,8 +637,8 @@ def test_refusal_leaves_the_output_dir_byte_identical(tmp_path, flags, cause):
 
 
 def test_declared_run_does_write(tmp_path):
-    """Control for the test above: the same comparison sees the writes of
-    a run that is not refused."""
+    """Control for the refusal tests above and below it: the same
+    comparison sees the writes of a run that is not refused."""
     hyp, _unused, out, chiplet = _board(tmp_path)
     before = _tree_state(str(tmp_path))
     result = _run_worker(tmp_path, hyp, out, chiplet,
@@ -653,16 +657,12 @@ def test_an_undefined_orientation_leaves_the_output_dir_byte_identical(
     """face_down is not an orientation the frame contract defines. The run
     refuses it at the head, before the layout, its sidecars or the .chiplet
     are written, and leaves a previous export's outputs as they were. The
-    control is test_declared_run_does_write, the same run with U1 face_up by
-    absence."""
+    control is test_declared_run_does_write, the same command with no
+    orientation on U1."""
     hyp, die, out, chiplet = _board(tmp_path)
     chiplet = _chiplet(out / "demo.chiplet",
                        [("U1", {"layout": die, "orientation": "face_down"})])
-    for name, text in [
-            ("layout/demo_interposer.gds", "old interposer"),
-            ("layout/demo_interposer.boundaries.json", "{}"),
-            ("layout/demo_complete.gds", "old complete")]:
-        (out / name).write_text(text)
+    _seed_previous_export(out)
     before = _tree_state(str(tmp_path))
     result = _run_worker(tmp_path, hyp, out, chiplet,
                          ["--die-outline-layers", "U1=%d/%d" % OUTLINE])
