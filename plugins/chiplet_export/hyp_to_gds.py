@@ -4148,6 +4148,22 @@ def _layout_ref(target: str, chiplet_dir: str) -> str:
     return os.path.relpath(target, chiplet_dir)
 
 
+def _refuse_undefined_orientations(data, path):
+    """Raise ValueError for a component whose orientation the frame contract
+    does not define. Coordinate frame contract 2.4 defines only the reader's
+    KNOWN_ORIENTATIONS (face_up, flip_chip) and reads an absent field as
+    face_up; an empty or null value passes as absent, as it always has."""
+    known = _vendored_cfio().KNOWN_ORIENTATIONS
+    for comp in data.get('components', []):
+        orient = comp.get('orientation') or ''
+        if orient and orient not in known:
+            raise ValueError(
+                "component %r in %s has orientation %r; the frame contract "
+                "defines only 'face_up' and 'flip_chip'. Write face_up or "
+                "flip_chip; face_down is written flip_chip."
+                % (comp.get('id'), path, orient))
+
+
 def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
                         bbox: Tuple[float, float, float, float] = None,
                         connection_type: str = "",
@@ -4330,6 +4346,8 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
         # the caller maps to a nonzero exit (convert_hyp_to_gds -> main), so a
         # refusal never reports success.
         data = _vendored_cfio().load(str(chiplet_file), allow_intermediate=True)
+        # Before any other check and any write, with or without a method.
+        _refuse_undefined_orientations(data, chiplet_path)
 
         # Every die sized or exempt before a byte is written (DieOutlineRefused
         # otherwise). In a worker run this repeats the head's decision on the
@@ -7143,19 +7161,13 @@ def convert_hyp_to_gds(
                 # (propagates to a nonzero exit), never warn-and-continue.
                 chiplet_data = _vendored_cfio().load(
                     chiplet_file_path, allow_intermediate=True)
+                # Reject a token the frame contract does not define (a typo,
+                # or "face_down") rather than silently treating it as face_up
+                # (un-mirrored): this is an exporter, which 2.4 says MUST
+                # reject. The finalize step above refuses it first.
+                _refuse_undefined_orientations(chiplet_data, chiplet_file_path)
                 for comp in chiplet_data.get('components', []):
-                    # The frame contract (coord_frame_contract.md 2.4) defines
-                    # only face_up and flip_chip; an absent field means face_up.
-                    # Reject a non-canonical token (a typo, or "face_down")
-                    # rather than silently treating it as face_up (un-mirrored):
-                    # this is an exporter, which 2.4 says MUST reject.
                     orient = comp.get('orientation') or ''
-                    if orient not in ('', 'face_up', 'flip_chip'):
-                        raise ValueError(
-                            "component %r in %s has an unrecognized orientation "
-                            "%r; expected face_up or flip_chip (use flip_chip, "
-                            "not face_down)."
-                            % (comp.get('id'), chiplet_file_path, orient))
                     if comp.get('connection') or orient == 'flip_chip':
                         flip_chip_refs.add(comp.get('id', ''))
             except (OSError, yaml.YAMLError) as exc:

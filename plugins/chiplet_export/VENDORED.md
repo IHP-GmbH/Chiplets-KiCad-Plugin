@@ -58,8 +58,8 @@ What this copy holds the plugin to, at 1.30.0:
   today only `solder_bump`, since 1.1). The writer emits no `solder_bump` interface.
 - A die orientation other than `face_up` or `flip_chip` is not refused by the reader. It is carried as
   written, and reported only to a caller that passes `on_warn` (`KNOWN_ORIENTATIONS`); no `.chiplet` load
-  here passes one. The plugin refuses such a value only in `hyp_to_gds.py`, when `--with-chiplets` and
-  `--update-chiplet-file` are both given; `--update-chiplet-file` alone skips the die and keeps the value.
+  here passes one. The plugin refuses such a value itself, against the copy's `KNOWN_ORIENTATIONS`:
+  `--update-chiplet-file` before it writes the `.chiplet`, and `--with-chiplets` when it reads it.
 - The plugin calls neither `split_top_level_keys` nor the root block capture
   (`capture_top_level_blocks`).
 

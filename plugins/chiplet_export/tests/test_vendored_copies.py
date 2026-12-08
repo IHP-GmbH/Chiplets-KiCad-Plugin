@@ -120,12 +120,19 @@ def test_vendored_md_states_what_the_copy_holds(tmp_path):
                    for member, minor in members.items())
     assert since == [("solder_bump", "1.1")], (
         "MEMBER_SINCE is now %s; restate its VENDORED.md rule" % since)
+    assert copy.KNOWN_ORIENTATIONS == ("face_up", "flip_chip"), (
+        "KNOWN_ORIENTATIONS is now %s; restate its VENDORED.md rule"
+        % (copy.KNOWN_ORIENTATIONS,))
     stated = [
         "sha256 `%s`,\nreader release %s." % (READER_SHA256, copy.__version__),
         "What this copy holds the plugin to, at %s:" % copy.__version__,
         "A document of format `%s` or below" % max(copy.ACCEPTED_FORMAT_VERSIONS),
         "`SUPPORTED_FORMAT_VERSION` is `%s`." % copy.SUPPORTED_FORMAT_VERSION,
         "today only `solder_bump`, since 1.1",
+        "The plugin refuses such a value itself, against the copy's "
+        "`KNOWN_ORIENTATIONS`:",
+        "`--update-chiplet-file` before it writes the `.chiplet`, and "
+        "`--with-chiplets` when it reads it.",
     ]
     missing = [line for line in stated if line not in text]
     assert not missing, "VENDORED.md does not state %s" % missing

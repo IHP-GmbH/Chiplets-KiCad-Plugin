@@ -467,6 +467,78 @@ def test_update_chiplet_legacy_global_unchanged(tmp_path):
         "cupillar_opt1", "cupillar_opt2", "cupillar_opt3", "sbump_sac305"]
 
 
+def _write_mixed_u2(tmp_path, u2_orientation):
+    """MIXED_CHIPLET with U2's orientation line holding ``u2_orientation`` as
+    YAML text, or removed when it is None."""
+    old = "  - id: U2\n    type: die\n    orientation: flip_chip\n"
+    assert MIXED_CHIPLET.count(old) == 1
+    u2 = "  - id: U2\n    type: die\n"
+    if u2_orientation is not None:
+        u2 += "    orientation: %s\n" % u2_orientation
+    p = tmp_path / "mixed.chiplet"
+    p.write_text(MIXED_CHIPLET.replace(old, u2))
+    _write_mixed_dies(tmp_path)
+    return p
+
+
+def _finalize(p, **kwargs):
+    kwargs.setdefault("die_outline_layers",
+                      dict.fromkeys(("U1", "U2"), MIXED_OUTLINE))
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("INTERPOSER_PDK_ROOT", str(FIXTURE_PDK_ROOT))
+        return h.update_chiplet_file(
+            str(p), "/nonexistent.gds", bbox=(0.0, 0.0, 1000.0, 1000.0),
+            **kwargs)
+
+
+@pytest.mark.parametrize("value, methods", [
+    ("face_down", {"connection_type": "cupillar_opt1"}),
+    ("upside_down", {"connection_type": "cupillar_opt1"}),
+    ("face_down", {}),
+], ids=["face_down", "unknown", "face_down_without_a_method"])
+def test_update_chiplet_refuses_an_orientation_the_contract_does_not_define(
+        tmp_path, capsys, value, methods):
+    """The frame contract defines only face_up and flip_chip. Any other value
+    is refused before the .chiplet is written, with or without a method."""
+    p = _write_mixed_u2(tmp_path, value)
+    before = p.read_bytes()
+    assert _finalize(p, **methods) is False
+    assert ("component 'U2' in %s has orientation %r; the frame contract "
+            "defines only 'face_up' and 'flip_chip'. Write face_up or "
+            "flip_chip; face_down is written flip_chip." % (str(p), value)
+            ) in capsys.readouterr().err
+    assert p.read_bytes() == before
+
+
+def test_update_chiplet_still_skips_an_explicit_face_up_die(tmp_path, capsys):
+    """A face-up die is not attached by a bump method: no connection."""
+    import yaml
+    p = _write_mixed_u2(tmp_path, "face_up")
+    assert _finalize(p, connection_type="cupillar_opt1") is True
+    assert "Skipped U2 (orientation=face_up)" in capsys.readouterr().out
+    data = yaml.safe_load(p.read_text())
+    assert _die(data, "U1")["connection"] == "cupillar_opt1"
+    assert "connection" not in _die(data, "U2")
+
+
+@pytest.mark.parametrize("value", ['""', "null"], ids=["empty", "null"])
+def test_update_chiplet_reads_an_empty_orientation_as_an_absent_one(
+        tmp_path, value):
+    """An explicit "" or null passes as an absent field, as it did before
+    the refusal; the result equals the absent field's."""
+    import yaml
+    results = []
+    for name, orientation in (("absent", None), ("given", value)):
+        folder = tmp_path / name
+        folder.mkdir()
+        p = _write_mixed_u2(folder, orientation)
+        assert _finalize(p, connection_type="cupillar_opt1") is True
+        data = yaml.safe_load(p.read_text())
+        _die(data, "U2").pop("orientation", None)
+        results.append(data)
+    assert results[0] == results[1]
+
+
 # ---------------------------------------------------------------------------
 # Per-die physical thickness (--die-thicknesses)
 # ---------------------------------------------------------------------------
