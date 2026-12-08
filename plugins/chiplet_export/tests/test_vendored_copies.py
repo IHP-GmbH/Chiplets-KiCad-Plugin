@@ -131,8 +131,8 @@ def test_vendored_md_states_what_the_copy_holds(tmp_path):
         "today only `solder_bump`, since 1.1",
         "The plugin refuses such a value itself, against the copy's "
         "`KNOWN_ORIENTATIONS`:",
-        "`--update-chiplet-file` before it writes the `.chiplet`, and "
-        "`--with-chiplets` when it reads it.",
+        "a run with `--update-chiplet-file` refuses it before it writes any "
+        "layout, sidecar or `.chiplet`.",
     ]
     missing = [line for line in stated if line not in text]
     assert not missing, "VENDORED.md does not state %s" % missing

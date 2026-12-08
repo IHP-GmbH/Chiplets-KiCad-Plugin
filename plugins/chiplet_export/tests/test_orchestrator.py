@@ -1988,8 +1988,8 @@ def test_failed_worker_leaves_the_existing_canonical_chiplet_as_it_was(
         tmp_path, monkeypatch, finalized):
     """A failed re-export must not cost the user the .chiplet they had.
 
-    The worker can fail after its own write has landed (an orientation error,
-    no devices loaded, the complete GDS write), so both cases are covered, and
+    The worker can fail after its own write has landed (no devices loaded,
+    the complete GDS write), so both cases are covered, and
     the notice must not claim which one happened.
     """
     canonical, sidecar = _previous_export(tmp_path)

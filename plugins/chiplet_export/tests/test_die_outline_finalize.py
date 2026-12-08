@@ -632,6 +632,27 @@ def test_refusal_leaves_the_output_dir_byte_identical(tmp_path, flags, cause):
             in result.stderr)
 
 
+def test_an_undefined_orientation_leaves_the_output_dir_byte_identical(
+        tmp_path):
+    """face_down is not an orientation the frame contract defines. The run
+    refuses it at the head, before the layout, its sidecars or the .chiplet
+    are written. The control is test_declared_run_does_write."""
+    hyp, die, out, chiplet = _board(tmp_path)
+    chiplet = _chiplet(out / "demo.chiplet",
+                       [("U1", {"layout": die, "orientation": "face_down"})])
+    before = _tree_state(str(tmp_path))
+    result = _run_worker(tmp_path, hyp, out, chiplet,
+                         ["--die-outline-layers", "U1=%d/%d" % OUTLINE])
+    assert result.returncode == 1, result.stderr
+    assert _tree_state(str(tmp_path)) == before
+    assert ("component 'U1' in %s has orientation 'face_down'; the frame "
+            "contract defines only 'face_up' and 'flip_chip'. Write face_up "
+            "or flip_chip; face_down is written flip_chip." % chiplet
+            ) in result.stderr
+    assert ("Refusing to export: no layout, sidecar or .chiplet was written."
+            in result.stderr)
+
+
 def test_declared_run_does_write(tmp_path):
     """Control for the test above: the same comparison sees the writes of
     a run that is not refused."""

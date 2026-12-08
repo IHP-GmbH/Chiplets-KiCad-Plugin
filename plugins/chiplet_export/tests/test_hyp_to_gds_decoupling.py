@@ -389,21 +389,25 @@ def _write_mixed_dies(tmp_path):
         ly.write(str(tmp_path / (name + ".gds")))
 
 
-def _update_mixed(tmp_path, **kwargs):
-    import yaml
-    p = tmp_path / "mixed.chiplet"
-    p.write_text(MIXED_CHIPLET)
-    _write_mixed_dies(tmp_path)
+def _finalize(p, **kwargs):
+    """update_chiplet_file on the mixed fixture at ``p``; its result."""
     kwargs.setdefault("die_outline_layers",
                       dict.fromkeys(("U1", "U2"), MIXED_OUTLINE))
     # The mount plane comes from the fixture descriptor (10.8103), not from
     # whichever interposer PDK the host has.
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("INTERPOSER_PDK_ROOT", str(FIXTURE_PDK_ROOT))
-        ok = h.update_chiplet_file(
+        return h.update_chiplet_file(
             str(p), "/nonexistent.gds", bbox=(0.0, 0.0, 1000.0, 1000.0),
             **kwargs)
-    assert ok is True
+
+
+def _update_mixed(tmp_path, **kwargs):
+    import yaml
+    p = tmp_path / "mixed.chiplet"
+    p.write_text(MIXED_CHIPLET)
+    _write_mixed_dies(tmp_path)
+    assert _finalize(p, **kwargs) is True
     return yaml.safe_load(p.read_text())
 
 
@@ -481,28 +485,18 @@ def _write_mixed_u2(tmp_path, u2_orientation):
     return p
 
 
-def _finalize(p, **kwargs):
-    kwargs.setdefault("die_outline_layers",
-                      dict.fromkeys(("U1", "U2"), MIXED_OUTLINE))
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setenv("INTERPOSER_PDK_ROOT", str(FIXTURE_PDK_ROOT))
-        return h.update_chiplet_file(
-            str(p), "/nonexistent.gds", bbox=(0.0, 0.0, 1000.0, 1000.0),
-            **kwargs)
-
-
-@pytest.mark.parametrize("value, methods", [
+@pytest.mark.parametrize("value, extra_kwargs", [
     ("face_down", {"connection_type": "cupillar_opt1"}),
     ("upside_down", {"connection_type": "cupillar_opt1"}),
     ("face_down", {}),
 ], ids=["face_down", "unknown", "face_down_without_a_method"])
 def test_update_chiplet_refuses_an_orientation_the_contract_does_not_define(
-        tmp_path, capsys, value, methods):
+        tmp_path, capsys, value, extra_kwargs):
     """The frame contract defines only face_up and flip_chip. Any other value
     is refused before the .chiplet is written, with or without a method."""
     p = _write_mixed_u2(tmp_path, value)
     before = p.read_bytes()
-    assert _finalize(p, **methods) is False
+    assert _finalize(p, **extra_kwargs) is False
     assert ("component 'U2' in %s has orientation %r; the frame contract "
             "defines only 'face_up' and 'flip_chip'. Write face_up or "
             "flip_chip; face_down is written flip_chip." % (str(p), value)
@@ -510,7 +504,7 @@ def test_update_chiplet_refuses_an_orientation_the_contract_does_not_define(
     assert p.read_bytes() == before
 
 
-def test_update_chiplet_still_skips_an_explicit_face_up_die(tmp_path, capsys):
+def test_update_chiplet_skips_an_explicit_face_up_die(tmp_path, capsys):
     """A face-up die is not attached by a bump method: no connection."""
     import yaml
     p = _write_mixed_u2(tmp_path, "face_up")
@@ -524,8 +518,8 @@ def test_update_chiplet_still_skips_an_explicit_face_up_die(tmp_path, capsys):
 @pytest.mark.parametrize("value", ['""', "null"], ids=["empty", "null"])
 def test_update_chiplet_reads_an_empty_orientation_as_an_absent_one(
         tmp_path, value):
-    """An explicit "" or null passes as an absent field, as it did before
-    the refusal; the result equals the absent field's."""
+    """An explicit "" or null passes as an absent field: the result equals
+    the absent field's."""
     import yaml
     results = []
     for name, orientation in (("absent", None), ("given", value)):

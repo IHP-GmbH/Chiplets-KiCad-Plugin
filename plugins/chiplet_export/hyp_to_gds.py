@@ -4150,9 +4150,11 @@ def _layout_ref(target: str, chiplet_dir: str) -> str:
 
 def _refuse_undefined_orientations(data, path):
     """Raise ValueError for a component whose orientation the frame contract
-    does not define. Coordinate frame contract 2.4 defines only the reader's
-    KNOWN_ORIENTATIONS (face_up, flip_chip) and reads an absent field as
-    face_up; an empty or null value passes as absent, as it always has."""
+    does not define. Coordinate frame contract 2.4 defines face_up and
+    flip_chip, which the vendored reader's KNOWN_ORIENTATIONS copies, and
+    reads an absent field as face_up; an empty or null value passes as
+    absent. The message names the two values; tests/test_vendored_copies.py
+    holds KNOWN_ORIENTATIONS to them."""
     known = _vendored_cfio().KNOWN_ORIENTATIONS
     for comp in data.get('components', []):
         orient = comp.get('orientation') or ''
@@ -4346,7 +4348,9 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
         # the caller maps to a nonzero exit (convert_hyp_to_gds -> main), so a
         # refusal never reports success.
         data = _vendored_cfio().load(str(chiplet_file), allow_intermediate=True)
-        # Before any other check and any write, with or without a method.
+        # Before any other check and any write, with or without a method. In
+        # a worker run the head has refused it already; a direct caller gets
+        # the same refusal.
         _refuse_undefined_orientations(data, chiplet_path)
 
         # Every die sized or exempt before a byte is written (DieOutlineRefused
@@ -6494,6 +6498,16 @@ def convert_hyp_to_gds(
                 print(f"\nERROR: cannot read {chiplet_file_path} to size its "
                       f"dies: {exc}", file=sys.stderr)
                 return False
+            # An orientation the frame contract does not define, refused here
+            # for the parity gate's reason; update_chiplet_file repeats it for
+            # a direct caller.
+            try:
+                _refuse_undefined_orientations(head_chiplet, chiplet_file_path)
+            except ValueError as exc:
+                print(f"\nERROR: {exc}", file=sys.stderr)
+                print("  Refusing to export: no layout, sidecar or .chiplet "
+                      "was written.", file=sys.stderr)
+                return False
         try:
             die_plan = resolve_die_outlines(
                 head_chiplet,
@@ -7161,11 +7175,8 @@ def convert_hyp_to_gds(
                 # (propagates to a nonzero exit), never warn-and-continue.
                 chiplet_data = _vendored_cfio().load(
                     chiplet_file_path, allow_intermediate=True)
-                # Reject a token the frame contract does not define (a typo,
-                # or "face_down") rather than silently treating it as face_up
-                # (un-mirrored): this is an exporter, which 2.4 says MUST
-                # reject. The finalize step above refuses it first.
-                _refuse_undefined_orientations(chiplet_data, chiplet_file_path)
+                # An orientation the frame contract does not define was
+                # refused at the head, before anything was written.
                 for comp in chiplet_data.get('components', []):
                     orient = comp.get('orientation') or ''
                     if comp.get('connection') or orient == 'flip_chip':
