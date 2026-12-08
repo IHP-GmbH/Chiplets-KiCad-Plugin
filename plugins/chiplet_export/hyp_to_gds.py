@@ -4152,11 +4152,12 @@ def _refuse_undefined_orientations(data, path):
     """Raise ValueError for a component whose orientation the frame contract
     does not define. Coordinate frame contract 2.4 defines face_up and
     flip_chip, which the vendored reader's KNOWN_ORIENTATIONS copies, and
-    reads an absent field as face_up; an empty or null value passes as
-    absent. The message names the two values; tests/test_vendored_copies.py
-    holds KNOWN_ORIENTATIONS to them."""
+    says an exporter must reject any other value. An absent, empty or null
+    value passes this check, as an absent field does. The message names the
+    two values; tests/test_vendored_copies.py holds KNOWN_ORIENTATIONS to
+    them."""
     known = _vendored_cfio().KNOWN_ORIENTATIONS
-    for comp in data.get('components', []):
+    for comp in data.get('components') or []:
         orient = comp.get('orientation') or ''
         if orient and orient not in known:
             raise ValueError(
@@ -4350,7 +4351,7 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
         data = _vendored_cfio().load(str(chiplet_file), allow_intermediate=True)
         # Before any other check and any write, with or without a method. In
         # a worker run the head has refused it already; a direct caller gets
-        # the same refusal.
+        # False, with the text after "Error updating chiplet file".
         _refuse_undefined_orientations(data, chiplet_path)
 
         # Every die sized or exempt before a byte is written (DieOutlineRefused
@@ -4611,7 +4612,8 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
 
                 # Set connection on each die component (per-die override
                 # first, assembly default otherwise).
-                # Respect per-die orientation: only assign connection to flip_chip dies
+                # An explicit face_up die takes no method (any other value
+                # was refused above); an absent one takes it today.
                 for component in data.get('components', []):
                     comp_type = component.get('type', '')
                     if comp_type == 'die':
@@ -6499,8 +6501,8 @@ def convert_hyp_to_gds(
                       f"dies: {exc}", file=sys.stderr)
                 return False
             # An orientation the frame contract does not define, refused here
-            # for the parity gate's reason; update_chiplet_file repeats it for
-            # a direct caller.
+            # before anything is written, as the die outlines are;
+            # update_chiplet_file repeats the check for a direct caller.
             try:
                 _refuse_undefined_orientations(head_chiplet, chiplet_file_path)
             except ValueError as exc:
