@@ -30,9 +30,9 @@ that is kept and never rebased, squashed or deleted; never the head of a branch 
 because a pin has to name a commit that survives whatever the merge does.
 
 **`vendor/chiplet_format_io/__init__.py`**
-from `reference/python/chiplet_format_io/__init__.py` at commit `097b372`,
-sha256 `8afe1889f5f88dc5c683af892b323c40d760d96615494ef8f44048149c1f7e18`,
-reader release 1.30.0.
+from `reference/python/chiplet_format_io/__init__.py` at commit `d1b454f`,
+sha256 `6155bfd72e185f3a5bbdb4ba1525fe240545940058028ad6cdb43d302472ff84`,
+reader release 1.31.0.
 Gated by `tests/test_vendored_copies.py`. `vendor/chiplet_format_io.SOURCE` states the
 same pin in the format gds_to_kicad's copy uses, and the gate checks it too.
 Its license is the repository's `LICENSES/Apache-2.0.txt`, the bytes of upstream's
@@ -41,7 +41,7 @@ it. Not gated: re-copy it only if upstream changes it. It sits outside the packa
 because adk-tools' `ci/check_vendored_reader.py` holds every file under a copy to a file of
 the reference, and the reference directory carries no license.
 
-What this copy holds the plugin to, at 1.30.0:
+What this copy holds the plugin to, at 1.31.0:
 
 - A document of format `1.5` or below reads without the newer-minor warning
   (`ACCEPTED_FORMAT_VERSIONS`). The assembly stamp `SUPPORTED_FORMAT_VERSION` is `1.0`.
@@ -73,6 +73,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 
 | date | move | what changed for this plugin |
 |---|---|---|
+| 2026-12-19 | 1.30.0 to 1.31.0, the technology package schema 1.1 (a default attach method, the default adapters, wire-bond profiles and their default, a default top cell) in `technology_package`, whose routing checks move to `technology_package_routing` | Release number only. The plugin reads none of the new members, and both modules are ones this plugin does not vendor. Oracle bytes unchanged. |
 | 2026-12-07 | 1.29.0 to 1.30.0, the two die orientations (`KNOWN_ORIENTATIONS`) and a warning on any other | No change in behaviour here: the warning goes only to `on_warn`, which no `.chiplet` load here passes, and nothing new is refused. Oracle bytes unchanged. |
 | 2026-12-07 | 1.28.0 to 1.29.0, the saved state's schema (`schemas/saved_state.schema.json`) and its reader in `saved_state` | Release number only. The schema is not read here, and `saved_state` is a module this plugin does not vendor. Oracle bytes unchanged. |
 | 2026-12-04 | 1.27.0 to 1.28.0, the die abstract's schema (`schemas/die_abstract.schema.json`) and its names in `ready_die_names` | Release number only. The schema is not read here, and `ready_die_names` is a module this plugin does not vendor. Oracle bytes unchanged. |
@@ -104,7 +105,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 | 2026-09-05 | 1.4.0 to 1.5.0 | Additive: `split_top_level_keys` and `TopLevelKeys`. |
 
 **`tests/fixtures/top_level_blocks_cases.json`**
-from `conformance/fixtures/top_level_blocks_cases.json` at commit `097b372`,
+from `conformance/fixtures/top_level_blocks_cases.json` at commit `d1b454f`,
 sha256 `45c37f47f142d88c63dfd3056a3dceba07afe6f2035d25243b7f87f2c37bccd0`,
 oracle version 5. Its commit is the reader's pin.
 Gated by `tests/test_top_level_block_grammar.py`
