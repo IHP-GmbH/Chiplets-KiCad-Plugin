@@ -411,7 +411,9 @@ def _staged_spec(base, reader, oracle):
 def _run_staged_gates(base, spec):
     """Each gate's outcome and its summary line, from one pytest run with
     HCDP_CI set and CHIPLET_SPEC_ROOT naming ``spec``."""
-    env = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
+    # Nothing of an outer runner's own reporting reaches the inner run.
+    env = {k: v for k, v in os.environ.items()
+           if k != "PYTEST_ADDOPTS" and not k.startswith("TIERRUN_")}
     # A wide terminal, so the summary line keeps the failure message whole.
     env.update(HCDP_CI="1", CHIPLET_SPEC_ROOT=str(spec), COLUMNS="4000")
     proc = subprocess.run(
