@@ -32,7 +32,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import subprocess
 import sys
 
 import pytest
@@ -42,7 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
 from chiplet_export.pipeline import chiplet_merge  # noqa: E402
 
-from .conftest import check_spec_carries, chiplet_spec_pin, spec_root  # noqa: E402
+from .conftest import check_spec_carries, chiplet_spec_pin, spec_git, spec_root  # noqa: E402
 
 #: Vendored byte-for-byte from chiplet-spec's
 #: ``conformance/fixtures/top_level_blocks_cases.json`` at ``ORACLE_COMMIT``.
@@ -156,8 +155,7 @@ def test_oracle_copy_matches_the_spec_checkout_when_present():
         upstream_sha = hashlib.sha256(fh.read()).hexdigest()
     if upstream_sha == ORACLE_SHA256:
         return
-    head = subprocess.run(["git", "-C", root, "rev-parse", "--short", "HEAD"],
-                          capture_output=True, text=True).stdout.strip()
+    head = spec_git(root, "rev-parse", "--short", "HEAD").stdout.decode().strip()
     pytest.fail(
         "the oracle moved upstream (chiplet-spec %s) and this repo still "
         "vendors %s. Re-vendor the fixture and re-run; if a verdict changed, "
@@ -173,7 +171,7 @@ def test_spec_carries_the_oracle_bytes():
     upstream is loud. This one reads a commit, as the reader's gate does
     (``check_spec_carries``).
     """
-    check_spec_carries(ORACLE_COMMIT, ORACLE_UPSTREAM, ORACLE_SHA256)
+    check_spec_carries(ORACLE_COMMIT, ORACLE_UPSTREAM, sha256=ORACLE_SHA256)
 
 
 # --------------------------------------------------------------------------

@@ -121,9 +121,10 @@ nothing while staying green.
 The two gates ask different questions on purpose. The reader is held to the bytes it was
 copied from. A host reads them at the commit SOURCE records, never the sibling checkout's
 current file, because a checkout sitting on a feature branch is not evidence that the copy
-drifted. A tiered runner reads them at the staged commit, and, when its history also holds
-the recorded commit, requires the two to agree, so a re-vendor that forgot SOURCE fails
-there too. The fixture is an oracle: it is also compared against the
+drifted. A tiered runner reads them at the staged commit. If its history also holds the
+recorded commit, the two must agree. This only partly checks SOURCE: the staged clone is
+one commit deep, so its history holds the recorded commit only when that is the staged
+commit. The fixture is an oracle: it is also compared against the
 checkout's working tree, so when the oracle moves upstream this repo goes red and has to
 decide, which is the whole reason the fixture is consumed here instead of transcribed.
 

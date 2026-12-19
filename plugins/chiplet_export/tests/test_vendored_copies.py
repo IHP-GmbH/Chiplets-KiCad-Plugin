@@ -15,7 +15,8 @@ Two questions, deliberately separate:
 Under a tiered runner the second one binds the copy to the export: it reads
 the staged chiplet-spec, one commit deep, whichever commit that is, so a spec
 move that leaves the copied bytes alone passes and one that changes them fails
-(``check_spec_carries`` in conftest.py). On a host it reads the recorded commit's blob
+(``check_spec_carries`` in conftest.py, which also says when the recorded
+commit is read there). On a host it reads the recorded commit's blob
 rather than the checkout's current file on purpose. A sibling checkout parked on
 a feature branch is not evidence that this copy drifted, and a gate that goes
 red for that reason trains people to ignore it. Drift that matters is a decision
@@ -73,7 +74,7 @@ def test_spec_carries_the_reader_bytes():
     Without this the sha256 above only says the copy did not change since
     somebody typed it, which is true of a copy of anything.
     """
-    check_spec_carries(READER_COMMIT, READER_UPSTREAM, READER_SHA256)
+    check_spec_carries(READER_COMMIT, READER_UPSTREAM, sha256=READER_SHA256)
 
 
 def _vendored_md():
