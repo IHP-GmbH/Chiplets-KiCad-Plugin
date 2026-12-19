@@ -112,7 +112,7 @@ from `conformance/fixtures/top_level_blocks_cases.json` at commit `9be8393`,
 sha256 `45c37f47f142d88c63dfd3056a3dceba07afe6f2035d25243b7f87f2c37bccd0`,
 oracle version 5. Its commit is the reader's pin.
 Gated by `tests/test_top_level_block_grammar.py`
-(`test_oracle_copy_is_unmodified`, `test_the_oracle_pin_carries_those_bytes` and
+(`test_oracle_copy_is_unmodified`, `test_spec_carries_the_oracle_bytes` and
 `test_oracle_copy_matches_the_spec_checkout_when_present`),
 which also asserts the oracle version it was written against, because a consumer
 reading `refused_by` off a version 1 copy gets `None` for every row and tests

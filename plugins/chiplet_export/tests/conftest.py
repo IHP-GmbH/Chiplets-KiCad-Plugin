@@ -16,6 +16,7 @@ which is the package name. Two shims make the absolute imports resolve:
    ``chiplet_export`` in ``sys.modules`` before any test module imports.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -194,11 +195,6 @@ def spec_root():
     return str(sibling) if (sibling / ".git").exists() else None
 
 
-def spec_rev(commit):
-    """The revision ``spec_blob`` reads: the staged HEAD under HCDP_CI, else ``commit``."""
-    return "HEAD" if os.environ.get("HCDP_CI") else commit
-
-
 def spec_blob(root, commit, path):
     """The bytes of chiplet-spec's ``path`` that this repo is held to.
 
@@ -213,10 +209,30 @@ def spec_blob(root, commit, path):
     have it. Either way a commit is read, never the working tree.
     """
     ci = bool(os.environ.get("HCDP_CI"))
-    proc = subprocess.run(["git", "-C", str(root), "show", "%s:%s" % (spec_rev(commit), path)],
-                          capture_output=True)
+    proc = subprocess.run(["git", "-C", str(root), "show",
+                           "%s:%s" % ("HEAD" if ci else commit, path)], capture_output=True)
     if proc.returncode != 0:
         if ci:
             pytest.fail("the staged chiplet-spec has no %s" % path)
         pytest.skip("chiplet-spec checkout does not have %s:%s" % (commit, path))
     return proc.stdout
+
+
+def check_spec_carries(commit, upstream, sha256):
+    """The gate each chiplet-spec copy has: chiplet-spec's ``upstream`` hashes
+    to ``sha256``, the copy's, read as ``spec_blob`` reads it. ``commit`` is the
+    commit SOURCE records. A missing checkout skips."""
+    root = spec_root()
+    if root is None:
+        pytest.skip("chiplet-spec checkout not found (set CHIPLET_SPEC_ROOT)")
+    got = hashlib.sha256(spec_blob(root, commit, upstream)).hexdigest()
+    if os.environ.get("HCDP_CI"):
+        head = subprocess.run(["git", "-C", str(root), "rev-parse", "--short=12", "HEAD"],
+                              capture_output=True, text=True).stdout.strip()
+        assert got == sha256, (
+            "the staged chiplet-spec %s:%s does not hash to the copy's sha256: "
+            "re-vendor it." % (head or "?", upstream))
+        return
+    assert got == sha256, (
+        "chiplet-spec %s:%s does not hash to the copy's sha256: SOURCE records "
+        "the wrong commit, or the copy came from somewhere else." % (commit, upstream))
