@@ -53,7 +53,7 @@ ORACLE_PATH = os.path.join(HERE, "fixtures", "top_level_blocks_cases.json")
 ORACLE_SHA256 = "45c37f47f142d88c63dfd3056a3dceba07afe6f2035d25243b7f87f2c37bccd0"
 #: The chiplet-spec commit the oracle was copied from: the reader's record,
 #: which ``vendor/chiplet_format_io.SOURCE`` states. A host reads it from
-#: history; a tiered runner reads the staged commit instead (``spec_blob``).
+#: history; a tiered runner reads the staged commit (``check_spec_carries``).
 ORACLE_COMMIT = chiplet_spec_pin()[0]
 
 with open(ORACLE_PATH, "r", encoding="utf-8") as _fh:

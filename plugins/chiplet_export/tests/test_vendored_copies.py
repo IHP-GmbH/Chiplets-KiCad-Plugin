@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Gate the vendored reader copy against the commit ``VENDORED.md`` declares.
+"""Gate the vendored reader copy against chiplet-spec's bytes.
 
 A provenance file nobody enforces is a claim, not a property: it stays true only
 until the first person edits the copy in place, and it is precisely then that it
@@ -15,7 +15,7 @@ Two questions, deliberately separate:
 Under a tiered runner the second one binds the copy to the export: it reads
 the staged chiplet-spec, one commit deep, whichever commit that is, so a spec
 move that leaves the copied bytes alone passes and one that changes them fails
-(``spec_blob`` in conftest.py). On a host it reads the recorded commit's blob
+(``check_spec_carries`` in conftest.py). On a host it reads the recorded commit's blob
 rather than the checkout's current file on purpose. A sibling checkout parked on
 a feature branch is not evidence that this copy drifted, and a gate that goes
 red for that reason trains people to ignore it. Drift that matters is a decision
