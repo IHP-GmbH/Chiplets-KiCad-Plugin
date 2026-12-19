@@ -101,3 +101,37 @@ def test_a_host_without_the_recorded_commit_skips(tmp_path, lane):
     lane(root, ci=False)
     with pytest.raises(pytest.skip.Exception):
         check_spec_carries(UNRECORDED, PATH, _sha256(COPY))
+
+
+def test_a_staged_history_that_holds_the_record_holds_it_to_the_copy(tmp_path, lane):
+    """A cheap partial check of SOURCE under a tiered runner: when the staged
+    history holds the recorded commit, its bytes must be the copy's too. A
+    tiered runner stages chiplet-spec one commit deep, so there it holds only
+    when the record is the staged commit; on a full checkout it catches a
+    re-vendor that left SOURCE naming the commit before."""
+    root, (recorded, _) = _spec(tmp_path, MOVED, COPY)
+    lane(root, ci=True)
+    with pytest.raises(AssertionError, match="chiplet-spec %s:%s does not hash to the copy's "
+                       "sha256: SOURCE records the wrong commit" % (recorded, PATH)):
+        check_spec_carries(recorded, PATH, _sha256(COPY))
+
+
+def test_a_staged_history_whose_record_is_the_staged_commit_passes(tmp_path, lane):
+    root, (recorded,) = _spec(tmp_path, COPY)
+    lane(root, ci=True)
+    check_spec_carries(recorded, PATH, _sha256(COPY))
+
+
+@pytest.mark.parametrize("ci", [True, False], ids=["staged", "host"])
+def test_the_callers_git_variables_do_not_redirect_the_gate(tmp_path, lane, monkeypatch, ci):
+    """A GIT_DIR exported by a hook or wrapper must not make the gate read
+    another repository than the chiplet-spec it names."""
+    root, (recorded,) = _spec(tmp_path / "spec", COPY)
+    other, _ = _spec(tmp_path / "other", MOVED)
+    lane(root, ci=ci)
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    try:
+        check_spec_carries(recorded, PATH, _sha256(COPY))
+    except pytest.skip.Exception as skipped:
+        # The other repository lacks the recorded commit: a skip here is the leak.
+        pytest.fail("the gate read another repository and skipped: %s" % skipped)
