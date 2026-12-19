@@ -112,28 +112,31 @@ from `conformance/fixtures/top_level_blocks_cases.json` at commit `9be8393`,
 sha256 `45c37f47f142d88c63dfd3056a3dceba07afe6f2035d25243b7f87f2c37bccd0`,
 oracle version 5. Its commit is the reader's pin.
 Gated by `tests/test_top_level_block_grammar.py`
-(`test_oracle_copy_is_unmodified`, `test_the_oracle_pin_carries_those_bytes` and
+(`test_oracle_copy_is_unmodified`, `test_spec_carries_the_oracle_bytes` and
 `test_oracle_copy_matches_the_spec_checkout_when_present`),
 which also asserts the oracle version it was written against, because a consumer
 reading `refused_by` off a version 1 copy gets `None` for every row and tests
 nothing while staying green.
 
-The two gates ask different questions on purpose. The reader is pinned to the bytes of a
-named commit, and is checked against that commit's blob rather than against whatever the
-sibling checkout currently has, because a checkout sitting on a feature branch is not
-evidence that the copy drifted. The fixture is an oracle: it is also compared against the
+The two gates ask different questions on purpose. The reader is held to the bytes it was
+copied from. A host reads them at the commit SOURCE records, never the sibling checkout's
+current file, because a checkout sitting on a feature branch is not evidence that the copy
+drifted. A tiered runner reads them at the staged commit. If its history also holds the
+recorded commit, the two must agree. This only partly checks SOURCE: the staged clone is
+one commit deep, so its history holds the recorded commit only when that is the staged
+commit. The fixture is an oracle: it is also compared against the
 checkout's working tree, so when the oracle moves upstream this repo goes red and has to
 decide, which is the whole reason the fixture is consumed here instead of transcribed.
 
 **Two rules in `layer_map.py`, copied, not a file**
 `_unportable` is chiplet-spec's `technology_package._unportable`, and `_contract_version` is
 `_parse_contract_version` from the package's `__init__.py`, which `technology_package` imports
-(both under `reference/python/chiplet_format_io`), at the pin
-`vendor/chiplet_format_io.SOURCE` names. They are copied rather than imported because
+(both under `reference/python/chiplet_format_io`), at the commit
+`vendor/chiplet_format_io.SOURCE` records. They are copied rather than imported because
 `layer_map` loads in the KiCad process, which has neither the vendored reader's YAML nor
 jsonschema. Gated by `tests/test_carrier_package.py`, which runs both on a list of inputs
-against the checkout and requires the same answers; when the pin moves, the rules are copied
-again with it.
+against the checkout and requires the same answers; when the copied bytes move, the rules are
+copied again with them.
 
 ## interposer-pnr
 
