@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import chiplet_spec_pin, spec_blob_at_pin, spec_root
+from .conftest import chiplet_spec_pin, spec_blob, spec_root
 
 EXPORT = Path(__file__).resolve().parents[1]
 CATALOG = EXPORT / "refusals.json"
@@ -166,7 +166,7 @@ def test_rows_without_meaning_are_worded_by_chiplet_spec_at_the_pin():
     if root is None:
         pytest.skip("no chiplet-spec checkout")
     commit, _, _ = chiplet_spec_pin()
-    worded = spec_message_ids(spec_blob_at_pin(root, commit, SPEC_IDS_FILE).decode())
+    worded = spec_message_ids(spec_blob(root, commit, SPEC_IDS_FILE).decode())
     borrowed = {row["id"] for row in load_catalog()["refusals"] if "meaning" not in row}
     assert sorted(borrowed - worded) == []
 

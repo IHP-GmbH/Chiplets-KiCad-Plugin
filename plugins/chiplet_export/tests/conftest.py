@@ -162,11 +162,13 @@ def use_sibling_checkouts(*names):
             pytest.skip("no sibling: %s is unset" % name)
 
 
-#: chiplet-spec's pin in this repo, in the format gds_to_kicad's copies use:
-#: line one names the commit and the reader's upstream directory, each further
-#: line the sha256 of a copied file. Both chiplet-spec copies follow it (the
-#: reader and the top-level block oracle), so their gates read it from here
-#: and a re-vendor rewrites one file, not a constant per gate.
+#: chiplet-spec's record in this repo, in the format gds_to_kicad's copies use:
+#: line one names the commit the copies came from and the reader's upstream
+#: directory, each further line the sha256 of a copied file. Both chiplet-spec
+#: copies (the reader and the top-level block oracle) record this one commit,
+#: so their gates read it from here and a re-vendor rewrites one file, not a
+#: constant per gate. A tiered runner reads the staged commit instead
+#: (``spec_blob``).
 SPEC_SOURCE = _ROOT / "vendor" / "chiplet_format_io.SOURCE"
 
 
@@ -192,28 +194,29 @@ def spec_root():
     return str(sibling) if (sibling / ".git").exists() else None
 
 
-def spec_blob_at_pin(root, commit, path):
-    """The bytes of chiplet-spec's ``path`` at ``commit``, the pin a vendored
-    copy names.
+def spec_rev(commit):
+    """The revision ``spec_blob`` reads: the staged HEAD under HCDP_CI, else ``commit``."""
+    return "HEAD" if os.environ.get("HCDP_CI") else commit
 
-    A tiered runner exports the pinned chiplet-spec one commit deep, so there
-    HEAD must be ``commit``: a constant naming anything else is a copy nobody
-    re-vendored when the pin moved, and the case fails. A host checkout may sit
-    on any commit; there the blob is read from its history, and the case skips
-    when that history does not have it. Either way the commit is read, never
-    the working tree.
+
+def spec_blob(root, commit, path):
+    """The bytes of chiplet-spec's ``path`` that this repo is held to.
+
+    A tiered runner (HCDP_CI) stages chiplet-spec one commit deep, and the
+    copies are held to that commit, whichever it is: ``commit``, SOURCE's
+    record of where the copies came from, is not read there. A spec move that
+    leaves the copied bytes alone then passes, and one that changes them fails
+    on the bytes until they are re-vendored.
+
+    A host checkout may sit on any commit, so there the blob is read from
+    ``commit`` in its history, and the case skips when that history does not
+    have it. Either way a commit is read, never the working tree.
     """
-    head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
-                          capture_output=True, text=True).stdout.strip()
     ci = bool(os.environ.get("HCDP_CI"))
-    if ci and not head.startswith(commit):
-        pytest.fail("the pinned chiplet-spec is %s and the copy names %s. "
-                    "Re-vendor at the pin." % (head[:12] or "?", commit))
-    rev = "HEAD" if head.startswith(commit) else commit
-    proc = subprocess.run(["git", "-C", str(root), "show", "%s:%s" % (rev, path)],
+    proc = subprocess.run(["git", "-C", str(root), "show", "%s:%s" % (spec_rev(commit), path)],
                           capture_output=True)
     if proc.returncode != 0:
         if ci:
-            pytest.fail("the pinned chiplet-spec has no %s" % path)
+            pytest.fail("the staged chiplet-spec has no %s" % path)
         pytest.skip("chiplet-spec checkout does not have %s:%s" % (commit, path))
     return proc.stdout
