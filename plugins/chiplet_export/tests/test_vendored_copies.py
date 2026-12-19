@@ -369,3 +369,89 @@ def test_the_frontier_rule_catches_both_ways_of_being_wrong():
     assert frontier_verdict({"a"}, {"a"}, "1.3.0", "1.3.1") is None
     # The complaint has to say WHICH document moved, or it cannot be acted on.
     assert "b" in frontier_verdict({"a", "b"}, {"a"}, "1.3.0", "1.3.1")
+
+
+# --------------------------------------------------------------------------
+# A tiered runner holds the copies to the staged chiplet-spec's bytes.
+# --------------------------------------------------------------------------
+
+ORACLE_UPSTREAM = "conformance/fixtures/top_level_blocks_cases.json"
+REPO_ROOT = os.path.dirname(os.path.dirname(PLUGIN_ROOT))
+#: The two gates that hold a copy to chiplet-spec, run as a tiered runner runs them.
+STAGED_GATES = {
+    "reader": "plugins/chiplet_export/tests/test_vendored_copies.py"
+              "::test_the_pinned_commit_really_carries_those_bytes",
+    "oracle": "plugins/chiplet_export/tests/test_top_level_block_grammar.py"
+              "::test_the_oracle_pin_carries_those_bytes",
+}
+
+
+def _staged_spec(base, reader, oracle):
+    """chiplet-spec as a tiered runner stages it: one commit deep, at a commit
+    SOURCE does not name, holding ``reader`` and ``oracle`` at their paths."""
+    root = base / "chiplet-spec"
+    for upstream, blob in ((READER_UPSTREAM, reader), (ORACLE_UPSTREAM, oracle)):
+        path = root.joinpath(*upstream.split("/"))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(blob)
+    git = ["git", "-C", str(root), "-c", "user.name=staged", "-c", "user.email=staged@invalid",
+           "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(git + ["add", "-A"], check=True)
+    subprocess.run(git + ["commit", "-q", "-m", "staged"], check=True)
+    head = subprocess.run(git + ["rev-parse", "HEAD"], check=True,
+                          capture_output=True, text=True).stdout.strip()
+    assert head != READER_COMMIT
+    return root
+
+
+def _run_staged_gates(base, spec):
+    """Each gate's outcome and its summary line, from one pytest run with
+    HCDP_CI set and CHIPLET_SPEC_ROOT naming ``spec``."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
+    # A wide terminal, so the summary line keeps the failure message whole.
+    env.update(HCDP_CI="1", CHIPLET_SPEC_ROOT=str(spec), COLUMNS="4000")
+    proc = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-rA", "-p", "no:cacheprovider",
+         "--basetemp", str(base / "run")] + list(STAGED_GATES.values()),
+        cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=300)
+    outcomes = {}
+    for line in proc.stdout.splitlines():
+        for gate, nodeid in STAGED_GATES.items():
+            word = line.split(" ", 1)[0]
+            if nodeid in line and word in ("PASSED", "FAILED", "ERROR", "SKIPPED"):
+                outcomes[gate] = (word, line)
+    assert set(outcomes) == set(STAGED_GATES), proc.stdout + proc.stderr
+    return outcomes
+
+
+def _copies():
+    with open(READER_PATH, "rb") as fh:
+        reader = fh.read()
+    with open(ORACLE_PATH, "rb") as fh:
+        oracle = fh.read()
+    return reader, oracle
+
+
+def test_a_staged_spec_with_the_copied_bytes_passes_whatever_its_commit(tmp_path):
+    """A chiplet-spec move that changes no copied byte needs no commit here."""
+    reader, oracle = _copies()
+    outcomes = _run_staged_gates(tmp_path, _staged_spec(tmp_path, reader, oracle))
+    assert {gate: word for gate, (word, _) in outcomes.items()} == {
+        "reader": "PASSED", "oracle": "PASSED"}, outcomes
+
+
+@pytest.mark.parametrize("moved", ["reader", "oracle"])
+def test_a_staged_spec_that_moved_a_copied_byte_fails_that_gate(tmp_path, moved):
+    """A move that changes a copied file fails its gate, on the bytes, until it
+    is re-vendored; the other gate still passes."""
+    reader, oracle = _copies()
+    if moved == "reader":
+        reader += b"# moved upstream\n"
+    else:
+        oracle = oracle.replace(b"{", b"{ ", 1)
+    outcomes = _run_staged_gates(tmp_path, _staged_spec(tmp_path, reader, oracle))
+    word, line = outcomes[moved]
+    assert word == "FAILED" and "does not hash" in line, outcomes
+    kept = "oracle" if moved == "reader" else "reader"
+    assert outcomes[kept][0] == "PASSED", outcomes
