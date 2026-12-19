@@ -20,7 +20,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1].parent))
 
 from .conftest import (  # noqa: E402
-    chiplet_spec_pin, spec_blob_at_pin, spec_root, write_io_pads,
+    chiplet_spec_pin, spec_blob, spec_root, write_io_pads,
 )
 from chiplet_export import io_pads_manifest  # noqa: E402
 from chiplet_export.io_pads_manifest import IoPadsRefused  # noqa: E402
@@ -142,7 +142,7 @@ def _pinned_schema():
     if root is None:
         pytest.skip("chiplet-spec checkout not found (set CHIPLET_SPEC_ROOT)")
     commit = chiplet_spec_pin()[0]
-    return json.loads(spec_blob_at_pin(root, commit, "schemas/io_pads.schema.json"))
+    return json.loads(spec_blob(root, commit, "schemas/io_pads.schema.json"))
 
 
 def test_the_manifest_is_valid_at_the_pinned_schema(tmp_path):

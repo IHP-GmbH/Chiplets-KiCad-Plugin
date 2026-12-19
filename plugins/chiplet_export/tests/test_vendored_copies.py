@@ -8,13 +8,14 @@ the check is what fails.
 
 Two questions, deliberately separate:
 
-* the local copy is the pinned bytes (always runs, no sibling repo needed);
-* the pin names a commit whose blob IS those bytes (runs where chiplet-spec is
-  checked out, and reads the COMMIT, not the working tree).
+* the local copy is the recorded bytes (always runs, no sibling repo needed);
+* chiplet-spec's blob IS those bytes (runs where chiplet-spec is checked out,
+  and reads a COMMIT, not the working tree).
 
-Under a tiered runner the second one binds the pin to the export: chiplet-spec
-there is the pinned commit, one deep, and a constant naming another one fails
-(``spec_blob_at_pin`` in conftest.py). On a host it reads the commit's blob
+Under a tiered runner the second one binds the copy to the export: it reads
+the staged chiplet-spec, one commit deep, whichever commit that is, so a spec
+move that leaves the copied bytes alone passes and one that changes them fails
+(``spec_blob`` in conftest.py). On a host it reads the recorded commit's blob
 rather than the checkout's current file on purpose. A sibling checkout parked on
 a feature branch is not evidence that this copy drifted, and a gate that goes
 red for that reason trains people to ignore it. Drift that matters is a decision
@@ -33,7 +34,7 @@ import sys
 
 import pytest
 
-from .conftest import SPEC_SOURCE, chiplet_spec_pin, spec_blob_at_pin, spec_root
+from .conftest import SPEC_SOURCE, chiplet_spec_pin, spec_blob, spec_rev, spec_root
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_ROOT = os.path.dirname(HERE)
@@ -67,7 +68,8 @@ def test_the_reader_copy_is_unmodified():
 
 @pytest.mark.needs_sibling_sources
 def test_the_pinned_commit_really_carries_those_bytes():
-    """The pin names a real commit, and that commit's blob is what we vendored.
+    """chiplet-spec's blob is what we vendored: the staged commit's under a
+    tiered runner, the recorded commit's on a host.
 
     Without this the sha256 above only says the copy did not change since
     somebody typed it, which is true of a copy of anything.
@@ -75,11 +77,12 @@ def test_the_pinned_commit_really_carries_those_bytes():
     root = spec_root()
     if root is None:
         pytest.skip("chiplet-spec checkout not found (set CHIPLET_SPEC_ROOT)")
-    blob = spec_blob_at_pin(root, READER_COMMIT, READER_UPSTREAM)
+    blob = spec_blob(root, READER_COMMIT, READER_UPSTREAM)
     assert _sha256(blob) == READER_SHA256, (
-        "chiplet-spec %s:%s does not hash to the pinned sha256. The pin names "
-        "the wrong commit, or the copy came from somewhere else."
-        % (READER_COMMIT, READER_UPSTREAM))
+        "chiplet-spec %s:%s does not hash to the copy's sha256. Under HCDP_CI "
+        "that is the staged chiplet-spec, which changed the file: re-vendor it. "
+        "On a host, the record names the wrong commit, or the copy came from "
+        "somewhere else." % (spec_rev(READER_COMMIT), READER_UPSTREAM))
 
 
 def _vendored_md():

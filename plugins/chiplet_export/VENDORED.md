@@ -18,16 +18,19 @@ what gets edited away first is exactly the property that made it trustworthy.
 Upstream `git@github.com:IHP-GmbH/chiplet-system-spec.git`. The gates look for a checkout
 named `chiplet-spec` beside this repository (clone it under that name), or at
 `CHIPLET_SPEC_ROOT`, and skip where there is none, so the suite still runs standalone.
-Under a tiered runner, the checkout is the commit the pin set names, and a copy whose
-commit is any other fails: when the pin moves, the copies are re-vendored with it.
+Under a tiered runner (`HCDP_CI`), the gates read the staged chiplet-spec, at whatever
+commit it is. A copy passes while its bytes equal that checkout's. So a pin move that
+leaves the copied bytes alone needs no commit here, and one that changes them fails
+until they are re-vendored.
 
-Both copies follow one pin, the commit `vendor/chiplet_format_io.SOURCE` names: a tiered
-runner checks out that one commit, so the reader and the oracle cannot name different
-ones, and both gates read it from that file. Each copy keeps its own sha256 and its own
-gate, and the two gates below ask different questions. A pin names a commit on `dev`, the
+Both copies record one source: the commit named in `vendor/chiplet_format_io.SOURCE`,
+which their bytes were copied from. A host reads that commit from its checkout's history;
+a tiered runner reads the staged commit. The record says where the bytes came from, not
+which chiplet-spec they must run with. Each copy keeps its own sha256 and its own
+gate, and the two gates below ask different questions. The record names a commit on `dev`, the
 release commit `dev` fast-forwards to when it is published, or a commit on a release branch
 that is kept and never rebased, squashed or deleted; never the head of a branch that merges,
-because a pin has to name a commit that survives whatever the merge does.
+because a record has to name a commit that survives whatever the merge does.
 
 **`vendor/chiplet_format_io/__init__.py`**
 from `reference/python/chiplet_format_io/__init__.py` at commit `9be8393`,
