@@ -69,9 +69,11 @@ TechnologyRefused = _technology_overlay.TechnologyRefused
 try:
     from . import io_pads_manifest as _io_pads_manifest
     from . import vendored as _vendored
+    from . import carrier_entries as _carrier_entries
 except ImportError:  # Standalone worker script.
     import io_pads_manifest as _io_pads_manifest
     import vendored as _vendored
+    import carrier_entries as _carrier_entries
 IoPadsRefused = _io_pads_manifest.IoPadsRefused
 try:
     from . import routed_document as _routed_document
@@ -4148,6 +4150,14 @@ def _layout_ref(target: str, chiplet_dir: str) -> str:
     return os.path.relpath(target, chiplet_dir)
 
 
+def _carrier_refusal(data):
+    """The refusal of an assembly with carrier devices, which this finalizer
+    draws none of, or None. Printed after ``ERROR: `` by each read, before
+    anything is written (carrier_entries.py)."""
+    return _carrier_entries.refusal(_carrier_entries.carrier_ids(data),
+                                    _carrier_entries.FINALIZER)
+
+
 def _refuse_undefined_orientations(data, path):
     """Raise ValueError for a component whose orientation the frame contract
     does not define. Coordinate frame contract 2.4 defines face_up and
@@ -4350,6 +4360,10 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
         # the caller maps to a nonzero exit (convert_hyp_to_gds -> main), so a
         # refusal never reports success.
         data = _vendored_cfio().load(str(chiplet_file), allow_intermediate=True)
+        carrier_refusal = _carrier_refusal(data)
+        if carrier_refusal:
+            print("ERROR: " + carrier_refusal, file=sys.stderr)
+            return False
         # Before any other check and any write, with or without a method. In
         # a worker run the head has refused it already; a direct caller gets
         # the same refusal, as False.
@@ -6501,6 +6515,12 @@ def convert_hyp_to_gds(
                 print(f"\nERROR: cannot read {chiplet_file_path} to size its "
                       f"dies: {exc}", file=sys.stderr)
                 return False
+            carrier_refusal = _carrier_refusal(head_chiplet)
+            if carrier_refusal:
+                print("\nERROR: " + carrier_refusal, file=sys.stderr)
+                print("  Refusing to export: no layout, sidecar or .chiplet "
+                      "was written.", file=sys.stderr)
+                return False
             # An orientation the frame contract does not define, refused here
             # before anything is written, as the die outlines are;
             # update_chiplet_file repeats the check for a direct caller.
@@ -6592,6 +6612,12 @@ def convert_hyp_to_gds(
         except Exception as exc:
             print(f"\nERROR: cannot read the System .chiplet "
                   f"{system_chiplet_path}: {exc}", file=sys.stderr)
+            print("  Refusing to export: no layout, sidecar or .chiplet was "
+                  "written.", file=sys.stderr)
+            return False
+        carrier_refusal = _carrier_refusal(system_chiplet)
+        if carrier_refusal:
+            print("\nERROR: " + carrier_refusal, file=sys.stderr)
             print("  Refusing to export: no layout, sidecar or .chiplet was "
                   "written.", file=sys.stderr)
             return False

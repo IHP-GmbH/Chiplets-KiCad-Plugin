@@ -150,3 +150,15 @@ def test_the_kicad_export_refuses_to_rebuild_away_a_carrier_device(tmp_path, for
     assert after == CANONICAL_WITH_DEVICE
     assert not [name for name in probe["listing"]
                 if name == ".board.chiplet.staging" or name.endswith(".unfinalized")], probe["listing"]
+
+
+def test_an_export_that_cannot_check_refuses(tmp_path):
+    """The worker command that lists the entries does not run: the export cannot
+    know what it would drop, so it refuses rather than go on."""
+    probe, after = _run(tmp_path, canonical_bytes=CANONICAL_WITH_DEVICE, extra_setup='''
+        orc.CARRIER_ENTRIES_SCRIPT = "no_such_carrier_entries.py"
+    ''')
+    assert probe["error"].startswith(
+        "Could not check the existing .chiplet for carrier entries ("), probe["error"]
+    assert "The file on disk is unchanged." in probe["error"]
+    assert after == CANONICAL_WITH_DEVICE

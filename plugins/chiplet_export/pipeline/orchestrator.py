@@ -1140,6 +1140,59 @@ def query_connection_availability(worker_py: str, plugin_dir: str,
             "%s printed %s" % (shown, exc)) from exc
 
 
+#: The worker command that lists an assembly's carrier device components.
+CARRIER_ENTRIES_SCRIPT = "carrier_entries.py"
+CARRIER_ENTRIES_TIMEOUT_SECONDS = 60
+
+
+def carrier_entries_refusal(worker_py: str, plugin_dir: str, chiplet_path: str,
+                            timeout: float = CARRIER_ENTRIES_TIMEOUT_SECONDS,
+                            cancel_event=None) -> Optional[str]:
+    """The KiCad export's refusal of an existing .chiplet with carrier devices.
+
+    ``components`` is the exporter's own block, rebuilt from the board, so a
+    carrier device in the existing file would be dropped by the export. The GUI
+    tier reads no YAML, so the worker's interpreter lists the ids
+    (carrier_entries.py). Returns the refusal, or None when there are none.
+    A file YAML cannot read is left to the export's own guards, which refuse a
+    corrupt canonical unless forced. A check that cannot run refuses, rather
+    than let the export go on without knowing.
+    """
+    import json
+    import subprocess
+    from .. import carrier_entries
+    from .runner import run_async
+
+    command = [worker_py, str(Path(plugin_dir) / CARRIER_ENTRIES_SCRIPT), chiplet_path]
+    reason = None
+    try:
+        run = run_async(command, cancel_event=cancel_event, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        reason = str(exc)
+    else:
+        if run.cancelled:
+            reason = "cancelled"
+        elif run.timed_out:
+            reason = "timed out after %g s" % timeout
+        elif run.exit_code == carrier_entries.UNREADABLE:
+            return None
+        elif run.exit_code != 0:
+            lines = run.stderr.strip().splitlines()
+            reason = "exited %d: %s" % (run.exit_code, lines[-1] if lines else "no message")
+        else:
+            try:
+                ids = json.loads(run.stdout)["ids"]
+                if not (isinstance(ids, list) and all(isinstance(i, str) for i in ids)):
+                    raise ValueError(run.stdout.strip())
+            except (ValueError, KeyError, TypeError) as exc:
+                reason = "printed %s" % exc
+            else:
+                return carrier_entries.refusal(ids, carrier_entries.KICAD_EXPORT)
+    return ("Could not check the existing .chiplet for carrier entries (%s); "
+            "refusing to overwrite it. The file on disk is unchanged.\n  File: %s"
+            % (reason, chiplet_path))
+
+
 def build_adk_drc_argv(adk_runner_path: str,
                        gds_path: str,
                        interposer_adapter: str,
@@ -2316,6 +2369,15 @@ def run_export(board, options, plugin_dir,
                     "this." % chiplet_final)
                 _log(message)
                 return ExportResult(error=message)
+            # A carrier device in the existing file is one the rebuilt
+            # components block would drop. Not force-gated: force overrides
+            # the hand-edit tripwire, not a device this export cannot keep.
+            if os.path.exists(chiplet_final):
+                carrier_refusal = carrier_entries_refusal(
+                    worker_py, plugin_dir, chiplet_final, cancel_event=cancel_event)
+                if carrier_refusal:
+                    _log(carrier_refusal)
+                    return ExportResult(error=carrier_refusal)
             # What the canonical file holds as this run reads it. The worker
             # can take minutes, and the file stays loadable all that time, so
             # a save made meanwhile (a flow: edit in Chiplet Studio) would be
