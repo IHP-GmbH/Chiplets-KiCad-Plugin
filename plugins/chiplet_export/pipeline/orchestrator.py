@@ -1096,6 +1096,36 @@ class ConnectionAvailabilityError(Exception):
     """The worker's method availability could not be read."""
 
 
+class WorkerQueryError(Exception):
+    """A worker command did not answer: it could not start, was cancelled,
+    timed out or exited with a code its caller does not take. The message
+    leads with the command as shown."""
+
+
+def _query_worker(command, shown, env, timeout, cancel_event, accept=(0,)):
+    """Run one worker command to its end and return the run (runner.run_async).
+
+    Raises WorkerQueryError unless it ran and exited with a code in ``accept``.
+    """
+    import subprocess
+    from .runner import run_async
+
+    try:
+        run = run_async(command, env=env, cancel_event=cancel_event,
+                        timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise WorkerQueryError("%s: %s" % (shown, exc)) from exc
+    if run.cancelled:
+        raise WorkerQueryError("%s: cancelled" % shown)
+    if run.timed_out:
+        raise WorkerQueryError("%s timed out after %g s" % (shown, timeout))
+    if run.exit_code not in accept:
+        lines = run.stderr.strip().splitlines()
+        raise WorkerQueryError("%s exited %d: %s" % (
+            shown, run.exit_code, lines[-1] if lines else "no message"))
+    return run
+
+
 def query_connection_availability(worker_py: str, plugin_dir: str,
                                   options: ExportOptions,
                                   timeout: float = CONNECTION_METHODS_TIMEOUT_SECONDS,
@@ -1110,9 +1140,7 @@ def query_connection_availability(worker_py: str, plugin_dir: str,
     cancelled through ``cancel_event``, or its report is malformed.
     """
     import shlex
-    import subprocess
     from ..connection_methods import ReportError, parse_report
-    from .runner import run_async
 
     command = [worker_py, str(Path(plugin_dir) / CONNECTION_METHODS_SCRIPT)]
     env = build_worker_env(options)
@@ -1120,24 +1148,51 @@ def query_connection_availability(worker_py: str, plugin_dir: str,
         "INTERPOSER_PDK_ROOT", "INTERCONNECT_PDK_ROOT") if (env or {}).get(name)]
     shown = " ".join(shlex.quote(word) for word in roots + command)
     try:
-        run = run_async(command, env=env, cancel_event=cancel_event,
-                        timeout=timeout)
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise ConnectionAvailabilityError("%s: %s" % (shown, exc)) from exc
-    if run.cancelled:
-        raise ConnectionAvailabilityError("%s: cancelled" % shown)
-    if run.timed_out:
-        raise ConnectionAvailabilityError(
-            "%s timed out after %g s" % (shown, timeout))
-    if run.exit_code != 0:
-        lines = run.stderr.strip().splitlines()
-        raise ConnectionAvailabilityError("%s exited %d: %s" % (
-            shown, run.exit_code, lines[-1] if lines else "no message"))
+        run = _query_worker(command, shown, env, timeout, cancel_event)
+    except WorkerQueryError as exc:
+        raise ConnectionAvailabilityError(str(exc)) from exc
     try:
         return parse_report(run.stdout), shown
     except ReportError as exc:
         raise ConnectionAvailabilityError(
             "%s printed %s" % (shown, exc)) from exc
+
+
+#: The worker command that lists an assembly's carrier device components.
+CARRIER_ENTRIES_SCRIPT = "carrier_entries.py"
+CARRIER_ENTRIES_TIMEOUT_SECONDS = 60
+
+
+def carrier_entries_refusal(worker_py: str, plugin_dir: str, chiplet_path: str,
+                            timeout: float = CARRIER_ENTRIES_TIMEOUT_SECONDS,
+                            cancel_event=None) -> Optional[str]:
+    """The KiCad export's refusal of an existing .chiplet with carrier devices.
+
+    ``components`` is the exporter's own block, rebuilt from the board, so a
+    carrier device in the existing file would be dropped by the export. The GUI
+    tier reads no YAML, so the worker's interpreter lists the ids
+    (carrier_entries.py). Returns the refusal, or None when there are none.
+    A file YAML cannot read is left to the export's own guards, which refuse a
+    corrupt canonical unless forced. A check that cannot run refuses, rather
+    than let the export go on without knowing; the caller tells a cancel
+    from that refusal by ``cancel_event``.
+    """
+    import shlex
+    from .. import carrier_entries
+
+    command = [worker_py, str(Path(plugin_dir) / CARRIER_ENTRIES_SCRIPT), chiplet_path]
+    shown = " ".join(shlex.quote(word) for word in command)
+    try:
+        run = _query_worker(command, shown, None, timeout, cancel_event,
+                            accept=(0, carrier_entries.UNREADABLE))
+        if run.exit_code == carrier_entries.UNREADABLE:
+            return None
+        ids = carrier_entries.parse_report(run.stdout)
+    except (WorkerQueryError, carrier_entries.ReportError) as exc:
+        return ("Could not check the existing .chiplet for carrier entries (%s); "
+                "refusing to overwrite it. The file on disk is unchanged.\n  File: %s"
+                % (exc, chiplet_path))
+    return carrier_entries.refusal(ids, carrier_entries.KICAD_EXPORT)
 
 
 def build_adk_drc_argv(adk_runner_path: str,
@@ -2319,8 +2374,20 @@ def run_export(board, options, plugin_dir,
             # What the canonical file holds as this run reads it. The worker
             # can take minutes, and the file stays loadable all that time, so
             # a save made meanwhile (a flow: edit in Chiplet Studio) would be
-            # discarded by the replace. Compared again just before it.
+            # discarded by the replace. Compared again just before it. Taken
+            # before the carrier check below, so a save after it is seen too.
             chiplet_before = _canonical_fingerprint(chiplet_final)
+            # A carrier device in the existing file is one the rebuilt
+            # components block would drop. Not force-gated: force overrides
+            # the hand-edit tripwire, not a device this export cannot keep.
+            if os.path.exists(chiplet_final):
+                carrier_refusal = carrier_entries_refusal(
+                    worker_py, plugin_dir, chiplet_final, cancel_event=cancel_event)
+                if carrier_refusal:
+                    if cancel_event is not None and cancel_event.is_set():
+                        return ExportResult(cancelled=True)
+                    _log(carrier_refusal)
+                    return ExportResult(error=carrier_refusal)
             # The previous-export content guard, evaluated ONCE, before
             # anything can replace the file. See evaluate_content_guard: it is
             # a function so the tests can drive the real branch instead of a

@@ -52,6 +52,7 @@ from chiplet_export.pipeline.orchestrator import (  # noqa: E402
 from chiplet_export.pipeline.export_exit import (  # noqa: E402
     EXIT_BOARD, EXIT_TABLE_HELP, export_exit,
 )
+from chiplet_export.carrier_entries import FINALIZER  # noqa: E402
 
 
 #: The full CLI reference; the epilog names it.
@@ -60,7 +61,7 @@ REFERENCE = PLUGIN_ROOT / "CLI.md"
 
 def _build_parser():
     parser = argparse.ArgumentParser(
-        prog="chiplet-export",
+        prog=FINALIZER,
         description="Export a chiplet assembly headless (board -> .chiplet + "
                     ".hyp + GDS + assembly DRC).",
         epilog="%s\n\nreference: %s" % (EXIT_TABLE_HELP, REFERENCE),

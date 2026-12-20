@@ -1414,6 +1414,18 @@ def test_preflight_empty_snapshot_suppresses_a_second_manifest_read(
         str(chiplet), methods_db={}) == {}
 
 
+
+def _carrier_entries_run(path):
+    """What the worker's carrier_entries.py says about ``path``, as a run."""
+    import contextlib
+    import io
+    from chiplet_export import carrier_entries
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = carrier_entries.main([path])
+    return types.SimpleNamespace(exit_code=code, cancelled=False, timed_out=False,
+                                 stdout=out.getvalue(), stderr=err.getvalue())
+
 def _install_run_export_fakes(monkeypatch, writer_probe=None,
                               validation_probe=None, chiplet_body=None,
                               die_connections=None, layout_worker=None):
@@ -1493,6 +1505,10 @@ def _install_run_export_fakes(monkeypatch, writer_probe=None,
     calls = []
 
     def run_async(command, **_kwargs):
+        if command[1].endswith(orchestrator.CARRIER_ENTRIES_SCRIPT):
+            # The export's carrier device check, answered by the real
+            # carrier_entries.main on the file, not by a stand-in.
+            return _carrier_entries_run(command[2])
         calls.append(command)
         seams["runner_envs"].append(_kwargs.get("env"))
         if "--complete-output" in command:

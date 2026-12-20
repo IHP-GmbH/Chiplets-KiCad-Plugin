@@ -11,12 +11,14 @@ from pathlib import Path
 
 import pcbnew
 
+from .carrier_entries import KICAD_EXPORT
+
 
 class ChipletExportPlugin(pcbnew.ActionPlugin):
     """Single-button chiplet export action for pcbnew."""
 
     def defaults(self):
-        self.name = "Chiplet Export"
+        self.name = KICAD_EXPORT
         self.category = "Export"
         self.description = (
             "Export a chiplet assembly: canonical .chiplet plus "
