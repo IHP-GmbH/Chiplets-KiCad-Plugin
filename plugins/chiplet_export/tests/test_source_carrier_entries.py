@@ -67,6 +67,12 @@ system:
 REFUSED_AS_SOURCE = "this is a source .chiplet (it has a top-level 'system' block)"
 
 
+@pytest.fixture(autouse=True)
+def _mount_plane(attach_frame_pdk):
+    """The worker reads the mount plane before the System .chiplet, so each run
+    here reads it from the fixture PDK root and reaches the read under test."""
+
+
 def _files(root):
     return sorted(str(p.relative_to(root)) for p in Path(root).rglob("*") if p.is_file())
 
