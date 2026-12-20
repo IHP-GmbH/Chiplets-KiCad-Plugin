@@ -26,9 +26,9 @@ CARRIER_TYPE = "carrier_macro"
 NOT_HANDLED = ("{command}: this file has carrier entries ({ids}), which {command} does not handle "
                "yet; it refuses the file rather than leave them out")
 
-#: The command the flow runs the finalizer as (chiplet_export_cli.py's prog).
+#: The command the flow runs the finalizer as; chiplet_export_cli.py's prog.
 FINALIZER = "chiplet-export"
-#: The KiCad action's label, as KiCad's menu shows it (chiplet_export_action.py).
+#: The KiCad action's label, as KiCad's menu shows it; chiplet_export_action.py's name.
 KICAD_EXPORT = "Chiplet Export"
 
 
@@ -39,6 +39,21 @@ def carrier_ids(document):
         return []
     return [str(c.get("id")) for c in components
             if isinstance(c, dict) and c.get("type") == CARRIER_TYPE]
+
+
+class ReportError(ValueError):
+    """main's output is not the report it prints."""
+
+
+def parse_report(text):
+    """The ids in main's output ``{"ids": [...]}``; ReportError otherwise."""
+    try:
+        ids = json.loads(text)["ids"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ReportError("printed %r" % text.strip()) from exc
+    if not (isinstance(ids, list) and all(isinstance(i, str) for i in ids)):
+        raise ReportError("printed %r" % text.strip())
+    return ids
 
 
 def refusal(ids, command):
