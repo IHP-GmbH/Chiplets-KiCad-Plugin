@@ -33,9 +33,9 @@ that is kept and never rebased, squashed or deleted; never the head of a branch 
 because a record has to name a commit that survives whatever the merge does.
 
 **`vendor/chiplet_format_io/__init__.py`**
-from `reference/python/chiplet_format_io/__init__.py` at commit `b6b86caf`,
-sha256 `cdb5d7f89dfececc35558e1b2f682c1fcaa6b86c78fbb77321c67bbbc831fb5e`,
-reader release 1.35.0.
+from `reference/python/chiplet_format_io/__init__.py` at commit `3f5de147`,
+sha256 `b4f06737dd1d359566998ab025b63ee7e4b2dd0134c96bfb340cf40147ce7caf`,
+reader release 1.39.0.
 Gated by `tests/test_vendored_copies.py`. `vendor/chiplet_format_io.SOURCE` states the
 same pin in the format gds_to_kicad's copy uses, and the gate checks it too.
 Its license is the repository's `LICENSES/Apache-2.0.txt`, the bytes of upstream's
@@ -44,7 +44,7 @@ it. Not gated: re-copy it only if upstream changes it. It sits outside the packa
 because adk-tools' `ci/check_vendored_reader.py` holds every file under a copy to a file of
 the reference, and the reference directory carries no license.
 
-What this copy holds the plugin to, at 1.35.0:
+What this copy holds the plugin to, at 1.39.0:
 
 - A document of format `1.6` or below reads without the newer-minor warning
   (`ACCEPTED_FORMAT_VERSIONS`). The assembly stamp `SUPPORTED_FORMAT_VERSION` is `1.0`.
@@ -76,6 +76,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 
 | date | move | what changed for this plugin |
 |---|---|---|
+| 2026-12-22 | 1.35.0 to 1.39.0 | The version only: what 1.36.0 to 1.39.0 change lies outside the reader and is not run here. Oracle bytes unchanged. |
 | 2026-12-20 | 1.34.0 to 1.35.0 | The version only: 1.35.0 changes the description's `show --json-out`, which nothing here runs. Oracle bytes unchanged. |
 | 2026-12-20 | 1.33.0 to 1.34.0 | Format 1.6 (a source's carrier device entries under `system.macros`, and its `requires_reader` root key, never read here): `ACCEPTED_FORMAT_VERSIONS` `1.5` to `1.6`. Every read here refuses a source whole, so a file with entries is refused, never read without them (`tests/test_source_carrier_entries.py`). Oracle bytes unchanged. |
 | 2026-12-20 | 1.31.0 to 1.33.0. 1.32.0: the description reads the carrier through the host, a sheet or a table lifts onto an unplaced file, and `technology_package` gains `package_value`. 1.33.0: an empty `Method` or `Thickness_um` on a classic sheet keeps the project file's value for a die drawn from the same folder | Release number only. The changes are in the description package and in `technology_package`, which this plugin neither vendors nor calls. Oracle bytes unchanged. |
@@ -111,7 +112,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 | 2026-09-05 | 1.4.0 to 1.5.0 | Additive: `split_top_level_keys` and `TopLevelKeys`. |
 
 **`tests/fixtures/top_level_blocks_cases.json`**
-from `conformance/fixtures/top_level_blocks_cases.json` at commit `b6b86caf`,
+from `conformance/fixtures/top_level_blocks_cases.json` at commit `3f5de147`,
 sha256 `45c37f47f142d88c63dfd3056a3dceba07afe6f2035d25243b7f87f2c37bccd0`,
 oracle version 5. Its commit is the reader's pin.
 Gated by `tests/test_top_level_block_grammar.py`
