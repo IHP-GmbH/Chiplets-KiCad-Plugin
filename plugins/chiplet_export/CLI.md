@@ -133,6 +133,7 @@ layout/<board>_complete.ixn_methods.json when dies declare connection methods
 chiplets/<ref>/<file>.gds                a die GDS the .chiplet cannot reach as written
 reports/<board>_assembly_drc.lyrdb       when the assembly DRC ran
 reports/<board>_cupillar_drc.json        with a connection method
+reports/<board>_via_check.json           what the via check covered
 reports/<board>_fill_density.json        with --insert-metal-fill
 logs/<YYYYmmdd_HHMMSS>_<board>.log       one per run
 ```

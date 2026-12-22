@@ -70,14 +70,17 @@ try:
     from . import io_pads_manifest as _io_pads_manifest
     from . import vendored as _vendored
     from . import carrier_entries as _carrier_entries
+    from . import via_landings as _via_landings
     from . import via_rules as _via_rules
 except ImportError:  # Standalone worker script.
     import io_pads_manifest as _io_pads_manifest
     import vendored as _vendored
     import carrier_entries as _carrier_entries
+    import via_landings as _via_landings
     import via_rules as _via_rules
 IoPadsRefused = _io_pads_manifest.IoPadsRefused
 ViaRulesRefused = _via_rules.ViaRulesRefused
+ViaLandingRefused = _via_landings.ViaLandingRefused
 try:
     from . import routed_document as _routed_document
     from .hyp_model import (Device, Padstack, PerimeterSegment, Pin, TraceArc,
@@ -527,6 +530,7 @@ class HYPParser:
         self.padstacks: Dict[int, Padstack] = {}
         self.devices: List[Device] = []
         self.pins: List[Pin] = []
+        self.board_net_names: Dict[str, str] = {}  # A .hyp has one name per net
         self.units: str = "ENGLISH"  # Default to inches
         self.stackup_layers: List[str] = []  # Layer order from STACKUP (top to bottom)
         self.perimeter_segments: List[PerimeterSegment] = []  # board outline
@@ -692,7 +696,8 @@ class HYPParser:
                     x=float(pin_match.group(1)),
                     y=float(pin_match.group(2)),
                     ref=pin_match.group(3),
-                    padstack_index=int(pin_match.group(4))
+                    padstack_index=int(pin_match.group(4)),
+                    net_name=current_net
                 )
                 self.pins.append(pin)
 
@@ -1011,6 +1016,16 @@ def read_attach_frame() -> AttachFrame:
     return AttachFrame(_as_written(value), path)
 
 
+#: What the via check calls copper without a net.
+NO_NET = "EmptyNet"
+
+
+def _landing_net(name: str) -> str:
+    """The net the via check holds copper to. The .hyp gives each item without
+    a net a net of its own, EmptyNet<N>; to the check these are one."""
+    return re.sub(r"^EmptyNet\d+$", NO_NET, name)
+
+
 class GDSGenerator:
     """Generates GDS file from parsed HYP data using KLayout API."""
 
@@ -1049,6 +1064,14 @@ class GDSGenerator:
         self._foreign_cells: set = set()
         # Trace metal per (layer, net), filled by add_segments_as_paths.
         self.trace_copper: Dict[Tuple[str, str], List[db.Polygon]] = {}
+        # The vias drawn, for _check_via_landings: (via, padstack, cell index
+        # and None) or (via, padstack, None and its boxes per metal). Indices,
+        # not handles, for the reason _via_cells gives.
+        self._drawn_vias: List[tuple] = []
+        self.via_check = _via_landings.Checked()
+        # What names the pads: see name_pad. {layer or None: {net: [point]}}
+        self._pad_points: Dict[Optional[str], Dict[str, List[db.DPoint]]] = {}
+        self._via_landings_cleared = False
         # Trace segments that are neither orthogonal nor 45 degrees; they
         # cannot be drawn legally on this process and the count drives a
         # warning at write() rather than a silent reshaping.
@@ -2322,6 +2345,7 @@ class GDSGenerator:
         except ValueError:
             return False
         span_metals = self.METAL_LAYERS[min(b_idx, t_idx):max(b_idx, t_idx) + 1]
+        drawn: Dict[str, db.DBox] = {}
         for metal_layer in span_metals:
             adjacent = [landings[name] for pair, name in self.VIA_LAYERS.items()
                         if metal_layer in pair and name in landings]
@@ -2339,7 +2363,9 @@ class GDSGenerator:
             box = db.DBox(x_um - width / 2.0, y_um - height / 2.0,
                           x_um + width / 2.0, y_um + height / 2.0)
             self.routing_cell.shapes(layer_idx).insert(box)
+            drawn[metal_layer] = box
 
+        self._drawn_vias.append((via, padstack, None, drawn))
         return True
 
     def add_via(self, via: Via, padstack: Padstack) -> bool:
@@ -2362,6 +2388,8 @@ class GDSGenerator:
                 via_cell, group_cell = result
                 trans = db.DTrans(db.DVector(x_um, y_um))
                 group_cell.insert(db.DCellInstArray(via_cell, trans))
+                self._drawn_vias.append(
+                    (via, padstack, via_cell.cell_index(), None))
                 return True
 
         # Fallback to simple rectangles
@@ -3029,10 +3057,10 @@ class GDSGenerator:
             return None
         return (bbox.left, bbox.bottom, bbox.width(), bbox.height())
 
-    # Drawn metals that the notch heal runs on, mapped to the minimum-space
-    # key each one is checked against in interposer_tech_default.json (the
+    # Drawn metals that the notch heal and the via landing check run on, mapped
+    # to the minimum-space key each one is checked against in interposer_tech_default.json (the
     # same file the via parameters come from). Metal4 and Metal5 share Mn_b.
-    NOTCH_HEAL_LAYERS = {
+    METAL_SPACE_RULES = {
         (50, 0):  'Mn_b',    # Metal4
         (67, 0):  'Mn_b',    # Metal5
         (126, 0): 'TM1_b',   # TopMetal1
@@ -3534,6 +3562,109 @@ class GDSGenerator:
               f"({len(pillars)} pillar(s))")
         return manifest_path
 
+    def name_pad(self, net: str, x_um: float, y_um: float,
+                 layer: Optional[str] = None) -> None:
+        """Say which net the pad at this place has: on ``layer``, as a pin of
+        the board does, or on any, where only the I/O pad manifest says it."""
+        self._pad_points.setdefault(layer, {}).setdefault(
+            _landing_net(net), []).append(db.DPoint(x_um, y_um))
+
+    def _metal_space_um(self, layer_name: str) -> Optional[float]:
+        """The PDK's minimum space of a metal, or None when it states none."""
+        rule = self.METAL_SPACE_RULES.get(self.layer_map.get_layer(layer_name))
+        return self.via_rules.metal_space.get(rule)
+
+    def _check_via_landings(self) -> None:
+        """Hold the metal of every via against the other nets' metal, on the
+        geometry about to be written (after the grid pass and the heal);
+        ViaLandingRefused where it touches one or is too close.
+        """
+        if not self._drawn_vias:
+            return
+        dbu = self.layout.dbu
+        layers = [name for name in self.METAL_LAYERS if name in self.layer_map.layers]
+        cells: Dict[int, Dict[str, db.Region]] = {}
+        landings = []
+        for via, padstack, cell_index, boxes in self._drawn_vias:
+            x_um, y_um = self._to_um(via.x), self._to_um_y(via.y)
+            metal = {}
+            if cell_index is None:
+                for name, box in boxes.items():
+                    box = box.to_itype(dbu)
+                    metal[name] = db.Region(db.Box(self._snap_point(box.p1),
+                                                   self._snap_point(box.p2)))
+            else:
+                if cell_index not in cells:
+                    cell = self.layout.cell(cell_index)
+                    cells[cell_index] = {
+                        name: db.Region(cell.begin_shapes_rec(
+                            self._get_gds_layer(name))).merged()
+                        for name in layers}
+                at = db.DVector(x_um, y_um).to_itype(dbu)
+                at = db.Vector(self._snap(at.x), self._snap(at.y))
+                metal = {name: region.moved(at)
+                         for name, region in cells[cell_index].items()
+                         if not region.is_empty()}
+            landings.append(_via_landings.Landing(
+                net=_landing_net(via.net_name), x_um=x_um, y_um=y_um,
+                pad_um=(self._to_um(padstack.pad_width),
+                        self._to_um(padstack.pad_height)),
+                metal=metal))
+
+        # Tracks by net. Every other metal the export draws, but for the vias,
+        # is a pad, a device's plate or a patch of the heal.
+        vias = {cell.cell_index() for cell in self._via_group_cells.values()}
+        others = set(self.routing_cell.called_cells())
+        for index in vias:
+            others -= {index, *self.layout.cell(index).called_cells()}
+        copper: Dict[str, Dict[str, db.Region]] = {name: {} for name in layers}
+        for (name, net), polygons in self.trace_copper.items():
+            if polygons and name in copper:
+                net = _landing_net(net)
+                copper[name][net] = (copper[name].get(net, db.Region())
+                                     + db.Region(polygons))
+        # The manifest may hold another name of the net than the board does:
+        # a name the board has not says nothing.
+        known = {landing.net for landing in landings}
+        known.update(*copper.values(), *(
+            nets for layer, nets in self._pad_points.items() if layer))
+
+        def pins(layer):
+            return {net: db.Texts([db.Text("", db.Trans(db.Vector(
+                        point.to_itype(dbu)))) for point in points])
+                    for net, points in self._pad_points.get(layer, {}).items()
+                    if net in known}
+        metal = {}
+        for name in layers:
+            tracks = copper[name]
+            shapes = self.top_cell.begin_shapes_rec(self._get_gds_layer(name))
+            shapes.unselect_cells(sorted(
+                {*self._foreign_cell_set(), self.routing_cell.cell_index(), *vias}))
+            shapes.select_cells(sorted(others))
+            on_it: Dict[str, db.Region] = {}
+            for landing in landings:
+                if name in landing.metal:
+                    on_it.setdefault(landing.net, db.Region()).insert(
+                        landing.metal[name])
+            pads = _via_landings.named_pads(
+                db.Region(shapes), pins(name), tracks, pins(None), on_it)
+            for net in {*tracks, *pads}:
+                metal[name, net] = (tracks.get(net, db.Region())
+                                    + pads.get(net, db.Region()))
+        self.via_check = _via_landings.check(
+            landings, metal, dbu, self._metal_space_um,
+            technology=_layer_map.CARRIER_TECHNOLOGY,
+            notice=lambda text: print(text, file=sys.stderr), no_net=NO_NET)
+        unjudged = self.via_check.unjudged
+        if unjudged:
+            print("Warning: %s of metal that have no net. The check cannot tell "
+                  "whether they should be joined. The first one is at "
+                  "(%.3f, %.3f) mm; look at them in the layout."
+                  % ("1 via joins pieces" if len(unjudged) == 1
+                     else "%d vias join pieces" % len(unjudged),
+                     unjudged[0].x_um / 1000, unjudged[0].y_um / 1000),
+                  file=sys.stderr)
+
     def _paint_boundary_annotations(self) -> None:
         """Paint each chiplet boundary (and its instance label) onto a
         viewer-only annotation layer, for eyeball inspection of the assembly.
@@ -3716,7 +3847,7 @@ class GDSGenerator:
                 self.layout.layer(*self.NOTCH_HEAL_KEEPOUT))).merged()
         heal_cell = None
         residual = 0
-        for (layer_num, datatype), rule_key in sorted(self.NOTCH_HEAL_LAYERS.items()):
+        for (layer_num, datatype), rule_key in sorted(self.METAL_SPACE_RULES.items()):
             space_um = self.via_rules.metal_space[rule_key]
             li = self.layout.layer(layer_num, datatype)
             space = int(round(space_um / self.layout.dbu))
@@ -3884,7 +4015,9 @@ class GDSGenerator:
         for a caller that still changes the GDS bytes after this write.
 
         With a seal ring drawn, the first write stops with SealRingRefused,
-        before any byte is written, when the layout crowds the ring.
+        before any byte is written, when the layout crowds the ring. It stops
+        with ViaLandingRefused when a via's metal touches another net or is
+        too close to it.
         """
         for via_index in self._via_cells.values():
             self.layout.cell(via_index).flatten(-1, True)
@@ -3916,6 +4049,10 @@ class GDSGenerator:
         if self._seal_ring is not None and not self._seal_ring_cleared:
             self._check_seal_ring_clearance()
             self._seal_ring_cleared = True
+
+        if not self._via_landings_cleared:
+            self._check_via_landings()
+            self._via_landings_cleared = True
 
         save_opts = db.SaveLayoutOptions()
         save_opts.write_context_info = False
@@ -6231,6 +6368,17 @@ def _remove_files(paths: List[str]) -> None:
             os.remove(path)
 
 
+def _sha256(path: str) -> str:
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def _board_file(output_path: str, suffix: str) -> Path:
+    """<board><suffix> beside the interposer GDS at ``output_path``."""
+    path = Path(output_path)
+    return path.with_name(path.stem.removesuffix("_interposer") + suffix)
+
+
 def _report_bbox_refusal(exc: "BboxOffOrigin") -> None:
     print("", file=sys.stderr)
     for line in exc.lines():
@@ -6414,6 +6562,8 @@ def convert_hyp_to_gds(
     else:
         parser = HYPParser(hyp_path)
         parser.parse()
+
+    judged_sha256 = _sha256(routed_geometry_path or hyp_path)
 
     print(f"Parsed {len(parser.segments)} trace segments")
     print(f"Parsed {len(parser.arcs)} trace arcs")
@@ -6695,6 +6845,15 @@ def convert_hyp_to_gds(
         print("Warning: skipped %d of %d trace element(s) on unmapped "
               "layer(s): %s" % (skipped_elems, total_elems, skip_list))
 
+    # The nets of the pads, by the place and the metals of their pins. The
+    # routed geometry gives its pins no place; there a pad has the net of the
+    # copper on it.
+    for pin in parser.pins:
+        if pin.net_name and pin.padstack_index in parser.padstacks:
+            for layer in parser.padstacks[pin.padstack_index].layers:
+                generator.name_pad(pin.net_name, generator._to_um(pin.x),
+                                   generator._to_um_y(pin.y), layer)
+
     # Process vias
     via_success = 0
     for via in parser.vias:
@@ -6925,11 +7084,7 @@ def convert_hyp_to_gds(
                     for k in agg:
                         agg[k] += d["summary"].get(k, 0)
                     all_passed = all_passed and d.get("passed", True)
-                out_p = Path(output_path)
-                stem = out_p.stem
-                if stem.endswith("_interposer"):
-                    stem = stem[:-len("_interposer")]
-                drc_path = out_p.with_name(stem + "_cupillar_drc.json")
+                drc_path = _board_file(output_path, "_cupillar_drc.json")
                 # version 2: per-method parameter sets ("methods") and a
                 # per-device "connection" tag replace the v1 single
                 # body_diameter_um/params pair (per-die method selection).
@@ -6963,6 +7118,11 @@ def convert_hyp_to_gds(
         placed_io_pads = generator.add_io_pads(
             head_io_pads, report_snaps=bool(routed_geometry_path))
         print(f"Total I/O pads placed: {len(placed_io_pads)}")
+        for pad in placed_io_pads:
+            if pad.get("net"):
+                net = str(pad["net"])
+                generator.name_pad(parser.board_net_names.get(net, net),
+                                   pad["x_um"], pad["y_um"])
     else:
         # Loud guard: standalone components -- PIN refs whose designator is
         # not one of the chiplet devices -- are external I/O pads (wire-bond,
@@ -7053,6 +7213,10 @@ def convert_hyp_to_gds(
         generator.write(output_path, sidecars=not insert_metal_fill)
     except SealRingRefused as exc:
         _report_refusal("seal ring", exc)
+        return False
+    except ViaLandingRefused as exc:
+        _remove_files(early_files)
+        _report_via_refusal(exc)
         return False
     print(f"Interposer GDS file written to: {output_path}")
 
@@ -7236,6 +7400,20 @@ def convert_hyp_to_gds(
                 print("Seal ring: carried into the complete GDS")
     elif with_chiplets and not parser.devices:
         print("Warning: --with-chiplets specified but no GDS_FILE devices found in HYP")
+
+    # Last, so it is there only when the export succeeded, and holds the hash
+    # of the layout as the fill left it. It is part of the export: without it
+    # nobody could tell that the check ran.
+    report = generator.via_check.report(
+        "routed_geometry" if routed_geometry_path else "hyp", judged_sha256,
+        _sha256(output_path))
+    try:
+        _atomic_write_text(_board_file(output_path, "_via_check.json"),
+                           json.dumps(report, indent=2, sort_keys=True) + "\n")
+    except OSError as exc:
+        print(f"ERROR: could not write the via check report: {exc}",
+              file=sys.stderr)
+        return False
 
     return True
 
