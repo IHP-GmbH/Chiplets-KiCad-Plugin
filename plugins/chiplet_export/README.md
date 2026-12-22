@@ -167,9 +167,31 @@ KLayout deck by that margin, never the other way round, and the deck on
 the GDS is the judge. Where two nets' tracks touch on one layer, which on
 a board that passes its own clearance check means a square end, the export
 refuses and names each place, since merged metal is a short no spacing
-rule reports; widen that clearance. An end that reaches another net's pad,
-via or die metal is not checked here: the export runs no LVS, so that is
+rule reports; widen that clearance. An end that reaches another net's pad
+or die metal is not checked here: the export runs no LVS, so that is
 left to an LVS on the GDS. A bend keeps its mitred corner.
+
+The metal of a via can also be larger in the GDS than its pad on the board:
+it encloses whole cuts, and a large Via4 array is wider than it is high. A
+via also has metal on every layer between its ends. Before anything is
+written, the export holds that metal against the tracks, pads and vias of
+every other net, and refuses where it touches one or is closer than the
+interposer PDK's minimum space. It names each via, the other net and the
+layer. A pad, or the plate of a capacitor, has the net of its pin on that
+metal or, without one, of the copper on it; metal that none of these names
+is not checked. Metal without a net is not held against other metal without
+one: where a via joins such pieces, the export goes on and a warning gives
+their number and the first place. The wider space the PDK asks of wide metal
+is not checked either. Earlier versions did not check this and could write
+such a short. An LVS on the GDS shows it; a DRC does not, because the merged
+metal is one shape.
+
+One case stays out of its sight, because KiCad hides it: while KiCad loads a
+board, it gives all copper that touches the net of the pads in it, and
+leaves the nets alone only where pads of two nets meet. A loose piece of
+track of another net that touches a via is therefore already part of the
+via's net when the export reads the board. Where both nets reach a pad
+through that copper, they keep their names and the export refuses.
 
 Machine-readable sidecars land next to each generated GDS:
 
@@ -193,9 +215,17 @@ Machine-readable sidecars land next to each generated GDS:
   connection method in the run, Cu pillar and solder bump alike (the file
   name is historical): per-method parameters, per-device results, so
   warn-and-continue violations survive past the dialog log.
+- `<board>_via_check.json` (schema `adk-via-check`, version `1.0.0`): what
+  the check of the vias against the other nets covered. `vias_checked` is
+  the number of vias, `not_judged` the reasons why some could not be judged,
+  each with a count and the first place, and `space_not_stated` the metals
+  for which the interposer PDK states no minimum space. `judged` and `layout`
+  hold the SHA-256 of the input and of the interposer GDS, so a file from an
+  earlier export can be told apart. Every successful export writes it, also
+  one without vias; a refused export writes none.
 
-Readers of both manifests exact-match the `version` string; producer and
-readers are bumped together.
+Readers of the two manifests and of the via check report exact-match the
+`version` string; producer and readers are bumped together.
 
 ### Metal density fill
 

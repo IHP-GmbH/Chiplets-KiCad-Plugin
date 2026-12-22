@@ -293,6 +293,7 @@ class ExportResult:
     interposer_gds_path: str = ""
     complete_gds_path: str = ""
     cupillar_drc_path: str = ""
+    via_check_path: str = ""
     # Metal-fill read-back. The density report (per-metal coverage/state) lands
     # under reports/; the coarse coverage map (for the KiCad read-back layer)
     # stays next to the interposer GDS under layout/. Both empty when fill was
@@ -1732,6 +1733,9 @@ def _write_outputs_manifest(output_dir, board_name, content_guard_note="", *,
          "ADK assembly DRC results (open in KLayout)"),
         ("reports/%s_cupillar_drc.json" % board_name,
          "cu-pillar connection DRC summary"),
+        ("reports/%s_via_check.json" % board_name,
+         "vias held against the other nets' metal: how many, and what could "
+         "not be judged"),
         ("reports/%s_fill_density.json" % board_name,
          "metal-fill density report (per-metal coverage and deck state; "
          "present when metal fill is inserted)"),
@@ -2585,26 +2589,35 @@ def run_export(board, options, plugin_dir,
                 _log("Warning: could not record .chiplet content digest: %s"
                      % exc)
 
+        def into_reports(name, what, filed_as=""):
+            """Move a report this run's worker left in layout/ to reports/;
+            its path, or "" when the worker wrote none."""
+            flat = layout_path(options.output_dir, name)
+            if not os.path.exists(flat):
+                return ""
+            reports_dir = os.path.join(options.output_dir, "reports")
+            os.makedirs(reports_dir, exist_ok=True)
+            filed = os.path.join(reports_dir, filed_as or name)
+            try:
+                shutil.move(flat, filed)
+            except OSError as exc:
+                _log("Warning: could not move %s report into reports/: %s"
+                     % (what, exc))
+                return flat
+            return filed
+
         # The worker writes <board>_cupillar_drc.json, the landing DRC of
         # every connection method, next to the interposer GDS (now under
         # layout/) when it draws landings. Surface it only if it was actually
         # produced this run, and tuck it under reports/ so the output-dir root
         # keeps just the .chiplet and the MANIFEST.
-        drc_report = ""
-        cupillar_flat = layout_path(options.output_dir,
-                                    "%s_cupillar_drc.json" % board_name)
-        if os.path.exists(cupillar_flat):
-            reports_dir = os.path.join(options.output_dir, "reports")
-            os.makedirs(reports_dir, exist_ok=True)
-            cupillar_dst = os.path.join(reports_dir,
-                                        "%s_cupillar_drc.json" % board_name)
-            try:
-                shutil.move(cupillar_flat, cupillar_dst)
-                drc_report = cupillar_dst
-            except OSError as exc:
-                _log("Warning: could not move landing DRC into reports/: %s"
-                     % exc)
-                drc_report = cupillar_flat
+        drc_report = into_reports("%s_cupillar_drc.json" % board_name,
+                                  "landing DRC")
+
+        # Every successful run writes this one: how many vias were held
+        # against the other nets, and what could not be judged.
+        via_check_report = into_reports("%s_via_check.json" % board_name,
+                                        "via check")
 
         # Metal-fill read-back sidecars (written by the worker next to the
         # interposer GDS under layout/). The density report is a verdict, so it
@@ -2613,21 +2626,9 @@ def run_export(board, options, plugin_dir,
         fill_density_report = ""
         fill_coverage = ""
         if options.insert_metal_fill:
-            density_flat = layout_path(
-                options.output_dir,
-                "%s_interposer.fill_density.json" % board_name)
-            if os.path.exists(density_flat):
-                reports_dir = os.path.join(options.output_dir, "reports")
-                os.makedirs(reports_dir, exist_ok=True)
-                density_dst = os.path.join(
-                    reports_dir, "%s_fill_density.json" % board_name)
-                try:
-                    shutil.move(density_flat, density_dst)
-                    fill_density_report = density_dst
-                except OSError as exc:
-                    _log("Warning: could not move fill density report into "
-                         "reports/: %s" % exc)
-                    fill_density_report = density_flat
+            fill_density_report = into_reports(
+                "%s_interposer.fill_density.json" % board_name, "fill density",
+                "%s_fill_density.json" % board_name)
             coverage_flat = layout_path(
                 options.output_dir,
                 "%s_interposer.fill_coverage.json" % board_name)
@@ -2821,6 +2822,7 @@ def run_export(board, options, plugin_dir,
                 complete_gds_abs if options.emit_complete_gds else ""
             ),
             cupillar_drc_path=drc_report,
+            via_check_path=via_check_report,
             fill_density_report_path=fill_density_report,
             fill_coverage_path=fill_coverage,
             assembly_drc_exit_code=assembly_drc_exit,

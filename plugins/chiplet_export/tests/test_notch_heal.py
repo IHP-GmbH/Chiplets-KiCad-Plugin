@@ -522,9 +522,9 @@ def test_space_rules_come_from_the_tech_json(tmp_path):
 
 
 def test_every_healed_layer_maps_to_a_known_rule_key():
-    """A layer added to NOTCH_HEAL_LAYERS without its rule value would raise a
+    """A layer added to METAL_SPACE_RULES without its rule value would raise a
     KeyError mid-write; catch it here instead."""
-    for spec, key in GDSGenerator.NOTCH_HEAL_LAYERS.items():
+    for spec, key in GDSGenerator.METAL_SPACE_RULES.items():
         assert key in VIA_RULES.metal_space, spec
 
 

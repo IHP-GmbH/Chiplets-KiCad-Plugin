@@ -78,6 +78,7 @@ declared-skips = [
     {reason = "SG13_dev via_stack PCell not available", nodeid = "plugins/chiplet_export/tests/test_via_geometry.py::test_landing_pad_draws_its_own_array[True]", tiers = ["T1"]},
     {reason = "SG13_dev via_stack PCell not available", nodeid = "plugins/chiplet_export/tests/test_via_geometry.py::test_signal_via_hyp_draws_one_cut_per_via[True]", tiers = ["T1"]},
     {reason = "SG13_dev via_stack PCell not available", nodeid = "plugins/chiplet_export/tests/test_via_geometry.py::test_a_board_without_a_stackup_keeps_its_vias[True]", tiers = ["T1"]},
+    {reason = "SG13_dev via_stack PCell not available", nodeid = "plugins/chiplet_export/tests/test_via_landings.py", tiers = ["T1"]},
     {reason = "no SG13G2 checkout for the via_stack cell", nodeid = "plugins/chiplet_export/tests/test_via_rules.py", tiers = ["T1"]},
     # Opt-in by variable: a host run that sets it (CHIPLET_COMPOSITION_NATIVE_TESTS=1,
     # CHIPLET_DRIVER_PIN_LIST, CHIPLET_BOARD_SAVE_INPUT) runs them.

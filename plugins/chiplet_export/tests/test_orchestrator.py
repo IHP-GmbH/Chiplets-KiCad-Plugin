@@ -1881,6 +1881,29 @@ def _install_staged_finalize_fakes(monkeypatch, **kwargs):
     return installed
 
 
+def test_the_via_check_report_is_filed_and_listed(tmp_path, monkeypatch):
+    layout = _layout_worker()
+
+    def worker(command):
+        folder = tmp_path / "out" / "layout"
+        (folder / "demo_via_check.json").write_text("{}", encoding="utf-8")
+        return layout(command)
+
+    outputs_manifest = orchestrator._write_outputs_manifest
+    _install_staged_finalize_fakes(monkeypatch, layout_worker=worker)
+    monkeypatch.setattr(orchestrator, "_write_outputs_manifest",
+                        outputs_manifest)
+    result = orchestrator.run_export(
+        _RunExportBoard(), _staged_finalize_options(tmp_path), "/unused/plugin")
+    assert not result.error
+    report = tmp_path / "out" / "reports" / "demo_via_check.json"
+    assert result.via_check_path == str(report)
+    assert report.read_text(encoding="utf-8") == "{}"
+    assert not (tmp_path / "out" / "layout" / "demo_via_check.json").exists()
+    manifest = (tmp_path / "out" / "MANIFEST.md").read_text(encoding="utf-8")
+    assert "- [x] `reports/demo_via_check.json`" in manifest
+
+
 def _previous_export(tmp_path, mode=0o640):
     """An earlier export's canonical .chiplet, digest sidecar and mode."""
     from chiplet_export.pipeline import chiplet_merge
