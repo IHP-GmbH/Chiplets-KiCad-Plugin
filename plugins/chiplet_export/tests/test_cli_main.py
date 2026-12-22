@@ -34,3 +34,18 @@ def test_cli_identifies_the_input_named_by_the_pipeline(
     assert cli.main(["--board", str(board), "--output-dir", str(tmp_path / "out")]) == 1
     line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("error:"))
     assert line == expected
+
+
+def test_cli_says_that_the_board_was_just_loaded(tmp_path, monkeypatch):
+    """Only then can a difference from the file not be a person's edit."""
+    spec = importlib.util.spec_from_file_location("_cli_main_under_test", CLI_SOURCE)
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    loaded, seen = object(), []
+    monkeypatch.setitem(sys.modules, "pcbnew", types.SimpleNamespace(LoadBoard=lambda _: loaded))
+    monkeypatch.setattr(cli, "run_export", lambda source, *_args, **_kwargs: (
+        seen.append(source) or ExportResult(error="stop")))
+    board = tmp_path / "board.kicad_pcb"
+    board.touch()
+    cli.main(["--board", str(board), "--output-dir", str(tmp_path / "out")])
+    assert seen[0].board is loaded and seen[0].just_loaded is True

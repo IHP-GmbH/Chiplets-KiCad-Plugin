@@ -80,6 +80,9 @@ written: the worker reads the document.
   name the adapters written into the `.chiplet`. `README.md` documents each
   field (*Per-die settings*, *Die outlines*, *Integrated passives*, *Carrier
   electrical pads and die pin artwork*).
+  The board file is also compared with what KiCad loaded from it: a via that
+  KiCad made deeper, or a net that it changed, is refused with exit 1 and
+  nothing written (`README.md`, *The board and its file*).
 - Each die's GDS, as its `GDS_FILE` names it.
 - The System `.chiplet`, with `--system-chiplet`.
 - The interposer export report, with `--export-report`, for a board whose export-drawn carrier pads link sheet symbols.
@@ -133,7 +136,7 @@ layout/<board>_complete.ixn_methods.json when dies declare connection methods
 chiplets/<ref>/<file>.gds                a die GDS the .chiplet cannot reach as written
 reports/<board>_assembly_drc.lyrdb       when the assembly DRC ran
 reports/<board>_cupillar_drc.json        with a connection method
-reports/<board>_via_check.json           what the via check covered
+reports/<board>_via_check.json           what the via check covered, and whether the board file was compared
 reports/<board>_fill_density.json        with --insert-metal-fill
 logs/<YYYYmmdd_HHMMSS>_<board>.log       one per run
 ```

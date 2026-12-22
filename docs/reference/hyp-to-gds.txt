@@ -10,9 +10,9 @@ usage: hyp_to_gds.py [-h] [--routed-geometry DOC] [-o OUTPUT] [-l LYP]
                      [--die-outline-exempt REF[,REF,...]]
                      [--io-pads JSON_FILE] [--cmim-devices JSON_FILE]
                      [--system-chiplet CHIPLET_FILE] [--die-layouts JSON_FILE]
-                     [--nofill-regions JSON_FILE] [--insert-metal-fill]
-                     [--fill-mode {single-pass,closure}] [--seal-ring]
-                     [--annotate-boundaries] [--grid-nm GRID_NM]
+                     [--nofill-regions JSON_FILE] [--board-check JSON_FILE]
+                     [--insert-metal-fill] [--fill-mode {single-pass,closure}]
+                     [--seal-ring] [--annotate-boundaries] [--grid-nm GRID_NM]
                      [--boundary-viz-layer LAYER/DATATYPE]
                      [hyp_file]
 
@@ -137,6 +137,10 @@ options:
                         Painted onto the GDS keep-out datatypes (160/0 global,
                         <metal>/23 per metal) so the PDK metal-fill generators
                         skip them.
+  --board-check JSON_FILE
+                        What the export found when it held the board against
+                        its file (produced by board_file.Compared.report).
+                        Goes into the via check report.
   --insert-metal-fill   Stamp metal density fill onto the interposer GDS using
                         the interposer PDK's fill engine
                         (fill_closure.fill_stack). Needs INTERPOSER_PDK_ROOT

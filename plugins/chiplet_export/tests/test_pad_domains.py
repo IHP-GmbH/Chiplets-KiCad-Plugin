@@ -317,7 +317,7 @@ def test_pipeline_refuses_before_any_output_even_with_override(tmp_path, monkeyp
     monkeypatch.setitem(sys.modules, "pcbnew", PCBNEW)
     fp, props = footprint()
     props[PROPERTY] = "{broken"
-    board = SimpleNamespace(Footprints=lambda: [fp])
+    board = SimpleNamespace(GetFileName=lambda: "", Footprints=lambda: [fp])
     monkeypatch.setattr(orchestrator, "_preflight_interconnect_manifest",
                         lambda *a, **kw: SimpleNamespace(methods={}))
     out = tmp_path / "new-output"
@@ -373,7 +373,8 @@ def test_valid_domains_cannot_be_bypassed_by_export_options(tmp_path, monkeypatc
               "fab_params": {"passiv_opening_um": 35, "tm2_enclosure_um": 7.5}}
     monkeypatch.setattr(orchestrator, "_preflight_interconnect_manifest",
                         lambda *a, **kw: SimpleNamespace(methods={"attachment": source}, root=""))
-    board = SimpleNamespace(Footprints=lambda: [fp], GetLayerName=lambda _: "TopMetal2")
+    board = SimpleNamespace(GetFileName=lambda: "", Footprints=lambda: [fp],
+                            GetLayerName=lambda _: "TopMetal2")
     lyp = tmp_path / "carrier.lyp"
     lyp.write_text("<layer-properties><properties><name>TopMetal2.drawing</name>"
                    "<source>134/0</source></properties></layer-properties>")

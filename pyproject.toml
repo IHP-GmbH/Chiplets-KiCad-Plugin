@@ -54,6 +54,7 @@ markers = [
 declared-skips = [
     # KiCad's own Python is not installed on a plain host. The module skips
     # while it is collected.
+    {reason = "needs pcbnew (KiCad Python)", nodeid = "plugins/chiplet_export/tests/test_board_file_kicad.py"},
     {reason = "needs pcbnew (KiCad Python)", nodeid = "plugins/chiplet_export/tests/test_byte_exact_writers.py"},
     {reason = "needs pcbnew (KiCad Python)", nodeid = "plugins/chiplet_export/tests/test_chiplet_writer.py"},
     {reason = "needs pcbnew (KiCad Python)", nodeid = "plugins/chiplet_export/tests/test_cmim_extraction.py"},

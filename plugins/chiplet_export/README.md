@@ -216,17 +216,46 @@ Machine-readable sidecars land next to each generated GDS:
   connection method in the run, Cu pillar and solder bump alike (the file
   name is historical): per-method parameters, per-device results, so
   warn-and-continue violations survive past the dialog log.
-- `<board>_via_check.json` (schema `adk-via-check`, version `1.0.0`): what
+- `<board>_via_check.json` (schema `adk-via-check`, version `1.1.0`): what
   the check of the vias against the other nets covered. `vias_checked` is
-  the number of vias, `not_judged` the reasons why some could not be judged,
-  each with a count and the first place, and `space_not_stated` the metals
-  for which the interposer PDK states no minimum space. `judged` and `layout`
+  the number of vias and `space_not_stated` the metals for which the
+  interposer PDK states no minimum space. `not_judged` lists what could not
+  be judged, each reason with a count and the first place:
+  `metal_without_net` (vias whose metal joins other metal without a net),
+  `net_given_on_loading` (tracks and vias without a net in the board file
+  that have one after loading) and `pad_not_named` (pieces of pad metal whose
+  net nothing names, counted per layer). `board_file` says
+  whether the board was held against its file (see *The board and its file*)
+  and for how many pieces that was not possible. `judged` and `layout`
   hold the SHA-256 of the input and of the interposer GDS, so a file from an
   earlier export can be told apart. Every successful export writes it, also
   one without vias; a refused export writes none.
 
 Readers of the two manifests and of the via check report exact-match the
 `version` string; producer and readers are bumped together.
+
+### The board and its file
+
+KiCad changes two things while it loads a board, without a word. A via that
+lists only some of the copper layers but is not marked `blind`, `buried` or
+`micro` becomes a via through all of them. And a track or via that touches
+metal of another net, but reaches no pad of its own, takes that net. The
+layout would then hold a via that is too deep, or a short that no check can
+see. So the export reads the board file too and refuses both.
+
+A piece is found again by its id. If the file cannot be read, or a piece has no
+id that is in the file once, the export goes on without the comparison. The
+via check report says so, and `chiplet-export` prints a warning.
+
+Once the board is saved in KiCad, the file holds the change and the export
+can no longer tell. Then only the check of the vias against the other nets
+can still catch a short.
+
+In the KiCad window, an unsaved edit of a net looks the same as a change KiCad
+made. The export refuses it too, and the message says what to do in each case.
+
+The export does not look for unconnected nets. Run KiCad's DRC on the board
+first, and the assembly LVS on the exported layout.
 
 ### Metal density fill
 

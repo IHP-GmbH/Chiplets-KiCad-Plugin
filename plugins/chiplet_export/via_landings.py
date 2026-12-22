@@ -18,7 +18,7 @@ import klayout.db as db
 
 #: <board>_via_check.json. Readers match both exactly.
 REPORT_SCHEMA = "adk-via-check"
-REPORT_VERSION = "1.0.0"
+REPORT_VERSION = "1.1.0"
 
 
 class ViaLandingRefused(Exception):
@@ -45,32 +45,40 @@ class Checked(NamedTuple):
     unjudged: Tuple[Landing, ...] = ()
     #: Layers for which the technology states no minimum space.
     space_not_stated: Tuple[str, ...] = ()
+    #: Centres, in um, of the pads whose net nothing names (see named_pads).
+    unnamed_pads: Tuple[Tuple[float, float], ...] = ()
 
-    def report(self, kind: str, judged_sha256: str, layout_sha256: str) -> dict:
+    def report(self, kind: str, judged_sha256: str, layout_sha256: str,
+               board_check: dict) -> dict:
         """The machine-readable report. It holds no time and no path, so equal
-        exports give equal bytes; the hashes tell a file left behind."""
-        not_judged = []
-        if self.unjudged:
-            first = self.unjudged[0]
-            not_judged.append({
-                "reason": "metal_without_net", "count": len(self.unjudged),
-                "first": {"x_um": round(first.x_um, 6),
-                          "y_um": round(first.y_um, 6)}})
+        exports give equal bytes; the hashes tell a file left behind.
+
+        ``board_check`` is what board_file.Compared.report() gave."""
+        not_judged = [
+            {"reason": reason, "count": len(places),
+             "first": {"x_um": round(places[0][0], 6),
+                       "y_um": round(places[0][1], 6)}}
+            for reason, places in (
+                ("metal_without_net", [(one.x_um, one.y_um)
+                                       for one in self.unjudged]),
+                ("pad_not_named", self.unnamed_pads))
+            if places] + board_check["not_judged"]
         return {"schema": REPORT_SCHEMA, "version": REPORT_VERSION,
                 "judged": {"kind": kind, "sha256": judged_sha256},
                 "layout": {"sha256": layout_sha256},
                 "vias_checked": self.vias, "not_judged": not_judged,
-                "space_not_stated": list(self.space_not_stated)}
+                "space_not_stated": list(self.space_not_stated),
+                "board_file": board_check["board_file"]}
 
 
-def named_pads(pads: db.Region, *markers) -> Dict[str, db.Region]:
-    """The pads of one layer per net.
+def named_pads(pads: db.Region,
+               *markers) -> Tuple[Dict[str, db.Region], db.Region]:
+    """The pads of one layer per net, and those without one.
 
     ``pads`` is the metal that is neither a track nor a via. Each of
     ``markers`` is {net: what marks its pads}, as db.Texts or db.Region, the
     surest first: a piece belongs to the nets of the first one that meets it.
-    A piece that none meets has no net, so nothing can be shorted to it, and
-    it is left out.
+    A piece that none meets is held against nothing.
     """
     found: Dict[str, db.Region] = {}
     rest = pads.merged()
@@ -82,7 +90,7 @@ def named_pads(pads: db.Region, *markers) -> Dict[str, db.Region]:
                 found[net] = found.get(net, db.Region()) + pieces
                 named += pieces
         rest -= named
-    return found
+    return found, rest
 
 
 def _text(landing: Landing, layer: str, other: str, distance: Optional[int],
