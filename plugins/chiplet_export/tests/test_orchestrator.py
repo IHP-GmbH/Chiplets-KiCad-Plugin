@@ -2062,6 +2062,91 @@ def test_failed_worker_leaves_the_existing_canonical_chiplet_as_it_was(
     assert str(seen["handed"]) in notices[0]
 
 
+OLDER_LAYOUT = ("The folder still holds a layout from an earlier export: %s. "
+                "It does not show this board as it is now.")
+
+
+def _older_layout_lines(tmp_path, monkeypatch, *, older=("interposer",),
+                        worker=None, refuse_first=False, raises=None,
+                        **fakes):
+    """The lines about an older layout that one run over ``older`` logs."""
+    layout = tmp_path / "out" / "layout"
+    layout.mkdir(parents=True)
+    for kind in older:
+        path = layout / ("demo_%s.gds" % kind)
+        path.write_bytes(b"older")
+        os.utime(path, (1, 1))
+    _install_staged_finalize_fakes(
+        monkeypatch, chiplet_body=_STAGED_CHIPLET,
+        layout_worker=worker or _layout_worker(exit_code=1), **fakes)
+    if refuse_first:
+        def refuse(*_a, **_kw):
+            raise ValueError("no such net")
+        monkeypatch.setattr(
+            sys.modules["chiplet_export.writers.chiplet_writer"],
+            "preflight_carriers", refuse)
+    logs = []
+
+    def export():
+        return orchestrator.run_export(
+            _RunExportBoard(), _staged_finalize_options(tmp_path),
+            "/unused/plugin", on_log=logs.append)
+
+    if raises is None:
+        assert bool(export().error) == refuse_first
+    else:
+        with pytest.raises(raises):
+            export()
+    return [line for line in logs if "earlier export:" in line]
+
+
+@pytest.mark.parametrize("refuse_first", [True, False],
+                         ids=["before-the-worker", "by-the-worker"])
+@pytest.mark.parametrize("older, named", [
+    (("interposer", "complete"), "interposer"), (("complete",), "complete")])
+def test_a_refused_export_names_the_older_layout(
+        tmp_path, monkeypatch, refuse_first, older, named):
+    path = tmp_path / "out" / "layout" / ("demo_%s.gds" % named)
+    assert _older_layout_lines(
+        tmp_path, monkeypatch, older=older,
+        refuse_first=refuse_first) == [OLDER_LAYOUT % path]
+
+
+def test_a_refusal_that_raises_names_the_older_layout(tmp_path, monkeypatch):
+    def unknown_method(*_a, **_kw):
+        raise ValueError("unknown connection method")
+
+    path = tmp_path / "out" / "layout" / "demo_interposer.gds"
+    assert _older_layout_lines(
+        tmp_path, monkeypatch, raises=ValueError,
+        validation_probe=unknown_method) == [OLDER_LAYOUT % path]
+
+
+def test_a_refused_export_into_a_folder_without_a_layout_names_none(
+        tmp_path, monkeypatch):
+    assert _older_layout_lines(tmp_path, monkeypatch, older=()) == []
+
+
+@pytest.mark.parametrize("exit_code, cancelled", [(0, False), (1, True)],
+                         ids=["succeeded", "cancelled"])
+def test_only_a_refused_export_names_an_older_layout(
+        tmp_path, monkeypatch, exit_code, cancelled):
+    assert _older_layout_lines(
+        tmp_path, monkeypatch,
+        worker=_layout_worker(exit_code=exit_code, cancelled=cancelled)) == []
+
+
+def test_a_layout_the_failed_run_wrote_is_not_called_older(
+        tmp_path, monkeypatch):
+    """The same size and the same file on disk: only the time tells."""
+    def worker(command):
+        (tmp_path / "out" / "layout" / "demo_interposer.gds").write_bytes(
+            b"newer")
+        return _layout_worker(exit_code=1)(command)
+
+    assert _older_layout_lines(tmp_path, monkeypatch, worker=worker) == []
+
+
 def test_failed_worker_never_creates_a_canonical_chiplet(tmp_path,
                                                          monkeypatch):
     """No .chiplet before a failed first export means none after, and none

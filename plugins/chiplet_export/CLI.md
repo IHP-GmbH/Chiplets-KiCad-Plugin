@@ -142,7 +142,9 @@ The `.chiplet` is finalized in a hidden `.<board>.chiplet.staging` and
 replaces the canonical file only when the layout worker succeeds. A failed
 or cancelled run leaves an existing `.chiplet` as it was and keeps what it
 staged as `<board>.chiplet.unfinalized`. The other files are not protected
-this way. `README.md` (*Outputs*) has the details of each sidecar.
+this way. When a refused export leaves a layout from an earlier one in the
+folder, the output names that file. `README.md` (*Outputs*) has the details
+of each sidecar.
 
 ## What it prints
 

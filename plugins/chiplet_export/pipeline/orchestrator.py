@@ -1799,6 +1799,34 @@ def describe_unusable_keepouts(lines):
             % "\n".join("  " + line for line in lines))
 
 
+def _layout_stamps(output_dir, board_name):
+    """When each layout of ``board_name`` in the folder was written."""
+    stamps = {}
+    for kind in ("interposer", "complete"):
+        path = layout_path(output_dir, "%s_%s.gds" % (board_name, kind))
+        try:
+            stamps[path] = os.stat(path).st_mtime_ns
+        except OSError:
+            pass
+    return stamps
+
+
+def _log_older_layout(before, output_dir, board_name, on_log):
+    """Name a layout from before a failed run that is still in the folder.
+
+    ``before`` is _layout_stamps from before the run: a layout the failed run
+    wrote itself has another time and is not named.
+    """
+    after = _layout_stamps(output_dir, board_name)
+    older = [path for path in before if after.get(path) == before[path]]
+    if older and on_log is not None:
+        try:
+            on_log("The folder still holds a layout from an earlier export: "
+                   "%s. It does not show this board as it is now." % older[0])
+        except Exception:
+            pass
+
+
 def run_export(board, options, plugin_dir,
                on_log=None, cancel_event=None) -> ExportResult:
     """End-to-end export driven by the dialog's Run button.
@@ -1841,8 +1869,22 @@ def run_export(board, options, plugin_dir,
     if not options.output_dir:
         return ExportResult(error="Output directory is empty.")
 
+    from .export_exit import files_written
     from .export_source import export_source
     source = export_source(board)
+    before = _layout_stamps(options.output_dir, source.name())
+    try:
+        result = _run_export(source, options, plugin_dir, on_log, cancel_event)
+    except Exception:
+        _log_older_layout(before, options.output_dir, source.name(), on_log)
+        raise
+    if not files_written(result) and not result.cancelled:
+        _log_older_layout(before, options.output_dir, source.name(), on_log)
+    return result
+
+
+def _run_export(source, options, plugin_dir, on_log, cancel_event):
+    """The sequence ``run_export`` describes, on an export source."""
     discovery_board = source.discovery_board
 
     # This must precede directory creation, worker discovery, pcbnew-bound

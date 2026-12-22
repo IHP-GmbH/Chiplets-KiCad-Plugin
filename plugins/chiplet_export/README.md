@@ -137,7 +137,8 @@ during the DRC does not undo it; the log says when the `.chiplet` was
 replaced. The `.hyp`, the GDS layouts under `layout/`, the die GDS
 bundled under `chiplets/<ref>/`, the DRC output under `reports/` and
 `MANIFEST.md` are not protected this way: a failed run can still
-overwrite them.
+overwrite them. When it leaves a layout from an earlier export in the
+folder, the export says so and names that file.
 
 Tick what you additionally want produced:
 
