@@ -13,7 +13,7 @@ import sys
 import pytest
 
 from .conftest import (
-    FIXTURE_PDK_ROOT, PACKAGE_MANIFEST, STACK_DESCRIPTOR, spec_root,
+    FIXTURE_PDK_ROOT, PACKAGE_MANIFEST, RULES_FILE, STACK_DESCRIPTOR, spec_root,
     write_carrier_package,
 )
 from chiplet_export import layer_map
@@ -222,7 +222,7 @@ def test_the_package_validator_refuses_each_manifest_with_the_same_id(
 
 def test_the_fixture_files_are_the_ones_its_readme_names():
     readme = (FIXTURE_PDK_ROOT / "README.md").read_text(encoding="utf-8")
-    for path in (PACKAGE_MANIFEST, STACK_DESCRIPTOR):
+    for path in (PACKAGE_MANIFEST, STACK_DESCRIPTOR, RULES_FILE):
         rel = path.relative_to(FIXTURE_PDK_ROOT).as_posix()
         named = re.search(r"^- `%s`.*?sha256\s+`([0-9a-f]{64})`" % re.escape(rel),
                           readme, re.S | re.M)

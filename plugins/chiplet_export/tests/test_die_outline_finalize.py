@@ -34,7 +34,7 @@ if str(PLUGIN_ROOT) not in sys.path:
 import hyp_to_gds as h  # noqa: E402
 
 from .conftest import (  # noqa: E402
-    FIXTURE_PDK_ROOT, write_carrier_package, write_io_pads,
+    FIXTURE_PDK_ROOT, make_pdk_root, write_carrier_package, write_io_pads,
 )
 
 
@@ -702,7 +702,7 @@ def test_a_second_carrier_is_refused_without_a_chiplet(tmp_path, monkeypatch,
     the worker's own read is what refuses. The IntM4TM2 package is the
     control."""
     hyp, _unused, out, _chiplet = _board(tmp_path)
-    root = tmp_path / ident
+    root = make_pdk_root(tmp_path / ident)
     write_carrier_package(root, ident=ident)
     monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(root))
     before = _tree_state(str(tmp_path))

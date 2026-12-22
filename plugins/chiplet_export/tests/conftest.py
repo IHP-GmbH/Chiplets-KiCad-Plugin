@@ -40,23 +40,31 @@ if (_ROOT.name != "chiplet_export"
     sys.modules["chiplet_export"] = _pkg
 
 
-# An interposer PDK root holding only the technology package manifest and
-# the stack descriptor it names, both copied verbatim from the PDK
-# (fixtures/intm4tm2_pdk/README.md), so a test reads the mount plane from a
-# known file and never from the host's PDK.
+import via_rules  # noqa: E402  (needs _ROOT on sys.path)
+
+# An interposer PDK root holding only the technology package manifest, the
+# stack descriptor it names and the DRC decks' rule values, all copied verbatim
+# from the PDK (fixtures/intm4tm2_pdk/README.md), so a test reads the mount
+# plane and the via rules from a known file and never from the host's PDK.
 FIXTURE_PDK_ROOT = Path(__file__).resolve().parent / "fixtures" / "intm4tm2_pdk"
 PACKAGE_MANIFEST = FIXTURE_PDK_ROOT.joinpath("libs.tech", "adk", "technology.json")
 STACK_DESCRIPTOR = FIXTURE_PDK_ROOT / "libs.tech" / "intm4tm2_stack.json"
+RULES_FILE = FIXTURE_PDK_ROOT.joinpath("libs.tech", "klayout", "tech", "drc",
+                                       "rule_decks", "interposer_tech_default.json")
+#: What a GDSGenerator built by a test draws with.
+VIA_RULES = via_rules.read_via_rules(str(FIXTURE_PDK_ROOT))
 
 
 def make_pdk_root(base, descriptor=STACK_DESCRIPTOR, manifest=PACKAGE_MANIFEST):
     """An interposer PDK root holding ``manifest`` as its technology package
     manifest, the marker the discovery accepts it by, and ``descriptor`` at
-    the stack path that manifest names (the fixture's when there is none).
-    Either is left out when None (no manifest: a root the discovery
-    refuses)."""
+    the stack path that manifest names (the fixture's when there is none),
+    with the fixture's rule values. Either of the first two is left out when
+    None (no manifest: a root the discovery refuses)."""
     root = Path(base) / "intm4tm2_pdk"
-    (root / "libs.tech" / "klayout").mkdir(parents=True, exist_ok=True)
+    rules = root / RULES_FILE.relative_to(FIXTURE_PDK_ROOT)
+    rules.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(str(RULES_FILE), str(rules))
     stack = json.loads(PACKAGE_MANIFEST.read_text(encoding="utf-8"))
     if manifest is not None:
         (root / "libs.tech" / "adk").mkdir(exist_ok=True)

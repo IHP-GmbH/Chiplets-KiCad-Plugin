@@ -28,9 +28,8 @@ options:
                         a .hyp: the same drawing, from the document's stack,
                         nets, vias and devices. The die layouts and pin lists
                         it binds are checked against their sha256, and its via
-                        arrays against the via table (--tech-json, else the
-                        built-in one); a mismatch is refused before anything
-                        is written
+                        arrays against the via rules of the interposer PDK; a
+                        mismatch is refused before anything is written
   -o OUTPUT, --output OUTPUT
                         Output GDS file path (default: <input>.gds)
   -l LYP, --lyp LYP     KLayout LYP layer properties file (default: the
@@ -40,9 +39,8 @@ options:
                         this explicitly when no checkout resolves)
   -c CELL, --cell CELL  Top-level cell name (default: INTERPOSER)
   --tech-json JSON_FILE
-                        Path to interposer_tech_default.json for PDK via
-                        parameters (default: use built-in values from
-                        sg13g2_tech.json)
+                        Read the via rules from this file instead of the
+                        interposer PDK's own interposer_tech_default.json.
   --with-chiplets       Generate complete GDS with chiplet instances from
                         GDS_FILE entries
   --complete-output PATH
