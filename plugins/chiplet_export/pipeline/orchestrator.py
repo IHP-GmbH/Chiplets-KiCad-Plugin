@@ -215,6 +215,9 @@ class ExportOptions:
     # No-fill (keep-out) regions authored in KiCad. Empty = auto-extract from
     # the board's NoMetFiller / <metal>.nofill layers. Drives --nofill-regions.
     nofill_regions_json: str = ""
+    # What the board file check found, for the via check report. Set by
+    # run_export for each run. Drives --board-check.
+    board_check_json: str = ""
     # Metal density fill via the interposer PDK engine, stamped on the
     # interposer GDS (opt-in; needs the PDK fill work + the klayout binary).
     # fill_mode: "single-pass" (fast, all four metals) or "closure" (M4/M5
@@ -1375,6 +1378,9 @@ def build_cli_args(hyp_to_gds_path: str,
     if options.nofill_regions_json:
         args += ["--nofill-regions", options.nofill_regions_json]
 
+    if options.board_check_json:
+        args += ["--board-check", options.board_check_json]
+
     if options.emit_chiplet:
         args += [
             "--update-chiplet-file",
@@ -1836,8 +1842,9 @@ def run_export(board, options, plugin_dir,
     read through a BoardSource.
 
     Sequence:
-      1. Preflight a present interconnect PDK manifest, the carrier pad
-         domains and the die outline layers (early refusals).
+      1. Preflight a present interconnect PDK manifest, the board against its
+         file, the carrier pad domains and the die outline layers (early
+         refusals).
       2. Resolve worker python and hyp_to_gds.py (early failure). A source
          whose readers run under the worker python (routed geometry)
          resolves it during step 1 and reads its inputs there.
@@ -1904,8 +1911,9 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
             error="Interconnect PDK source refused: %s" % exc)
 
     # A source that is not a board reads and checks all of its inputs here,
-    # before any output exists (a board's are checked by the preflights
-    # below, as they always were).
+    # before any output exists. A board is held against its file here; the
+    # preflights below check the rest of it.
+    from ..board_file import BoardFileRefused
     from .export_source import SourceRefused
     from . import discovery as _discovery
     from .discovery import WorkerPythonNotFoundError
@@ -1928,7 +1936,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
         if cancel_event is not None and cancel_event.is_set():
             return ExportResult(cancelled=True)
         return ExportResult(error="Routed geometry refused: %s" % exc)
-    except WorkerPythonNotFoundError as exc:
+    except (BoardFileRefused, WorkerPythonNotFoundError) as exc:
         return ExportResult(error=str(exc))
 
     # Carrier metadata is a physical contract, not an optional extraction hint.
@@ -2126,6 +2134,8 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
         source_line = source.describe()
         if source_line:
             _log(source_line)
+        if source.file_check.warning:
+            _log(source.file_check.warning)
         # The worker composes from a .hyp the source writes, or, for a source
         # that writes none, from its routed-geometry document.
         hyp_path = ""
@@ -2515,8 +2525,15 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
                 _log("Warning: could not copy .hyp to output: %s" % exc)
                 hyp_final = ""
 
+        board_check = os.path.join(tmpdir, "%s_board_check.json" % board_name)
+        try:
+            source.write_board_check_json(board_check)
+        except Exception as exc:
+            return _stopped_while_writing("board file check", board_check, exc)
+
         effective_options = dataclasses.replace(
             options,
+            board_check_json=board_check,
             # Use exactly the LYP whose interpretation passed carrier preflight.
             # Unmarked exports keep their existing worker-default selection.
             lyp_override=effective_lyp,

@@ -46,6 +46,7 @@ ROUTED_FLAG = "--routed-geometry"
 if str(PLUGIN_ROOT.parent) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT.parent))
 
+from chiplet_export.pipeline.export_source import BoardSource  # noqa: E402
 from chiplet_export.pipeline.orchestrator import (  # noqa: E402
     ExportOptions, run_export, describe_assembly_drc,
 )
@@ -261,7 +262,7 @@ def main(argv=None):
             "  The file exists but pcbnew returned no board. It may be from an "
             "incompatible KiCad version, or corrupt.\n" % board_path)
         return EXIT_BOARD
-    return _export(board, args, output_dir)
+    return _export(BoardSource(board, just_loaded=True), args, output_dir)
 
 
 def _main_routed(args):
@@ -290,7 +291,7 @@ def _main_routed(args):
     return _export(source, args, output_dir)
 
 
-def _export(board_or_source, args, output_dir):
+def _export(source, args, output_dir):
     options = ExportOptions(
         output_dir=output_dir,
         emit_chiplet=True,
@@ -322,7 +323,7 @@ def _export(board_or_source, args, output_dir):
         if line:
             print("  | %s" % line)
 
-    result = run_export(board_or_source, options, str(PLUGIN_ROOT), on_log=on_log)
+    result = run_export(source, options, str(PLUGIN_ROOT), on_log=on_log)
 
     print()
     print("exit_code:           %d" % result.exit_code)

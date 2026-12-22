@@ -494,13 +494,50 @@ def test_the_report_names_what_was_judged_and_what_was_not(export, drawing, tmp_
     nets = dict(NETLESS, EmptyNet3=[_via(-20, -30)], EmptyNet4=[_via(-40, 0)])
     _exported(export(nets, [(5.0, HIGH)]))
     assert _report(tmp_path) == {
-        "schema": "adk-via-check", "version": "1.0.0",
+        "schema": "adk-via-check", "version": "1.1.0",
         "judged": {"kind": "hyp", "sha256": _sha256(tmp_path / "board.hyp")},
         "layout": {"sha256": _sha256(tmp_path / "out" / "board.gds")},
         "vias_checked": 3,
         "not_judged": [{"reason": "metal_without_net", "count": 2,
                         "first": {"x_um": 0.0, "y_um": 0.0}}],
-        "space_not_stated": []}
+        "space_not_stated": [],
+        "board_file": {"compared": False, "reason": "no_board_file",
+                       "pieces_not_compared": None}}
+
+
+def test_the_report_holds_what_the_board_file_check_found(export, tmp_path):
+    given = {"reason": "net_given_on_loading", "count": 3,
+             "first": {"x_um": 1.0, "y_um": -2.0}}
+    compared = {"compared": True, "reason": None, "pieces_not_compared": 4}
+    handed = tmp_path / "check.json"
+    handed.write_text(json.dumps(
+        {"board_file": compared, "not_judged": [given]}))
+    _exported(export(_beside(5.0, 20.0), [(20.0, LOW)],
+                     board_check_json=str(handed)))
+    report = _report(tmp_path)
+    assert report["board_file"] == compared
+    assert report["not_judged"] == [given]
+
+
+@pytest.mark.parametrize("text", [None, "{"], ids=["missing", "broken"])
+def test_a_board_check_that_cannot_be_read_stops_the_export(
+        export, tmp_path, text):
+    handed = tmp_path / "check.json"
+    if text:
+        handed.write_text(text)
+    ok, err, files, _out = export(_beside(5.0, 20.0), [(20.0, LOW)],
+                                  board_check_json=str(handed))
+    assert ok is False and files == []
+    assert "ERROR: could not read the board check %s: " % handed in err
+
+
+def test_a_pad_nothing_names_is_counted(export, tmp_path):
+    nets = {"A": [_seg(-60, 0, -40, 0, "TopMetal1"), _via(-60, 0)]}
+    _exported(export(nets, [(5.0, HIGH)],
+                     cupillar_gds_path=_pad_file(tmp_path, 25, 0)))
+    assert _report(tmp_path)["not_judged"] == [{
+        "reason": "pad_not_named", "count": 1,
+        "first": {"x_um": 25.0, "y_um": 0.0}}]
 
 
 def test_a_board_without_vias_has_a_report_too(export, tmp_path):

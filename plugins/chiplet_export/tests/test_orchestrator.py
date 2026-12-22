@@ -27,7 +27,9 @@ if str(PLUGIN_ROOT.parent) not in sys.path:
 
 from chiplet_export.carrier_profile import (  # noqa: E402
     FabParamsRefused, method_fab_params)
+from chiplet_export import board_file  # noqa: E402
 from chiplet_export.pipeline import orchestrator  # noqa: E402
+from chiplet_export.pipeline.export_source import BoardSource  # noqa: E402
 from chiplet_export.pipeline.orchestrator import (  # noqa: E402
     DEFAULT_INTERPOSER_ADAPTER,
     DEFAULT_INTERCONNECT_ADAPTER,
@@ -1902,6 +1904,53 @@ def test_the_via_check_report_is_filed_and_listed(tmp_path, monkeypatch):
     assert not (tmp_path / "out" / "layout" / "demo_via_check.json").exists()
     manifest = (tmp_path / "out" / "MANIFEST.md").read_text(encoding="utf-8")
     assert "- [x] `reports/demo_via_check.json`" in manifest
+
+
+def _run_with_board_file(tmp_path, monkeypatch, compare, board=None):
+    """An export whose board file check is ``compare``."""
+    logs, handed = [], {}
+    layout = _layout_worker()
+
+    def worker(command):
+        path = command[command.index("--board-check") + 1]
+        handed.update(json.loads(Path(path).read_text(encoding="utf-8")))
+        return layout(command)
+    calls, _seams = _install_staged_finalize_fakes(
+        monkeypatch, layout_worker=worker)
+    monkeypatch.setattr(board_file, "compare", compare)
+    result = orchestrator.run_export(
+        board or _RunExportBoard(), _staged_finalize_options(tmp_path),
+        "/unused/plugin", on_log=logs.append)
+    return result, logs, handed, calls
+
+
+def test_a_board_that_is_not_its_file_is_refused_before_any_output(
+        tmp_path, monkeypatch):
+    def compare(_board, *, just_loaded):
+        raise board_file.BoardFileRefused("The via of net A ...")
+    result, _logs, _handed, calls = _run_with_board_file(
+        tmp_path, monkeypatch, compare)
+    assert result.error == "The via of net A ..."
+    assert calls == [] and not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("just_loaded", [False, True])
+def test_what_the_board_file_check_left_open_is_logged_and_handed_on(
+        tmp_path, monkeypatch, just_loaded):
+    found = board_file.Compared("board_file_not_read", warning="Warning: w")
+    asked = []
+
+    def compare(_board, *, just_loaded):
+        asked.append(just_loaded)
+        return found
+    board = (BoardSource(_RunExportBoard(), just_loaded=True) if just_loaded
+             else None)
+    result, logs, handed, _calls = _run_with_board_file(
+        tmp_path, monkeypatch, compare, board)
+    assert not result.error
+    assert logs.count("Warning: w") == 1
+    assert handed == found.report()
+    assert asked == [just_loaded]
 
 
 def _previous_export(tmp_path, mode=0o640):

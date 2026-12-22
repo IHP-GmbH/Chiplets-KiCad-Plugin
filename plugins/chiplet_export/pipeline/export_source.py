@@ -16,7 +16,10 @@ the readers do that themselves, when a board is read.
 """
 
 import importlib
+import json
 from pathlib import Path
+
+from ..board_file import NO_BOARD_FILE
 
 
 class SourceRefused(Exception):
@@ -34,6 +37,8 @@ class ExportSource:
     #: What the run log says the intermediates were read from.
     origin = "board"
     field_origin = "board fields"
+    #: What holding the board against its file found (board_file.py).
+    file_check = NO_BOARD_FILE
 
     def preflight(self, interconnect_manifest, *, worker_python, on_warn=None,
                   cancel_event=None):
@@ -49,12 +54,22 @@ class ExportSource:
         """A line for the run log about where the inputs come from, or None."""
         return None
 
+    def write_board_check_json(self, path):
+        """``file_check`` for the worker, which writes the via check report."""
+        with open(path, "w", encoding="utf-8") as stream:
+            json.dump(self.file_check.report(), stream)
+
 
 class BoardSource(ExportSource):
-    """The export's inputs, read from a KiCad board (``pcbnew.BOARD``)."""
+    """The export's inputs, read from a KiCad board (``pcbnew.BOARD``).
 
-    def __init__(self, board):
+    ``just_loaded`` says that the board was read from its file for this export,
+    so nobody can have edited it since.
+    """
+
+    def __init__(self, board, *, just_loaded=False):
         self.board = board
+        self.just_loaded = just_loaded
 
     @property
     def discovery_board(self):
@@ -76,6 +91,12 @@ class BoardSource(ExportSource):
         _module("writers.hyperlynx_writer")
 
     # Preflights, before any output exists.
+
+    def preflight(self, interconnect_manifest, *, worker_python, on_warn=None,
+                  cancel_event=None):
+        """Refuse (BoardFileRefused) a board KiCad changed on loading it."""
+        self.file_check = _module("board_file").compare(
+            self.board, just_loaded=self.just_loaded)
 
     def validate_pad_domains(self, methods, *, load_layer_map, load_top_metal=None):
         return _module("pad_domains").validate_board_pad_domains(

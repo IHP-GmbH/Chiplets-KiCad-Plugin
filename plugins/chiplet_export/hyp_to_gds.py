@@ -69,12 +69,14 @@ TechnologyRefused = _technology_overlay.TechnologyRefused
 try:
     from . import io_pads_manifest as _io_pads_manifest
     from . import vendored as _vendored
+    from . import board_file as _board_file_check
     from . import carrier_entries as _carrier_entries
     from . import via_landings as _via_landings
     from . import via_rules as _via_rules
 except ImportError:  # Standalone worker script.
     import io_pads_manifest as _io_pads_manifest
     import vendored as _vendored
+    import board_file as _board_file_check
     import carrier_entries as _carrier_entries
     import via_landings as _via_landings
     import via_rules as _via_rules
@@ -3635,6 +3637,7 @@ class GDSGenerator:
                     for net, points in self._pad_points.get(layer, {}).items()
                     if net in known}
         metal = {}
+        unnamed = []
         for name in layers:
             tracks = copper[name]
             shapes = self.top_cell.begin_shapes_rec(self._get_gds_layer(name))
@@ -3646,15 +3649,19 @@ class GDSGenerator:
                 if name in landing.metal:
                     on_it.setdefault(landing.net, db.Region()).insert(
                         landing.metal[name])
-            pads = _via_landings.named_pads(
+            pads, rest = _via_landings.named_pads(
                 db.Region(shapes), pins(name), tracks, pins(None), on_it)
+            for piece in rest.each():
+                centre = piece.bbox().to_dtype(dbu).center()
+                unnamed.append((centre.x, centre.y))
             for net in {*tracks, *pads}:
                 metal[name, net] = (tracks.get(net, db.Region())
                                     + pads.get(net, db.Region()))
         self.via_check = _via_landings.check(
             landings, metal, dbu, self._metal_space_um,
             technology=_layer_map.CARRIER_TECHNOLOGY,
-            notice=lambda text: print(text, file=sys.stderr), no_net=NO_NET)
+            notice=lambda text: print(text, file=sys.stderr),
+            no_net=NO_NET)._replace(unnamed_pads=tuple(sorted(unnamed)))
         unjudged = self.via_check.unjudged
         if unjudged:
             print("Warning: %s of metal that have no net. The check cannot tell "
@@ -6457,6 +6464,7 @@ def convert_hyp_to_gds(
     system_chiplet_path: Optional[str] = None,
     die_layouts_json: Optional[str] = None,
     routed_geometry_path: Optional[str] = None,
+    board_check_json: Optional[str] = None,
 ) -> bool:
     """
     Main conversion function.
@@ -6534,6 +6542,16 @@ def convert_hyp_to_gds(
         parity = chiplet_top_level_key_parity_error(chiplet_file_path)
         if parity:
             print("\nERROR: " + parity, file=sys.stderr)
+            return False
+
+    board_check = _board_file_check.NO_BOARD_FILE.report()
+    if board_check_json:
+        try:
+            with open(board_check_json, encoding="utf-8") as stream:
+                board_check = json.load(stream)
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: could not read the board check {board_check_json}: "
+                  f"{exc}", file=sys.stderr)
             return False
 
     # The rules every via is drawn with, once for the whole export. They are
@@ -7404,10 +7422,10 @@ def convert_hyp_to_gds(
     # Last, so it is there only when the export succeeded, and holds the hash
     # of the layout as the fill left it. It is part of the export: without it
     # nobody could tell that the check ran.
-    report = generator.via_check.report(
-        "routed_geometry" if routed_geometry_path else "hyp", judged_sha256,
-        _sha256(output_path))
     try:
+        report = generator.via_check.report(
+            "routed_geometry" if routed_geometry_path else "hyp",
+            judged_sha256, _sha256(output_path), board_check)
         _atomic_write_text(_board_file(output_path, "_via_check.json"),
                            json.dumps(report, indent=2, sort_keys=True) + "\n")
     except OSError as exc:
@@ -7634,6 +7652,14 @@ Examples:
              "per metal) so the PDK metal-fill generators skip them."
     )
     parser.add_argument(
+        "--board-check",
+        type=str,
+        metavar="JSON_FILE",
+        help="What the export found when it held the board against its file "
+             "(produced by board_file.Compared.report). Goes into the via "
+             "check report."
+    )
+    parser.add_argument(
         "--insert-metal-fill",
         action="store_true",
         help="Stamp metal density fill onto the interposer GDS using the "
@@ -7839,6 +7865,7 @@ Examples:
         cmim_devices_json=args.cmim_devices,
         grid_nm=args.grid_nm,
         nofill_regions_json=args.nofill_regions,
+        board_check_json=args.board_check,
         insert_metal_fill=args.insert_metal_fill,
         fill_mode=args.fill_mode,
         die_outline_layers=die_outline_layers,
