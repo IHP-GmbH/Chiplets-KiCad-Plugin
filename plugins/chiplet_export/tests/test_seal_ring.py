@@ -35,6 +35,7 @@ for entry in (PLUGIN_ROOT, PLUGIN_ROOT.parent):
         sys.path.insert(0, str(entry))
 
 import hyp_to_gds as h  # noqa: E402
+from .conftest import VIA_RULES  # noqa: E402
 from chiplet_export.pipeline.orchestrator import (  # noqa: E402
     ExportOptions, build_cli_args,
 )
@@ -178,6 +179,14 @@ def _die(tmp_path):
     return str(path)
 
 
+@pytest.fixture(autouse=True)
+def _via_rules(request):
+    """Every export here reads its via rules from the fixture PDK root; the
+    cases on the real PDK keep the one the host has."""
+    if request.node.get_closest_marker("needs_sibling_sources") is None:
+        request.getfixturevalue("attach_frame_pdk")
+
+
 def _convert(tmp_path, hyp, **kwargs):
     out = tmp_path / "out"
     out.mkdir(exist_ok=True)
@@ -202,7 +211,7 @@ def _region(gds, layer):
 
 def _generator(outline_um=(0.0, 0.0, 600.0, 500.0)):
     """A generator with a board outline and nothing else on it."""
-    g = h.GDSGenerator(h.LayerMap(LYP), "TOP", "METRIC", [], None)
+    g = h.GDSGenerator(h.LayerMap(LYP), "TOP", "METRIC", [], via_rules=VIA_RULES)
     g.top_cell.shapes(g.layout.layer(*g.PRBOUNDARY_LAYER)).insert(
         db.DBox(*outline_um))
     return g

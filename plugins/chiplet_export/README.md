@@ -369,6 +369,12 @@ pads and connections still land on IntM4TM2's TopMetal2. Without the PDK, or wit
 give that key as a number, the export is refused before anything is
 written, and the message names `INTERPOSER_PDK_ROOT` and the key.
 
+The via sizes, spaces and enclosures come from the interposer PDK too, from the
+file its DRC decks read
+(`libs.tech/klayout/tech/drc/rule_decks/interposer_tech_default.json`). There
+are no built-in values. The export is refused when a rule is missing, and when
+the SG13G2 `via_stack` cell draws cuts that do not follow these rules.
+
 ### Pipeline options
 
 - *Top cell* (default `INTERPOSER`): the top-level cell name written

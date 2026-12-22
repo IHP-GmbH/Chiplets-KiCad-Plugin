@@ -16,6 +16,7 @@ undersize closing would weld; the clearance cut keeps its over-filled boxes
 off metal they do not belong to. The patches also have to be legal on their
 own, because 3_1_offgrid.drc and 3_2_angle.drc read raw polygons.
 """
+import json
 import os
 import re
 import sys
@@ -30,12 +31,14 @@ sys.path.insert(0, str(REPO))
 import hyp_to_gds as _h  # noqa: E402
 from hyp_to_gds import GDSGenerator, LayerMap, MANUFACTURING_GRID_NM  # noqa: E402
 
+from .conftest import RULES_FILE, VIA_RULES  # noqa: E402
+
 LYP_PATH = Path(os.environ.get("INTERPOSER_LYP", _h._find_default_lyp()))
 # Every case draws with the interposer PDK's .lyp, a sibling tree.
 pytestmark = pytest.mark.needs_sibling_sources
 
 TM2 = (134, 0)
-TM2_SPACE_UM = GDSGenerator._DEFAULT_NOTCH_SPACE['TM2_b']
+TM2_SPACE_UM = VIA_RULES.metal_space['TM2_b']
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -46,7 +49,7 @@ def _require_lyp():
 
 @pytest.fixture
 def gen():
-    return GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], None)
+    return GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], via_rules=VIA_RULES)
 
 
 def _um(gen, v):
@@ -498,28 +501,31 @@ def test_clean_layout_creates_no_heal_cell(gen):
 
 def test_space_rules_come_from_the_tech_json(tmp_path):
     """The heal must fill to the deck's numbers, not to a private copy."""
+    data = json.loads(RULES_FILE.read_text(encoding="utf-8"))
+    data["rules"]["TM2_b"] = 3.0
     tech = tmp_path / "tech.json"
-    tech.write_text('{"rules": {"Mn_b": 0.5, "TM1_b": 1.0, "TM2_b": 3.0}}')
+    tech.write_text(json.dumps(data), encoding="utf-8")
+    rules = _h._read_via_rules(str(tech))
+    assert rules.metal_space == {'Mn_b': 0.21, 'TM1_b': 1.64, 'TM2_b': 3.0}
 
-    assert GDSGenerator._load_notch_space(str(tech)) == {
-        'Mn_b': 0.5, 'TM1_b': 1.0, 'TM2_b': 3.0}
-
-
-def test_missing_tech_json_falls_back_instead_of_aborting(tmp_path):
-    """A heal that cannot read its rules leaves the layout as it was; the
-    carrier DRC still reports whatever is there, so this is not worth an
-    abort."""
-    assert GDSGenerator._load_notch_space(None) == \
-        GDSGenerator._DEFAULT_NOTCH_SPACE
-    assert GDSGenerator._load_notch_space(str(tmp_path / "absent.json")) == \
-        GDSGenerator._DEFAULT_NOTCH_SPACE
+    # A 2.5 um notch is legal at the PDK's 2.0 and is filled at 3.0.
+    for via_rules, healed in ((VIA_RULES, False), (rules, True)):
+        gen = GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [],
+                           via_rules=via_rules)
+        notch = db.Region(db.Box(0, 0, _um(gen, 22.5), _um(gen, 20)))
+        notch -= db.Region(db.Box(_um(gen, 10), _um(gen, 10),
+                                  _um(gen, 12.5), _um(gen, 20)))
+        _insert(gen, notch)
+        gen._heal_notches()
+        assert any(c.name.endswith("_NOTCH_HEAL")
+                   for c in gen.layout.each_cell()) is healed
 
 
 def test_every_healed_layer_maps_to_a_known_rule_key():
     """A layer added to NOTCH_HEAL_LAYERS without its rule value would raise a
     KeyError mid-write; catch it here instead."""
     for spec, key in GDSGenerator.NOTCH_HEAL_LAYERS.items():
-        assert key in GDSGenerator._DEFAULT_NOTCH_SPACE, spec
+        assert key in VIA_RULES.metal_space, spec
 
 
 def test_heal_grid_matches_the_manufacturing_grid(gen):
