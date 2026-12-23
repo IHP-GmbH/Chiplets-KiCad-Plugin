@@ -825,6 +825,9 @@ plugins/chiplet_export/
 │                              .pillars.json sidecars)
 ├── die_outline_gds.py         Die outline read from each die's GDS
 │                              (worker side, klayout.db)
+├── carrier_devices.py         Cells of the carrier's devices, drawn by the
+│                              package's own library, and their geometry
+│                              (starts a child of its own, klayout.db)
 ├── die_layouts.py             Full die layouts sidecar and frame check
 │                              (worker side, --die-layouts)
 ├── technology_overlay.py      Technology ids from the System .chiplet

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-properties>
+ <properties><name>Ma.drawing</name><source>10/0@1</source></properties>
+ <properties><name>Ma.pin</name><source>10/2@1</source></properties>
+ <properties><name>Mb.drawing</name><source>20/0@1</source></properties>
+ <properties><name>Mb.pin</name><source>20/2@1</source></properties>
+ <properties><name>Body.drawing</name><source>30/0@1</source></properties>
+ <properties><name>Note.drawing</name><source>63/0@1</source></properties>
+</layer-properties>
