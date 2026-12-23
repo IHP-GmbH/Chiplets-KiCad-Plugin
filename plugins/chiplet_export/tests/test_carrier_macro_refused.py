@@ -3,7 +3,7 @@
 
 From packaging-flow's finalize onward, a carrier device (a cmim, a TFR) can be
 an assembly component with ``type: carrier_macro``. This plugin draws none of
-them yet, and the vendored reader takes such a component without a word. So
+them yet, and the vendored reader takes a complete one without a word. So
 each place that reads an assembly refuses it, in the shared words of
 chiplet-spec's source commands, naming the entries:
 
@@ -32,6 +32,7 @@ if str(PLUGIN_ROOT) not in sys.path:
 import hyp_to_gds as h  # noqa: E402
 import carrier_entries  # noqa: E402
 
+from .carrier_design import add_carrier_devices  # noqa: E402
 from .test_die_outline_finalize import _LYP, _board  # noqa: E402
 from .test_run_export_canonical_preservation import _run  # noqa: E402
 
@@ -86,8 +87,7 @@ def test_main_reports_the_ids_and_exits_unreadable_on_bad_yaml(tmp_path, capsys)
 def _with_carrier_devices(path, ids=("C1", "C7")):
     """``path``'s assembly with a carrier_macro component per id, between dies."""
     data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    data["components"][1:1] = [{"id": ref, "type": "carrier_macro", "device": "cap_cmim"}
-                                for ref in ids]
+    add_carrier_devices(data, [{"id": ref, "device": "cap_cmim"} for ref in ids], at=1)
     Path(path).write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     return str(path)
 

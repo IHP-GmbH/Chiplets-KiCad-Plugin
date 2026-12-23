@@ -33,9 +33,9 @@ that is kept and never rebased, squashed or deleted; never the head of a branch 
 because a record has to name a commit that survives whatever the merge does.
 
 **`vendor/chiplet_format_io/__init__.py`**
-from `reference/python/chiplet_format_io/__init__.py` at commit `744c30d2`,
-sha256 `bdca2782eca8a9e575e2f4ca9e3c0efca8bf8c7828f103018c4417a0701aeae4`,
-reader release 1.40.0.
+from `reference/python/chiplet_format_io/__init__.py` at commit `81cd7084`,
+sha256 `8f825d6601d4e79728b11129f861dc8153dcd9617b194caeda1633302a1cf0ad`,
+reader release 1.41.0.
 Gated by `tests/test_vendored_copies.py`. `vendor/chiplet_format_io.SOURCE` states the
 same pin in the format gds_to_kicad's copy uses, and the gate checks it too.
 Its license is the repository's `LICENSES/Apache-2.0.txt`, the bytes of upstream's
@@ -44,12 +44,13 @@ it. Not gated: re-copy it only if upstream changes it. It sits outside the packa
 because adk-tools' `ci/check_vendored_reader.py` holds every file under a copy to a file of
 the reference, and the reference directory carries no license.
 
-What this copy holds the plugin to, at 1.40.0:
+What this copy holds the plugin to, at 1.41.0:
 
-- A document of format `1.6` or below reads without the newer-minor warning
+- A document of format `1.7` or below reads without the newer-minor warning
   (`ACCEPTED_FORMAT_VERSIONS`). The assembly stamp `SUPPORTED_FORMAT_VERSION` is `1.0`.
   The exporter stamps `1.0`; the finalizer keeps the stamp of the file it re-emits, an
-  accepted higher minor included (`check_format_version` in `hyp_to_gds.py`).
+  accepted higher minor included, and raises it to the minor its content needs. A
+  technology key this copy does not know takes the design's version (`_format_stamp` in `hyp_to_gds.py`).
 - `assembly.units` is closed to `um`, which is what the writer emits.
 - A source document (one with a top-level `system` block) is refused unless the caller
   passes `allow_source=True`. The plugin never passes it: every read here is of an
@@ -59,6 +60,8 @@ What this copy holds the plugin to, at 1.40.0:
   a source; the writer emits none.
 - A closed-vocabulary member newer than the document's stamp is refused (`MEMBER_SINCE`;
   today only `solder_bump`, since 1.1). The writer emits no `solder_bump` interface.
+- A key newer than the document's stamp is refused too (`DESIGN_KEY_SINCE`). The export
+  copies one of them, a technology's `package_revision`, since 1.7.
 - A die orientation other than `face_up` or `flip_chip` is not refused by the reader. It is carried as
   written, and reported only to a caller that passes `on_warn` (`KNOWN_ORIENTATIONS`); no `.chiplet` load
   here passes one. The plugin refuses such a value itself, against the copy's `KNOWN_ORIENTATIONS`:
@@ -76,6 +79,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 
 | date | move | what changed for this plugin |
 |---|---|---|
+| 2026-12-23 | 1.40.0 to 1.41.0 | Format 1.7 (an assembly's carrier devices: `device`, `params` and the technology's `package_revision`): `ACCEPTED_FORMAT_VERSIONS` `1.6` to `1.7`. A `carrier_macro` that lacks one of them, or is stamped below 1.7, is now refused by the reader itself. The exporter copies `package_revision` with the design's technologies and then stamps the file `1.7`; it writes neither of the other two. Oracle bytes unchanged. |
 | 2026-12-23 | 1.39.0 to 1.40.0 | The version only: 1.40.0 reads technology package format 1.3, in a module this copy does not hold. Oracle bytes unchanged. |
 | 2026-12-22 | 1.35.0 to 1.39.0 | The version only: what 1.36.0 to 1.39.0 change lies outside the reader and is not run here. Oracle bytes unchanged. |
 | 2026-12-20 | 1.34.0 to 1.35.0 | The version only: 1.35.0 changes the description's `show --json-out`, which nothing here runs. Oracle bytes unchanged. |
@@ -113,7 +117,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 | 2026-09-05 | 1.4.0 to 1.5.0 | Additive: `split_top_level_keys` and `TopLevelKeys`. |
 
 **`tests/fixtures/top_level_blocks_cases.json`**
-from `conformance/fixtures/top_level_blocks_cases.json` at commit `744c30d2`,
+from `conformance/fixtures/top_level_blocks_cases.json` at commit `81cd7084`,
 sha256 `45c37f47f142d88c63dfd3056a3dceba07afe6f2035d25243b7f87f2c37bccd0`,
 oracle version 5. Its commit is the reader's pin.
 Gated by `tests/test_top_level_block_grammar.py`
