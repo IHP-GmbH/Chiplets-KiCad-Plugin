@@ -33,9 +33,9 @@ that is kept and never rebased, squashed or deleted; never the head of a branch 
 because a record has to name a commit that survives whatever the merge does.
 
 **`vendor/chiplet_format_io/__init__.py`**
-from `reference/python/chiplet_format_io/__init__.py` at commit `81cd7084`,
-sha256 `8f825d6601d4e79728b11129f861dc8153dcd9617b194caeda1633302a1cf0ad`,
-reader release 1.41.0.
+from `reference/python/chiplet_format_io/__init__.py` at commit `01de21a7`,
+sha256 `2229bf88fb1286bfe213f74034d5437fbe1ac8264d0abb1f5e07b847faaf30ed`,
+reader release 1.42.0.
 Gated by `tests/test_vendored_copies.py`. `vendor/chiplet_format_io.SOURCE` states the
 same pin in the format gds_to_kicad's copy uses, and the gate checks it too.
 Its license is the repository's `LICENSES/Apache-2.0.txt`, the bytes of upstream's
@@ -44,7 +44,7 @@ it. Not gated: re-copy it only if upstream changes it. It sits outside the packa
 because adk-tools' `ci/check_vendored_reader.py` holds every file under a copy to a file of
 the reference, and the reference directory carries no license.
 
-What this copy holds the plugin to, at 1.41.0:
+What this copy holds the plugin to, at 1.42.0:
 
 - A document of format `1.7` or below reads without the newer-minor warning
   (`ACCEPTED_FORMAT_VERSIONS`). The assembly stamp `SUPPORTED_FORMAT_VERSION` is `1.0`.
@@ -79,6 +79,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 
 | date | move | what changed for this plugin |
 |---|---|---|
+| 2026-12-23 | 1.41.0 to 1.42.0 | The version only: 1.42.0 reads technology package format 1.5, in a module this copy does not hold. Oracle bytes unchanged. |
 | 2026-12-23 | 1.40.0 to 1.41.0 | Format 1.7 (an assembly's carrier devices: `device`, `params` and the technology's `package_revision`): `ACCEPTED_FORMAT_VERSIONS` `1.6` to `1.7`. A `carrier_macro` that lacks one of them, or is stamped below 1.7, is now refused by the reader itself. The exporter copies `package_revision` with the design's technologies and then stamps the file `1.7`; it writes neither of the other two. Oracle bytes unchanged. |
 | 2026-12-23 | 1.39.0 to 1.40.0 | The version only: 1.40.0 reads technology package format 1.3, in a module this copy does not hold. Oracle bytes unchanged. |
 | 2026-12-22 | 1.35.0 to 1.39.0 | The version only: what 1.36.0 to 1.39.0 change lies outside the reader and is not run here. Oracle bytes unchanged. |
@@ -117,7 +118,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 | 2026-09-05 | 1.4.0 to 1.5.0 | Additive: `split_top_level_keys` and `TopLevelKeys`. |
 
 **`tests/fixtures/top_level_blocks_cases.json`**
-from `conformance/fixtures/top_level_blocks_cases.json` at commit `81cd7084`,
+from `conformance/fixtures/top_level_blocks_cases.json` at commit `01de21a7`,
 sha256 `45c37f47f142d88c63dfd3056a3dceba07afe6f2035d25243b7f87f2c37bccd0`,
 oracle version 5. Its commit is the reader's pin.
 Gated by `tests/test_top_level_block_grammar.py`
