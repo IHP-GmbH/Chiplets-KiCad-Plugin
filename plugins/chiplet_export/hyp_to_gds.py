@@ -4270,6 +4270,27 @@ def _refuse_undefined_orientations(data, path):
                 % (comp.get('id'), path, orient))
 
 
+def _format_stamp(document: Dict, design: Optional[Dict]) -> str:
+    """The format_version of ``document``, whose technologies are ``design``'s.
+
+    The whole loaded document is written back, keys this reader does not know
+    included, so the stamp has to describe those bytes. It is the document's
+    own, never lowered, and raised to the minor that its known keys need. The
+    reader has no minor for a key it does not know; when the design brings
+    one, the design's own version covers it.
+    """
+    cfio = _vendored_cfio()
+    stamp = cfio.check_format_version(document.get('format_version'))
+    floor = cfio.content_format_floor(document)
+    if floor and cfio.below_minor(stamp, floor):
+        stamp = floor
+    if design is not None and _technology_overlay.has_unknown_fields(document['technologies']):
+        version = cfio.check_format_version(design.get('format_version'))
+        if cfio.below_minor(stamp, version):
+            stamp = version
+    return stamp
+
+
 def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
                         bbox: Tuple[float, float, float, float] = None,
                         connection_type: str = "",
@@ -4979,16 +5000,6 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
             print("  Stripped _metadata.finalize_required marker "
                   "(file is now canonical)")
 
-        # Passthrough writer stamp (H-B crux): this finalizer re-emits the whole
-        # loaded dict (unknown top-level keys included), so the stamped
-        # format_version must describe the bytes written. check_format_version
-        # returns the normalized version -- preserving a same-major higher minor,
-        # normalizing an equal/lower/unquoted value to the supported string --
-        # and re-warns on a higher minor. It never stamps a higher-minor input
-        # DOWN to the baseline (which would forge a "1.0" label over 1.1 bytes).
-        data['format_version'] = _vendored_cfio().check_format_version(
-            data.get('format_version'))
-
         # An empty intermediate technologies block parses as None. Canonical
         # output uses an empty mapping, without inventing any technology IDs
         # or adding the optional block when the input omitted it.
@@ -4996,6 +5007,7 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
             data['technologies'] = {}
         if technology_plan is not None:
             _technology_overlay.apply(data, *technology_plan)
+        data['format_version'] = _format_stamp(data, system_chiplet)
 
         # Write back the updated file, atomically. A plain open(..., 'w')
         # truncates the existing document before a single byte of the new one

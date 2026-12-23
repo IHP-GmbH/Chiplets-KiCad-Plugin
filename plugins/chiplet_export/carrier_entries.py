@@ -2,8 +2,8 @@
 """Carrier devices in an assembly: the one rule this plugin refuses them by.
 
 A carrier device is an assembly component of type ``carrier_macro``. This
-plugin draws none of them yet, and the reader takes one without a word, so every
-place that reads an assembly refuses a file that carries one, rather than
+plugin draws none of them yet, and the reader takes a complete one silently, so
+every place that reads an assembly refuses a file that carries one, rather than
 drawing its carrier without them. The words are chiplet-spec's, shared by every
 command that does not handle entries yet.
 
