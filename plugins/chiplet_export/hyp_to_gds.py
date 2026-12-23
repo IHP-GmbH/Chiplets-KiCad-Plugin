@@ -71,6 +71,8 @@ try:
     from . import vendored as _vendored
     from . import board_file as _board_file_check
     from . import carrier_entries as _carrier_entries
+    from . import carrier_devices as _carrier_devices
+    from . import carrier_record as _carrier_record
     from . import via_landings as _via_landings
     from . import via_rules as _via_rules
 except ImportError:  # Standalone worker script.
@@ -78,6 +80,8 @@ except ImportError:  # Standalone worker script.
     import vendored as _vendored
     import board_file as _board_file_check
     import carrier_entries as _carrier_entries
+    import carrier_devices as _carrier_devices
+    import carrier_record as _carrier_record
     import via_landings as _via_landings
     import via_rules as _via_rules
 IoPadsRefused = _io_pads_manifest.IoPadsRefused
@@ -1123,6 +1127,8 @@ class GDSGenerator:
         # whether write() has already cleared the layout against it.
         self._seal_ring: Optional[Tuple[int, 'db.Trans']] = None
         self._seal_ring_cleared = False
+        # The cells of the carrier's devices, placed as they were drawn.
+        self._carrier_device_cells: set = set()
         self._pcells_available = self._check_pcells_available()
 
     # Subpath from $PDK_ROOT to the KLayout tech of the SG13G2 base PDK
@@ -2147,6 +2153,18 @@ class GDSGenerator:
             return ("%g x %g um (m=%d) is %.4g fF, above the device maximum "
                     "%.4g fF" % (w_um, l_um, m, cap_fF, tech["max_c_fF"]))
         return ""
+
+    def add_carrier_devices(self, drawing) -> None:
+        """Place the devices of ``drawing`` (carrier_record.Drawing) in the
+        top cell. Their shapes are the package's own, so neither the grid pass
+        nor the notch heal changes them; the seal ring check sees them."""
+        self._carrier_device_cells.update(_carrier_devices.place_cells(
+            self.top_cell, *drawing))
+
+    def _carrier_device_extents(self) -> 'db.Region':
+        """The box of each placed carrier device."""
+        return db.Region([inst.bbox() for inst in self.top_cell.each_inst()
+                          if inst.cell_index in self._carrier_device_cells])
 
     @_intm4tm2_scope()
     def add_cmim_devices(self, devices: List[Dict]) -> Tuple[int, List[str]]:
@@ -3747,14 +3765,15 @@ class GDSGenerator:
         Idempotent, so running it before each write() is free on the second
         call. Imported chiplet dies are excluded on both counts: their
         geometry is not ours to reshape, and their placement is design intent
-        that the boundary manifest records. Everything the exporter draws is
-        covered, including via and pad cells, which are on grid inside their
-        own cell but were instantiated at bump and pad coordinates that are
-        not. Returns (shapes moved, instances moved).
+        that the boundary manifest records. So are the carrier devices, whose
+        corners were found on the grid before they were placed. Everything the
+        exporter draws is covered, including via and pad cells, which are on
+        grid inside their own cell but were instantiated at bump and pad
+        coordinates that are not. Returns (shapes moved, instances moved).
         """
         if self.grid_dbu <= 1:
             return (0, 0)
-        foreign = self._foreign_cell_set()
+        foreign = self._foreign_cell_set() | self._carrier_device_cells
         shapes_moved = 0
         insts_moved = 0
         for cell in self.layout.each_cell():
@@ -3843,7 +3862,8 @@ class GDSGenerator:
         but is not guaranteed to, hence the iteration cap and the warning.
 
         Foreign cells are excluded on the same grounds as the grid snap: an
-        imported die's geometry is not ours to reshape.
+        imported die's geometry is not ours to reshape. A carrier device is left
+        as drawn too, and no patch comes nearer to it than the space rule.
 
         Returns the number of notch regions still open after the last pass,
         counted afresh at each layer's space rule.
@@ -3851,7 +3871,10 @@ class GDSGenerator:
         foreign = list(self._foreign_cell_set())
         keepout = db.Region(
             self.top_cell.begin_shapes_rec(
-                self.layout.layer(*self.NOTCH_HEAL_KEEPOUT))).merged()
+                self.layout.layer(*self.NOTCH_HEAL_KEEPOUT)))
+        # A patch on a carrier device would change its value.
+        keepout += self._carrier_device_extents()
+        keepout.merge()
         heal_cell = None
         residual = 0
         for (layer_num, datatype), rule_key in sorted(self.METAL_SPACE_RULES.items()):
@@ -6473,6 +6496,8 @@ def convert_hyp_to_gds(
     die_outline_layers: Optional[Dict[str, Tuple[int, int]]] = None,
     die_outline_exempt: Optional[List[str]] = None,
     seal_ring: bool = False,
+    carrier_devices_json: Optional[str] = None,
+    carrier_cells_gds: Optional[str] = None,
     system_chiplet_path: Optional[str] = None,
     die_layouts_json: Optional[str] = None,
     routed_geometry_path: Optional[str] = None,
@@ -6516,6 +6541,10 @@ def convert_hyp_to_gds(
                          chiplet_file_path, every die of the .chiplet must be
                          in exactly one of the two (resolve_die_outlines);
                          a refusal is decided before anything is written.
+        carrier_devices_json: Record of packaging-flow device-geometry for the
+                              carrier devices of system_chiplet_path; on the
+                              routed path only, with carrier_cells_gds
+        carrier_cells_gds: The cells drawn with that record, placed as they are
         seal_ring: Draw the PDK seal ring on the board outline (one axis-
                          aligned rectangle on prBoundary). Refused, with
                          nothing written, when the outline or the PCell
@@ -6744,6 +6773,7 @@ def convert_hyp_to_gds(
     # Technology ids from the System .chiplet, decided here for the die
     # outlines' reason: the finalizer runs after the layout is written.
     system_chiplet = None
+    drawn_devices = None
     if system_chiplet_path and not chiplet_file_path:
         print("Warning: --system-chiplet is ignored without "
               "--update-chiplet-file.", file=sys.stderr)
@@ -6756,7 +6786,22 @@ def convert_hyp_to_gds(
             print("  Refusing to export: no layout, sidecar or .chiplet was "
                   "written.", file=sys.stderr)
             return False
-        carrier_refusal = _carrier_refusal(system_chiplet)
+        carrier_refusal = None
+        if carrier_devices_json:
+            # Every check of the drawn devices, before anything is written, so
+            # that placing them later cannot fail.
+            try:
+                drawn_devices = _carrier_record.read(
+                    carrier_devices_json, carrier_cells_gds, system_chiplet,
+                    system_chiplet_path,
+                    _layer_map.require_carrier_package(start=__file__))
+            except _carrier_record.RecordRefused as exc:
+                carrier_refusal = str(exc)
+        elif routed_geometry_path:
+            carrier_refusal = _carrier_record.not_given(system_chiplet, system_chiplet_path)
+        else:
+            # An export of a board cannot take a drawing.
+            carrier_refusal = _carrier_refusal(system_chiplet)
         if carrier_refusal:
             print("\nERROR: " + carrier_refusal, file=sys.stderr)
             print("  Refusing to export: no layout, sidecar or .chiplet was "
@@ -7210,6 +7255,16 @@ def convert_hyp_to_gds(
                 % (len(unplaced_cmims), len(cmim_devices), shown),
                 file=sys.stderr)
             return False
+
+    # The carrier's own devices, as they were drawn. Before the seal ring,
+    # whose check looks at them.
+    if drawn_devices:
+        generator.add_carrier_devices(drawn_devices)
+        print("Devices on the carrier: %d placed (%s)"
+              % (len(drawn_devices.placed),
+                 ", ".join(ident for ident, _, _ in drawn_devices.placed)))
+        print("  The exported .chiplet file lists the dies and pads, but not "
+              "these devices. %s lists them." % system_chiplet_path)
 
     # Seal ring on the board outline. After the CMIM PCells, because both bind
     # the layout to the intm4tm2 technology, and before write(), which stops
@@ -7701,6 +7756,18 @@ Examples:
              "carries the ring."
     )
     parser.add_argument(
+        "--carrier-devices",
+        metavar="RECORD",
+        help="the record of packaging-flow device-geometry for the carrier "
+             "devices of the .chiplet; needs --carrier-cells"
+    )
+    parser.add_argument(
+        "--carrier-cells",
+        metavar="GDS",
+        help="the cells that device-geometry wrote with --cells-out; they are "
+             "placed as they are"
+    )
+    parser.add_argument(
         "--annotate-boundaries",
         action="store_true",
         help="Also paint each chiplet boundary (and instance label) onto a "
@@ -7730,6 +7797,13 @@ Examples:
     if (args.hyp_file is None) == (args.routed_geometry is None):
         parser.error("give either a HYP file or --routed-geometry, not both "
                      "and not neither")
+    if bool(args.carrier_devices) != bool(args.carrier_cells):
+        parser.error("--carrier-devices and --carrier-cells are given together "
+                     "or not at all")
+    if args.carrier_devices and not (args.routed_geometry and args.system_chiplet
+                                     and args.update_chiplet_file):
+        parser.error("--carrier-devices needs --routed-geometry, "
+                     "--system-chiplet and --update-chiplet-file")
 
     # Report a manifest refusal recorded while the parser was built. Here and
     # not there: --help has now had its chance to print, argv exists, and no
@@ -7749,7 +7823,8 @@ Examples:
     # relative paths pass through untouched.
     for _attr in ("hyp_file", "routed_geometry", "output", "tech_json",
                   "complete_output", "update_chiplet_file",
-                  "cupillar_gds", "io_pads", "cmim_devices", "nofill_regions"):
+                  "cupillar_gds", "io_pads", "cmim_devices", "nofill_regions",
+                  "carrier_devices", "carrier_cells"):
         setattr(args, _attr, _expand_path_vars(getattr(args, _attr)))
 
     source = args.hyp_file or args.routed_geometry
@@ -7883,6 +7958,8 @@ Examples:
         die_outline_layers=die_outline_layers,
         die_outline_exempt=die_outline_exempt,
         seal_ring=args.seal_ring,
+        carrier_devices_json=args.carrier_devices,
+        carrier_cells_gds=args.carrier_cells,
         system_chiplet_path=args.system_chiplet,
         die_layouts_json=args.die_layouts,
     )

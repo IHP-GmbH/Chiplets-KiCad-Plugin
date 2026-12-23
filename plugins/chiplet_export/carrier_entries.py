@@ -2,10 +2,11 @@
 """Carrier devices in an assembly: the one rule this plugin refuses them by.
 
 A carrier device is an assembly component of type ``carrier_macro``. This
-plugin draws none of them yet, and the reader takes a complete one silently, so
+plugin draws none of them itself, and the reader takes a complete one silently, so
 every place that reads an assembly refuses a file that carries one, rather than
-drawing its carrier without them. The words are chiplet-spec's, shared by every
-command that does not handle entries yet.
+drawing its carrier without them. The one exception is the System .chiplet of an
+export that is given the drawn devices (carrier_record.py). The words are
+chiplet-spec's, shared by every command that does not handle entries yet.
 
 Importing this module imports nothing beyond the standard library, so the GUI
 tier can import it too. The GUI has no YAML parser, so it runs this file with
@@ -32,13 +33,17 @@ FINALIZER = "chiplet-export"
 KICAD_EXPORT = "Chiplet Export"
 
 
-def carrier_ids(document):
-    """The id of each carrier device component of ``document``, in file order."""
+def carrier_components(document):
+    """The carrier device components of ``document``, in file order."""
     components = document.get("components") if isinstance(document, dict) else None
     if not isinstance(components, list):
         return []
-    return [str(c.get("id")) for c in components
-            if isinstance(c, dict) and c.get("type") == CARRIER_TYPE]
+    return [c for c in components if isinstance(c, dict) and c.get("type") == CARRIER_TYPE]
+
+
+def carrier_ids(document):
+    """The id of each carrier device component of ``document``, in file order."""
+    return [str(c.get("id")) for c in carrier_components(document)]
 
 
 class ReportError(ValueError):

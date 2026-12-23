@@ -117,6 +117,10 @@ def device_cells(package_root, entries, gds_path, *, library):
     return record
 
 
+#: The turns a device can have, in degrees.
+TURNS = (0, 90, 180, 270)
+
+
 def placement(centre_dbu, at_dbu, rotation):
     """The KLayout transformation that puts a cell on the carrier: a turn by
     ``rotation`` degrees, counterclockwise, about its centre, then that point
@@ -126,29 +130,20 @@ def placement(centre_dbu, at_dbu, rotation):
             * db.Trans(-db.Vector(*centre_dbu)))
 
 
-def place_cells(parent, gds_path, devices):
-    """Copy the cells of ``gds_path`` beside ``parent``, a KLayout cell, and
-    place them in it. ``devices`` are the record's, each with a ``placement``:
-    ``at`` in um and ``rotation``. The shapes are copied as they were drawn,
-    so no cell library is asked again."""
+def place_cells(parent, drawn, placed):
+    """Copy cells of the layout ``drawn`` beside ``parent``, a KLayout cell,
+    and place them in it; the indices of the copies. ``placed`` holds the id,
+    the cell's name and the :func:`placement` of each device. The shapes are
+    copied as they were drawn, so no cell library is asked again."""
     import klayout.db as db
-    layout, drawn = parent.layout(), db.Layout()
-    drawn.read(str(gds_path))
-    if abs(drawn.dbu - layout.dbu) > 1e-9:
-        raise ValueError("%s has the database unit %g um, the carrier %g um"
-                         % (gds_path, drawn.dbu, layout.dbu))
-    copies = {}
-    for device in devices:
-        name, place = device["cell"], device["placement"]
-        at = [Decimal(repr(value)) / Decimal(repr(layout.dbu)) for value in place["at"]]
-        if any(value != int(value) for value in at):
-            raise ValueError("%s at %s um is between two database units" % (device["id"], place["at"]))
+    layout, copies = parent.layout(), {}
+    for _, name, turn in placed:
         if name not in copies:
+            # Named anew when the layout has a cell of that name.
             copies[name] = layout.create_cell(name)
             copies[name].copy_shapes(drawn.cell(name))
-        parent.insert(db.CellInstArray(
-            copies[name].cell_index(),
-            placement(device["centre_dbu"], [int(value) for value in at], place["rotation"] or 0)))
+        parent.insert(db.CellInstArray(copies[name].cell_index(), turn))
+    return [copy.cell_index() for copy in copies.values()]
 
 
 def _layer_file(package, key):

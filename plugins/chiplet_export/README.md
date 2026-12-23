@@ -828,6 +828,8 @@ plugins/chiplet_export/
 ├── carrier_devices.py         Cells of the carrier's devices, drawn by the
 │                              package's own library, and their geometry
 │                              (starts a child of its own, klayout.db)
+├── carrier_record.py          The drawn devices of a carrier, checked before
+│                              the export places them (--carrier-devices)
 ├── die_layouts.py             Full die layouts sidecar and frame check
 │                              (worker side, --die-layouts)
 ├── technology_overlay.py      Technology ids from the System .chiplet
