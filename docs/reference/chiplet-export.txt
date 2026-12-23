@@ -8,7 +8,8 @@ usage: chiplet-export [-h] --board BOARD [--routed-geometry ROUTED_GEOMETRY]
                       [--system-chiplet SYSTEM_CHIPLET]
                       [--nofill-regions NOFILL_REGIONS]
                       [--export-report EXPORT_REPORT]
-                      [--die-layouts DIE_LAYOUTS]
+                      [--die-layouts DIE_LAYOUTS] [--carrier-devices RECORD]
+                      [--carrier-cells GDS]
 
 Export a chiplet assembly headless (board -> .chiplet + .hyp + GDS + assembly DRC).
 
@@ -84,6 +85,11 @@ options:
                         the abstract its GDS_FILE gives. Refused, with nothing
                         written, when either file does not match the contract.
                         Empty = each die's layout is its GDS_FILE.
+  --carrier-devices RECORD
+                        the record of packaging-flow device-geometry for the
+                        carrier devices of the .chiplet; needs --carrier-cells
+  --carrier-cells GDS   the cells that device-geometry wrote with --cells-out;
+                        they are placed as they are
 
 exit codes:
   0  the files were written and the assembly DRC PASSED

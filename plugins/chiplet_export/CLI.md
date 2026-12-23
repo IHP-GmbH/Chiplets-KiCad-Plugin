@@ -22,7 +22,8 @@ chiplet-export --board BOARD --output-dir DIR
                [--seal-ring] [--system-chiplet CHIPLET]
                [--nofill-regions JSON] [--die-layouts JSON]
 chiplet-export --board BOARD --output-dir DIR --system-chiplet CHIPLET
-               --routed-geometry JSON --name NAME --io-pads JSON [...]
+               --routed-geometry JSON --name NAME --io-pads JSON
+               [--carrier-devices RECORD --carrier-cells GDS] [...]
 ```
 
 `chiplet-export` is `chiplet_export_cli.py` (next to this file) run under a
@@ -67,6 +68,8 @@ written: the worker reads the document.
 | `--nofill-regions` | path | extracted from the board | Sidecar JSON of no-fill keep-outs. Empty: read from the board's `NoMetFiller` and `<metal>.nofill` layers. |
 | `--export-report` | path | none | The report interposer-pnr `export` wrote with the board. Required when a carrier pad export drew (from `chiplet_carrier`, or carrying `IO_PAD_ID`) links a sheet symbol: a board drawn against a sheet, or a draft updated from its draft sheet. A board drawn by hand from its own sheet, its carrier pads from another library and without `IO_PAD_ID`, needs none. The io_pad nets of the draft and the io_pads sidecar take the planner's names from its `round_trip` when the board follows a sheet. Refused with exit 1 and nothing written when it is not an export report, when its round_trip is newer than the vendored reader (update the plugin), when it was written for a board with other carrier references, when it describes a board that follows a sheet and no carrier links a symbol, or when a carrier's net is in neither of its maps (interposer-pnr's rules, vendored in `vendor/round_trip_names.py`); a missing file exits 2. A board follows a sheet when its report says so (round_trip version 3 or 5, or version 6 listing the `sheet` feature); a feature the vendored reader does not know is ignored, never refused, since a feature only adds a block and never renames a net. A carrier pad from `chiplet_carrier` or carrying `IO_PAD_ID` is read by its `IO_PAD_ID`, never by its reference. Never guessed from the board's path. |
 | `--die-layouts` | path | none | Sidecar JSON naming, per die reference, its full layout (an absolute path) and the die contract's `top_cell` and `bbox_um`. The `.chiplet` then gives that die the full layout and that top cell, and a `metadata` entry: `assembly_view: abstract` and `assembly_view_layout`, the path of the abstract its `GDS_FILE` names, relative to the `.chiplet`'s folder. The complete GDS, its boundary and the `.hyp` keep the abstract. Refused with exit 1 and nothing written when an entry names no die, or when the full layout's `top_cell` is not one of its top cells or either file's top cell box is not `bbox_um` exactly; a missing file exits 2. See `README.md`, *Full die layouts*. |
+| `--carrier-devices` | path | none | With `--routed-geometry`: the record `packaging-flow device-geometry` wrote for the carrier devices of the `--system-chiplet` file. Needs `--carrier-cells`. The record must be of these devices, with the same values, positions and turns, and drawn with the carrier package this export uses (the hash of its manifest is compared, so a change of the cell code inside one revision is not noticed); each device's corners must lie on the manufacturing grid. Anything else is refused with exit 1 and no output written. Without it, a file with carrier devices is refused. The exported `.chiplet` lists the dies and pads, not the carrier devices; the `--system-chiplet` file has them. |
+| `--carrier-cells` | path | none | The cells that `device-geometry` wrote with `--cells-out`, together with that record. They are placed as they are, before the seal ring: neither the grid snap nor the notch filling changes them. A usage error without `--carrier-devices`. For a file with no carrier device `device-geometry` writes no cells; leave both options out. |
 | `-h`, `--help` | flag | | Print the usage, the flags and the exit table, then exit 0. Needs no KiCad. |
 
 ## Inputs
@@ -89,6 +92,8 @@ written: the worker reads the document.
 - The no-fill sidecar, with `--nofill-regions`.
 - The die layouts sidecar, and the full layouts it names, with
   `--die-layouts`.
+- The record and the cells of the carrier devices, with `--carrier-devices`
+  and `--carrier-cells`.
 - An earlier export's `<board>.chiplet` in the output directory, if any: the
   previous-export content guard compares it with the digest recorded when it
   was written, and `MANIFEST.md` reports the result.
@@ -180,7 +185,7 @@ Refusals and errors go to stderr.
 |-----:|---------|
 | 0 | The files were written and the assembly DRC PASSED (or did not pass, under `--allow-drc-fail`). |
 | 1 | Nothing trustworthy was written: a refused board, a failed worker, a `.chiplet` that could not be replaced, or a crash before the DRC. |
-| 2 | The board (or the `--system-chiplet`, `--export-report`, `--die-layouts`, `--routed-geometry` or `--io-pads` file) is missing, or KiCad cannot read the board; also a usage error. |
+| 2 | The board (or the `--system-chiplet`, `--export-report`, `--die-layouts`, `--routed-geometry`, `--io-pads`, `--carrier-devices` or `--carrier-cells` file) is missing, or KiCad cannot read the board; also a usage error. |
 | 3 | The files were written and the assembly DRC did not pass: FAILED, REFUSED or NOT RUN, a DRC stage that raised included. |
 
 A nonzero `run_drc.py` exit reads "failed or refused", because that exit

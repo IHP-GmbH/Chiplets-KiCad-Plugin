@@ -174,14 +174,29 @@ def _build_parser():
              "file does not match the contract. Empty = each die's layout is "
              "its GDS_FILE.",
     )
+    parser.add_argument(
+        "--carrier-devices", default="", metavar="RECORD",
+        help="the record of packaging-flow device-geometry for the carrier "
+             "devices of the .chiplet; needs --carrier-cells",
+    )
+    parser.add_argument(
+        "--carrier-cells", default="", metavar="GDS",
+        help="the cells that device-geometry wrote with --cells-out; they are "
+             "placed as they are",
+    )
     return parser
 
 
 def _check_routed_args(parser, args):
     """The routed flags come together, and only with --routed-geometry."""
+    if bool(args.carrier_devices) != bool(args.carrier_cells):
+        parser.error("--carrier-devices and --carrier-cells are given together "
+                     "or not at all")
     if not args.routed_geometry:
-        stray = [flag for flag, value in (("--name", args.name),
-                                          ("--io-pads", args.io_pads)) if value]
+        stray = [flag for flag, value in (
+            ("--name", args.name), ("--io-pads", args.io_pads),
+            ("--carrier-devices", args.carrier_devices),
+            ("--carrier-cells", args.carrier_cells)) if value]
         if stray:
             parser.error("%s only with %s" % (" and ".join(stray), ROUTED_FLAG))
         return
@@ -275,7 +290,9 @@ def _main_routed(args):
         if code is not None:
             return code
     for label, path in (("die layouts sidecar", args.die_layouts),
-                        ("export report", args.export_report)):
+                        ("export report", args.export_report),
+                        ("carrier devices record", args.carrier_devices),
+                        ("carrier cells file", args.carrier_cells)):
         if path:
             code = _missing(label, path)
             if code is not None:
@@ -316,6 +333,10 @@ def _export(source, args, output_dir):
                        if args.export_report else ""),
         die_layouts_json=(str(Path(args.die_layouts).absolute())
                           if args.die_layouts else ""),
+        carrier_devices_json=(str(Path(args.carrier_devices).absolute())
+                              if args.carrier_devices else ""),
+        carrier_cells_gds=(str(Path(args.carrier_cells).absolute())
+                           if args.carrier_cells else ""),
     )
 
     def on_log(line):

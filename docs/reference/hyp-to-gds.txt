@@ -12,8 +12,9 @@ usage: hyp_to_gds.py [-h] [--routed-geometry DOC] [-o OUTPUT] [-l LYP]
                      [--system-chiplet CHIPLET_FILE] [--die-layouts JSON_FILE]
                      [--nofill-regions JSON_FILE] [--board-check JSON_FILE]
                      [--insert-metal-fill] [--fill-mode {single-pass,closure}]
-                     [--seal-ring] [--annotate-boundaries] [--grid-nm GRID_NM]
-                     [--boundary-viz-layer LAYER/DATATYPE]
+                     [--seal-ring] [--carrier-devices RECORD]
+                     [--carrier-cells GDS] [--annotate-boundaries]
+                     [--grid-nm GRID_NM] [--boundary-viz-layer LAYER/DATATYPE]
                      [hyp_file]
 
 Convert KiCad HYP files to GDS format
@@ -159,6 +160,11 @@ options:
                         PCell minimum, or when fabricated geometry sits in the
                         ring band or closer to the ring than its space rule.
                         Off by default; the complete GDS carries the ring.
+  --carrier-devices RECORD
+                        the record of packaging-flow device-geometry for the
+                        carrier devices of the .chiplet; needs --carrier-cells
+  --carrier-cells GDS   the cells that device-geometry wrote with --cells-out;
+                        they are placed as they are
   --annotate-boundaries
                         Also paint each chiplet boundary (and instance label)
                         onto a viewer-only annotation layer for eyeball

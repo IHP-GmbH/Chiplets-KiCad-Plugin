@@ -235,6 +235,10 @@ class ExportOptions:
     # layout while the complete GDS keeps the abstract its GDS_FILE gives.
     # The .hyp does not depend on it. Drives --die-layouts.
     die_layouts_json: str = ""
+    # The routed path only: the record and the cells of packaging-flow
+    # device-geometry, for the carrier devices of system_chiplet. Both or none.
+    carrier_devices_json: str = ""
+    carrier_cells_gds: str = ""
     cupillar_gds: str = ""             # non-empty = pre-generated GDS override
     worker_python_override: str = ""   # empty = use discovery chain
     # Assembly DRC against the ADK deck. Runs after hyp_to_gds when a
@@ -1393,6 +1397,10 @@ def build_cli_args(hyp_to_gds_path: str,
 
     if options.die_layouts_json:
         args += ["--die-layouts", options.die_layouts_json]
+
+    if options.carrier_devices_json:
+        args += ["--carrier-devices", options.carrier_devices_json,
+                 "--carrier-cells", options.carrier_cells_gds]
 
     if options.connection_type:
         args += ["--connection-type", options.connection_type]

@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import klayout.db as db
@@ -526,7 +527,12 @@ def composed(draw, *entries):
     layout.layer(77, 0)  # so that the two files number their layers differently
     top = layout.create_cell("CARRIER")
     top.shapes(layout.layer(*PAIRS["Ma.drawing"])).insert(db.Box(-9000, -9000, -8000, -8000))
-    carrier_devices.place_cells(top, draw.out / "cells.gds", record["devices"])
+    cells = db.Layout()
+    cells.read(str(draw.out / "cells.gds"))
+    carrier_devices.place_cells(top, cells, [
+        (device["id"], device["cell"], carrier_devices.placement(
+            device["centre_dbu"], [round(v / layout.dbu) for v in device["placement"]["at"]],
+            device["placement"]["rotation"])) for device in record["devices"]])
     path = draw.out / "carrier.gds"
     layout.write(str(path))
     read = db.Layout()
@@ -580,14 +586,16 @@ def test_equal_devices_share_one_cell_on_the_carrier(draw):
     assert carrier.top_cell().child_instances() == 2
 
 
-def test_a_cell_is_not_placed_between_database_units_or_in_another_unit(draw):
-    with pytest.raises(ValueError, match="C1.*database unit"):
-        composed(draw, (entry("C1", "plate"), [100.0005, 0], 0))
-    layout = db.Layout()
-    layout.dbu = 0.005
-    with pytest.raises(ValueError, match="database unit"):
-        carrier_devices.place_cells(layout.create_cell("TOP"), draw.out / "cells.gds", [])
-    assert layout.cells() == 1
+def test_two_drawings_of_one_request_are_the_same_bytes(draw):
+    """A GDS time has whole seconds, so the drawings are more than one apart."""
+    entries = entry("C1", "plate", w=10, l=5), entry("X1", "fickle", w=9)
+    draw(*entries)
+    first = (draw.out / "cells.gds").read_bytes()
+    time.sleep(1.1)
+    draw(*entries, name="again.gds")
+    assert (draw.out / "again.gds").read_bytes() == first
+    draw(entry("C1", "plate", w=11, l=5), entries[1], name="other.gds")
+    assert (draw.out / "other.gds").read_bytes() != first
 
 
 def test_the_record_is_plain_json(draw):
