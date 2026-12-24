@@ -526,6 +526,8 @@ def test_an_unknown_sheet_net_is_not_a_report_input_refusal(tmp_path, monkeypatc
     # preflight and report reader; stop before discovery or output creation.
     monkeypatch.setattr(orchestrator, "_preflight_interconnect_manifest",
                         lambda *_a, **_kw: InterconnectManifestSnapshot(None))
+    # The export holds an open board against its file first, so save this one.
+    assert pcbnew.SaveBoard(board.GetFileName(), board)
     out = tmp_path / "out"
     options = orchestrator.ExportOptions(output_dir=str(out), emit_chiplet=False,
                                           export_report=str(report_path))
