@@ -388,10 +388,11 @@ def test_a_landing_below_the_minimum_space_is_refused(export, drawing):
     result = export(_beside(0.21, 1.52), [(1.52, LOW)])
     ok, err, files, _out = result
     assert ok is False and files == []
-    assert ("In the layout, the via of net A at (0.000, 0.000) um is 0.") in err
-    assert ("um from net B on Metal5, and the interposer PDK asks for at least "
-            "%g um. Its metal there is %.3f x %.3f um, larger than its pad on the "
-            "board. %s" % (space, width, height, ADVICE)) in err
+    assert round(gap, 3) < space - 0.001
+    assert ("In the layout, the via of net A at (0.000, 0.000) um is %.3f um from "
+            "net B on Metal5, and the interposer PDK asks for at least %g um. Its "
+            "metal there is %.3f x %.3f um, larger than its pad on the board. %s"
+            % (gap, space, width, height, ADVICE)) in err
     assert LAST_LINE in err
 
 

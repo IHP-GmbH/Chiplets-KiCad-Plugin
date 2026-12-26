@@ -9,7 +9,7 @@ usage: chiplet-export [-h] --board BOARD [--routed-geometry ROUTED_GEOMETRY]
                       [--nofill-regions NOFILL_REGIONS]
                       [--export-report EXPORT_REPORT]
                       [--die-layouts DIE_LAYOUTS] [--carrier-devices RECORD]
-                      [--carrier-cells GDS]
+                      [--carrier-cells GDS] [--bumps FILE]
 
 Export a chiplet assembly headless (board -> .chiplet + .hyp + GDS + assembly DRC).
 
@@ -90,6 +90,9 @@ options:
                         carrier devices of the .chiplet; needs --carrier-cells
   --carrier-cells GDS   the cells that device-geometry wrote with --cells-out;
                         they are placed as they are
+  --bumps FILE          the bumps file of the run, which the routed geometry
+                        binds; needed when a carrier device has a terminal on
+                        a net
 
 exit codes:
   0  the files were written and the assembly DRC PASSED

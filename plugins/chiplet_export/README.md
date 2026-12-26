@@ -230,8 +230,14 @@ Machine-readable sidecars land next to each generated GDS:
   hold the SHA-256 of the input and of the interposer GDS, so a file from an
   earlier export can be told apart. Every successful export writes it, also
   one without vias; a refused export writes none.
+- `<board>_net_names.json` (schema `adk-net-names`, version `1.0.0`): how
+  many net names the layout holds, per metal and per kind (`bump`, `io_pad`,
+  `device_terminal`), the number of nets they name and the SHA-256 of the
+  interposer GDS. Written only when a device on the carrier has a terminal on
+  a net; only then does the layout hold such names. Each is a text in the top
+  cell, on the `text` purpose of its metal, with the name the design gives.
 
-Readers of the two manifests and of the via check report exact-match the
+Readers of the two manifests and of the two reports exact-match the
 `version` string; producer and readers are bumped together.
 
 ### The board and its file
@@ -830,6 +836,10 @@ plugins/chiplet_export/
 │                              (starts a child of its own, klayout.db)
 ├── carrier_record.py          The drawn devices of a carrier, checked before
 │                              the export places them (--carrier-devices)
+├── net_names.py               The design's net names as texts on the
+│                              carrier's metal (--bumps)
+├── device_metal.py            Wires and vias held against the metal of the
+│                              carrier's devices
 ├── die_layouts.py             Full die layouts sidecar and frame check
 │                              (worker side, --die-layouts)
 ├── technology_overlay.py      Technology ids from the System .chiplet

@@ -1,0 +1,27 @@
+{
+  "schema": "technology-package",
+  "schema_version": "1.3",
+  "id": "terminalcarrier",
+  "roles": ["carrier"],
+  "revision": "test",
+  "dbu_um": 0.001,
+  "manufacturing_grid_um": 0.005,
+  "layer_properties": {"lyp": "layers.lyp", "lyt": "layers.lyt"},
+  "carrier_devices": {
+    "cap_cmim": {
+      "pcell": {"library": "TerminalDevices", "cell": "Capacitor"},
+      "terminals": {"PLUS": {"layer": "TopMetal1"}, "MINUS": {"layer": "TopMetal1"}},
+      "params": {"w": {"unit": "um", "default": 10}, "l": {"unit": "um", "default": 10}}
+    },
+    "tfr": {
+      "pcell": {"library": "TerminalDevices", "cell": "Resistor"},
+      "terminals": {"PLUS": {"layer": "TopMetal1"}, "MINUS": {"layer": "TopMetal1"}},
+      "params": {"w": {"unit": "um", "default": 4}, "l": {"unit": "um", "default": 20}}
+    },
+    "inductor2": {
+      "pcell": {"library": "TerminalDevices", "cell": "Coil"},
+      "terminals": {"LA": {"layer": "TopMetal1"}},
+      "params": {"w": {"unit": "um", "default": 4}}
+    }
+  }
+}

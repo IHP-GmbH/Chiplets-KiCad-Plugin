@@ -239,6 +239,9 @@ class ExportOptions:
     # device-geometry, for the carrier devices of system_chiplet. Both or none.
     carrier_devices_json: str = ""
     carrier_cells_gds: str = ""
+    # The routed path only: the bumps file the routed geometry binds. Needed
+    # when a carrier device has a terminal on a net.
+    bumps_json: str = ""
     cupillar_gds: str = ""             # non-empty = pre-generated GDS override
     worker_python_override: str = ""   # empty = use discovery chain
     # Assembly DRC against the ADK deck. Runs after hyp_to_gds when a
@@ -301,6 +304,7 @@ class ExportResult:
     complete_gds_path: str = ""
     cupillar_drc_path: str = ""
     via_check_path: str = ""
+    net_names_path: str = ""
     # Metal-fill read-back. The density report (per-metal coverage/state) lands
     # under reports/; the coarse coverage map (for the KiCad read-back layer)
     # stays next to the interposer GDS under layout/. Both empty when fill was
@@ -1402,6 +1406,9 @@ def build_cli_args(hyp_to_gds_path: str,
         args += ["--carrier-devices", options.carrier_devices_json,
                  "--carrier-cells", options.carrier_cells_gds]
 
+    if options.bumps_json:
+        args += ["--bumps", options.bumps_json]
+
     if options.connection_type:
         args += ["--connection-type", options.connection_type]
 
@@ -1754,6 +1761,10 @@ def _write_outputs_manifest(output_dir, board_name, content_guard_note="", *,
          "metal-fill density report (per-metal coverage and deck state; "
          "present when metal fill is inserted)"),
     ]
+
+    names = "reports/%s_net_names.json" % board_name
+    if present(names):
+        reports.append((names, "net names written into the layout, counted per metal"))
 
     def section(items):
         return ["- [%s] `%s` - %s"
@@ -2685,6 +2696,13 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
         # against the other nets, and what could not be judged.
         via_check_report = into_reports("%s_via_check.json" % board_name,
                                         "via check")
+        net_names_report = into_reports("%s_net_names.json" % board_name,
+                                        "net names")
+        if not net_names_report:
+            # An earlier export of the same folder may have left one, which
+            # says nothing about this layout.
+            Path(options.output_dir, "reports", "%s_net_names.json"
+                 % board_name).unlink(missing_ok=True)
 
         # Metal-fill read-back sidecars (written by the worker next to the
         # interposer GDS under layout/). The density report is a verdict, so it
@@ -2890,6 +2908,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
             ),
             cupillar_drc_path=drc_report,
             via_check_path=via_check_report,
+            net_names_path=net_names_report,
             fill_density_report_path=fill_density_report,
             fill_coverage_path=fill_coverage,
             assembly_drc_exit_code=assembly_drc_exit,

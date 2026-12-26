@@ -23,7 +23,8 @@ chiplet-export --board BOARD --output-dir DIR
                [--nofill-regions JSON] [--die-layouts JSON]
 chiplet-export --board BOARD --output-dir DIR --system-chiplet CHIPLET
                --routed-geometry JSON --name NAME --io-pads JSON
-               [--carrier-devices RECORD --carrier-cells GDS] [...]
+               [--carrier-devices RECORD --carrier-cells GDS]
+               [--bumps FILE] [...]
 ```
 
 `chiplet-export` is `chiplet_export_cli.py` (next to this file) run under a
@@ -70,6 +71,7 @@ written: the worker reads the document.
 | `--die-layouts` | path | none | Sidecar JSON naming, per die reference, its full layout (an absolute path) and the die contract's `top_cell` and `bbox_um`. The `.chiplet` then gives that die the full layout and that top cell, and a `metadata` entry: `assembly_view: abstract` and `assembly_view_layout`, the path of the abstract its `GDS_FILE` names, relative to the `.chiplet`'s folder. The complete GDS, its boundary and the `.hyp` keep the abstract. Refused with exit 1 and nothing written when an entry names no die, or when the full layout's `top_cell` is not one of its top cells or either file's top cell box is not `bbox_um` exactly; a missing file exits 2. See `README.md`, *Full die layouts*. |
 | `--carrier-devices` | path | none | With `--routed-geometry`: the record `packaging-flow device-geometry` wrote for the carrier devices of the `--system-chiplet` file. Needs `--carrier-cells`. The record must be of these devices, with the same values, positions and turns, and drawn with the carrier package this export uses (the hash of its manifest is compared, so a change of the cell code inside one revision is not noticed); each device's corners must lie on the manufacturing grid. Anything else is refused with exit 1 and no output written. Without it, a file with carrier devices is refused. The exported `.chiplet` lists the dies and pads, not the carrier devices; the `--system-chiplet` file has them. |
 | `--carrier-cells` | path | none | The cells that `device-geometry` wrote with `--cells-out`, together with that record. They are placed as they are, before the seal ring: neither the grid snap nor the notch filling changes them. A usage error without `--carrier-devices`. For a file with no carrier device `device-geometry` writes no cells; leave both options out. |
+| `--bumps` | path | none | With `--routed-geometry`: the bumps file `interposer-pnr bumps` wrote for the run. It must be the file the routed geometry binds by its hash. Needed when a carrier device has a terminal on a net; without it such a file is refused. The layout then gets the design's net names as texts, on every bump and I/O pad on a net and on every device terminal on a net, so that an LVS of the carrier can tell the nets apart. The names come from the design files, not from the wires. The wires and vias are also held against the metal of the devices: a wire or via of another net on a terminal, or any on the rest of a device's metal, is refused, and so is a via closer to such metal than the minimum space. Refusals exit 1 with no output written. When no device is on a net, the option only checks the bumps file; the layout stays the same. |
 | `-h`, `--help` | flag | | Print the usage, the flags and the exit table, then exit 0. Needs no KiCad. |
 
 ## Inputs
@@ -94,6 +96,7 @@ written: the worker reads the document.
   `--die-layouts`.
 - The record and the cells of the carrier devices, with `--carrier-devices`
   and `--carrier-cells`.
+- The bumps file of the run, with `--bumps`.
 - An earlier export's `<board>.chiplet` in the output directory, if any: the
   previous-export content guard compares it with the digest recorded when it
   was written, and `MANIFEST.md` reports the result.
@@ -142,6 +145,7 @@ chiplets/<ref>/<file>.gds                a die GDS the .chiplet cannot reach as 
 reports/<board>_assembly_drc.lyrdb       when the assembly DRC ran
 reports/<board>_cupillar_drc.json        with a connection method
 reports/<board>_via_check.json           what the via check covered, and whether the board file was compared
+reports/<board>_net_names.json           when a carrier device is on a net: the net names written, counted per metal
 reports/<board>_fill_density.json        with --insert-metal-fill
 logs/<YYYYmmdd_HHMMSS>_<board>.log       one per run
 ```
@@ -185,7 +189,7 @@ Refusals and errors go to stderr.
 |-----:|---------|
 | 0 | The files were written and the assembly DRC PASSED (or did not pass, under `--allow-drc-fail`). |
 | 1 | Nothing trustworthy was written: a refused board, a failed worker, a `.chiplet` that could not be replaced, or a crash before the DRC. |
-| 2 | The board (or the `--system-chiplet`, `--export-report`, `--die-layouts`, `--routed-geometry`, `--io-pads`, `--carrier-devices` or `--carrier-cells` file) is missing, or KiCad cannot read the board; also a usage error. |
+| 2 | The board (or the `--system-chiplet`, `--export-report`, `--die-layouts`, `--routed-geometry`, `--io-pads`, `--carrier-devices`, `--carrier-cells` or `--bumps` file) is missing, or KiCad cannot read the board; also a usage error. |
 | 3 | The files were written and the assembly DRC did not pass: FAILED, REFUSED or NOT RUN, a DRC stage that raised included. |
 
 A nonzero `run_drc.py` exit reads "failed or refused", because that exit
