@@ -29,7 +29,7 @@ needs, so "just run pytest" only covers part of the suite.
   `test_runner.py`, `test_orchestrator.py`, `test_connection_stacks.py`,
   `test_layer_guard.py`, `test_hyp_to_gds_decoupling.py`,
   `test_yaml_escape.py`, `test_technology_id.py`,
-  `test_io_pads_manifest.py` (its worker case needs `klayout.db` and the
+  `test_kicad_import_boundary.py`, `test_io_pads_manifest.py` (its worker case needs `klayout.db` and the
   interposer `.lyp`, and skips without them; its reader cases import the
   vendored `chiplet_format_io`, which needs PyYAML),
   `test_die_outline_field.py` (two cases skip:
