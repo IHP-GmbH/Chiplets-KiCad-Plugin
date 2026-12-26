@@ -26,6 +26,7 @@ from hyp_to_gds import GDSGenerator, LayerMap  # noqa: E402
 # env/walk). The .lyp lives in the interposer PDK, not the plugin, so the
 # fixture below skips when no PDK resolves. INTERPOSER_LYP still overrides.
 import hyp_to_gds as _h  # noqa: E402
+from .conftest import VIA_RULES  # noqa: E402
 LYP_PATH = Path(os.environ.get("INTERPOSER_LYP", _h._find_default_lyp()))
 # Every case draws with the interposer PDK's .lyp, a sibling tree.
 pytestmark = pytest.mark.needs_sibling_sources
@@ -40,7 +41,7 @@ def _require_lyp():
 
 
 def _make_generator(**kwargs) -> GDSGenerator:
-    return GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], None, **kwargs)
+    return GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], via_rules=VIA_RULES, **kwargs)
 
 
 def _fake_records():

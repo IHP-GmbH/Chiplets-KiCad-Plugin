@@ -215,6 +215,9 @@ class ExportOptions:
     # No-fill (keep-out) regions authored in KiCad. Empty = auto-extract from
     # the board's NoMetFiller / <metal>.nofill layers. Drives --nofill-regions.
     nofill_regions_json: str = ""
+    # What the board file check found, for the via check report. Set by
+    # run_export for each run. Drives --board-check.
+    board_check_json: str = ""
     # Metal density fill via the interposer PDK engine, stamped on the
     # interposer GDS (opt-in; needs the PDK fill work + the klayout binary).
     # fill_mode: "single-pass" (fast, all four metals) or "closure" (M4/M5
@@ -232,6 +235,10 @@ class ExportOptions:
     # layout while the complete GDS keeps the abstract its GDS_FILE gives.
     # The .hyp does not depend on it. Drives --die-layouts.
     die_layouts_json: str = ""
+    # The routed path only: the record and the cells of packaging-flow
+    # device-geometry, for the carrier devices of system_chiplet. Both or none.
+    carrier_devices_json: str = ""
+    carrier_cells_gds: str = ""
     cupillar_gds: str = ""             # non-empty = pre-generated GDS override
     worker_python_override: str = ""   # empty = use discovery chain
     # Assembly DRC against the ADK deck. Runs after hyp_to_gds when a
@@ -293,6 +300,7 @@ class ExportResult:
     interposer_gds_path: str = ""
     complete_gds_path: str = ""
     cupillar_drc_path: str = ""
+    via_check_path: str = ""
     # Metal-fill read-back. The density report (per-metal coverage/state) lands
     # under reports/; the coarse coverage map (for the KiCad read-back layer)
     # stays next to the interposer GDS under layout/. Both empty when fill was
@@ -1096,6 +1104,36 @@ class ConnectionAvailabilityError(Exception):
     """The worker's method availability could not be read."""
 
 
+class WorkerQueryError(Exception):
+    """A worker command did not answer: it could not start, was cancelled,
+    timed out or exited with a code its caller does not take. The message
+    leads with the command as shown."""
+
+
+def _query_worker(command, shown, env, timeout, cancel_event, accept=(0,)):
+    """Run one worker command to its end and return the run (runner.run_async).
+
+    Raises WorkerQueryError unless it ran and exited with a code in ``accept``.
+    """
+    import subprocess
+    from .runner import run_async
+
+    try:
+        run = run_async(command, env=env, cancel_event=cancel_event,
+                        timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise WorkerQueryError("%s: %s" % (shown, exc)) from exc
+    if run.cancelled:
+        raise WorkerQueryError("%s: cancelled" % shown)
+    if run.timed_out:
+        raise WorkerQueryError("%s timed out after %g s" % (shown, timeout))
+    if run.exit_code not in accept:
+        lines = run.stderr.strip().splitlines()
+        raise WorkerQueryError("%s exited %d: %s" % (
+            shown, run.exit_code, lines[-1] if lines else "no message"))
+    return run
+
+
 def query_connection_availability(worker_py: str, plugin_dir: str,
                                   options: ExportOptions,
                                   timeout: float = CONNECTION_METHODS_TIMEOUT_SECONDS,
@@ -1110,9 +1148,7 @@ def query_connection_availability(worker_py: str, plugin_dir: str,
     cancelled through ``cancel_event``, or its report is malformed.
     """
     import shlex
-    import subprocess
     from ..connection_methods import ReportError, parse_report
-    from .runner import run_async
 
     command = [worker_py, str(Path(plugin_dir) / CONNECTION_METHODS_SCRIPT)]
     env = build_worker_env(options)
@@ -1120,24 +1156,51 @@ def query_connection_availability(worker_py: str, plugin_dir: str,
         "INTERPOSER_PDK_ROOT", "INTERCONNECT_PDK_ROOT") if (env or {}).get(name)]
     shown = " ".join(shlex.quote(word) for word in roots + command)
     try:
-        run = run_async(command, env=env, cancel_event=cancel_event,
-                        timeout=timeout)
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise ConnectionAvailabilityError("%s: %s" % (shown, exc)) from exc
-    if run.cancelled:
-        raise ConnectionAvailabilityError("%s: cancelled" % shown)
-    if run.timed_out:
-        raise ConnectionAvailabilityError(
-            "%s timed out after %g s" % (shown, timeout))
-    if run.exit_code != 0:
-        lines = run.stderr.strip().splitlines()
-        raise ConnectionAvailabilityError("%s exited %d: %s" % (
-            shown, run.exit_code, lines[-1] if lines else "no message"))
+        run = _query_worker(command, shown, env, timeout, cancel_event)
+    except WorkerQueryError as exc:
+        raise ConnectionAvailabilityError(str(exc)) from exc
     try:
         return parse_report(run.stdout), shown
     except ReportError as exc:
         raise ConnectionAvailabilityError(
             "%s printed %s" % (shown, exc)) from exc
+
+
+#: The worker command that lists an assembly's carrier device components.
+CARRIER_ENTRIES_SCRIPT = "carrier_entries.py"
+CARRIER_ENTRIES_TIMEOUT_SECONDS = 60
+
+
+def carrier_entries_refusal(worker_py: str, plugin_dir: str, chiplet_path: str,
+                            timeout: float = CARRIER_ENTRIES_TIMEOUT_SECONDS,
+                            cancel_event=None) -> Optional[str]:
+    """The KiCad export's refusal of an existing .chiplet with carrier devices.
+
+    ``components`` is the exporter's own block, rebuilt from the board, so a
+    carrier device in the existing file would be dropped by the export. The GUI
+    tier reads no YAML, so the worker's interpreter lists the ids
+    (carrier_entries.py). Returns the refusal, or None when there are none.
+    A file YAML cannot read is left to the export's own guards, which refuse a
+    corrupt canonical unless forced. A check that cannot run refuses, rather
+    than let the export go on without knowing; the caller tells a cancel
+    from that refusal by ``cancel_event``.
+    """
+    import shlex
+    from .. import carrier_entries
+
+    command = [worker_py, str(Path(plugin_dir) / CARRIER_ENTRIES_SCRIPT), chiplet_path]
+    shown = " ".join(shlex.quote(word) for word in command)
+    try:
+        run = _query_worker(command, shown, None, timeout, cancel_event,
+                            accept=(0, carrier_entries.UNREADABLE))
+        if run.exit_code == carrier_entries.UNREADABLE:
+            return None
+        ids = carrier_entries.parse_report(run.stdout)
+    except (WorkerQueryError, carrier_entries.ReportError) as exc:
+        return ("Could not check the existing .chiplet for carrier entries (%s); "
+                "refusing to overwrite it. The file on disk is unchanged.\n  File: %s"
+                % (exc, chiplet_path))
+    return carrier_entries.refusal(ids, carrier_entries.KICAD_EXPORT)
 
 
 def build_adk_drc_argv(adk_runner_path: str,
@@ -1319,6 +1382,9 @@ def build_cli_args(hyp_to_gds_path: str,
     if options.nofill_regions_json:
         args += ["--nofill-regions", options.nofill_regions_json]
 
+    if options.board_check_json:
+        args += ["--board-check", options.board_check_json]
+
     if options.emit_chiplet:
         args += [
             "--update-chiplet-file",
@@ -1331,6 +1397,10 @@ def build_cli_args(hyp_to_gds_path: str,
 
     if options.die_layouts_json:
         args += ["--die-layouts", options.die_layouts_json]
+
+    if options.carrier_devices_json:
+        args += ["--carrier-devices", options.carrier_devices_json,
+                 "--carrier-cells", options.carrier_cells_gds]
 
     if options.connection_type:
         args += ["--connection-type", options.connection_type]
@@ -1677,6 +1747,9 @@ def _write_outputs_manifest(output_dir, board_name, content_guard_note="", *,
          "ADK assembly DRC results (open in KLayout)"),
         ("reports/%s_cupillar_drc.json" % board_name,
          "cu-pillar connection DRC summary"),
+        ("reports/%s_via_check.json" % board_name,
+         "vias held against the other nets' metal: how many, and what could "
+         "not be judged"),
         ("reports/%s_fill_density.json" % board_name,
          "metal-fill density report (per-metal coverage and deck state; "
          "present when metal fill is inserted)"),
@@ -1740,6 +1813,34 @@ def describe_unusable_keepouts(lines):
             % "\n".join("  " + line for line in lines))
 
 
+def _layout_stamps(output_dir, board_name):
+    """When each layout of ``board_name`` in the folder was written."""
+    stamps = {}
+    for kind in ("interposer", "complete"):
+        path = layout_path(output_dir, "%s_%s.gds" % (board_name, kind))
+        try:
+            stamps[path] = os.stat(path).st_mtime_ns
+        except OSError:
+            pass
+    return stamps
+
+
+def _log_older_layout(before, output_dir, board_name, on_log):
+    """Name a layout from before a failed run that is still in the folder.
+
+    ``before`` is _layout_stamps from before the run: a layout the failed run
+    wrote itself has another time and is not named.
+    """
+    after = _layout_stamps(output_dir, board_name)
+    older = [path for path in before if after.get(path) == before[path]]
+    if older and on_log is not None:
+        try:
+            on_log("The folder still holds a layout from an earlier export: "
+                   "%s. It does not show this board as it is now." % older[0])
+        except Exception:
+            pass
+
+
 def run_export(board, options, plugin_dir,
                on_log=None, cancel_event=None) -> ExportResult:
     """End-to-end export driven by the dialog's Run button.
@@ -1749,8 +1850,9 @@ def run_export(board, options, plugin_dir,
     read through a BoardSource.
 
     Sequence:
-      1. Preflight a present interconnect PDK manifest, the carrier pad
-         domains and the die outline layers (early refusals).
+      1. Preflight a present interconnect PDK manifest, the board against its
+         file, the carrier pad domains and the die outline layers (early
+         refusals).
       2. Resolve worker python and hyp_to_gds.py (early failure). A source
          whose readers run under the worker python (routed geometry)
          resolves it during step 1 and reads its inputs there.
@@ -1782,8 +1884,22 @@ def run_export(board, options, plugin_dir,
     if not options.output_dir:
         return ExportResult(error="Output directory is empty.")
 
+    from .export_exit import files_written
     from .export_source import export_source
     source = export_source(board)
+    before = _layout_stamps(options.output_dir, source.name())
+    try:
+        result = _run_export(source, options, plugin_dir, on_log, cancel_event)
+    except Exception:
+        _log_older_layout(before, options.output_dir, source.name(), on_log)
+        raise
+    if not files_written(result) and not result.cancelled:
+        _log_older_layout(before, options.output_dir, source.name(), on_log)
+    return result
+
+
+def _run_export(source, options, plugin_dir, on_log, cancel_event):
+    """The sequence ``run_export`` describes, on an export source."""
     discovery_board = source.discovery_board
 
     # This must precede directory creation, worker discovery, pcbnew-bound
@@ -1803,8 +1919,9 @@ def run_export(board, options, plugin_dir,
             error="Interconnect PDK source refused: %s" % exc)
 
     # A source that is not a board reads and checks all of its inputs here,
-    # before any output exists (a board's are checked by the preflights
-    # below, as they always were).
+    # before any output exists. A board is held against its file here; the
+    # preflights below check the rest of it.
+    from ..board_file import BoardFileRefused
     from .export_source import SourceRefused
     from . import discovery as _discovery
     from .discovery import WorkerPythonNotFoundError
@@ -1827,7 +1944,7 @@ def run_export(board, options, plugin_dir,
         if cancel_event is not None and cancel_event.is_set():
             return ExportResult(cancelled=True)
         return ExportResult(error="Routed geometry refused: %s" % exc)
-    except WorkerPythonNotFoundError as exc:
+    except (BoardFileRefused, WorkerPythonNotFoundError) as exc:
         return ExportResult(error=str(exc))
 
     # Carrier metadata is a physical contract, not an optional extraction hint.
@@ -2025,6 +2142,8 @@ def run_export(board, options, plugin_dir,
         source_line = source.describe()
         if source_line:
             _log(source_line)
+        if source.file_check.warning:
+            _log(source.file_check.warning)
         # The worker composes from a .hyp the source writes, or, for a source
         # that writes none, from its routed-geometry document.
         hyp_path = ""
@@ -2319,8 +2438,20 @@ def run_export(board, options, plugin_dir,
             # What the canonical file holds as this run reads it. The worker
             # can take minutes, and the file stays loadable all that time, so
             # a save made meanwhile (a flow: edit in Chiplet Studio) would be
-            # discarded by the replace. Compared again just before it.
+            # discarded by the replace. Compared again just before it. Taken
+            # before the carrier check below, so a save after it is seen too.
             chiplet_before = _canonical_fingerprint(chiplet_final)
+            # A carrier device in the existing file is one the rebuilt
+            # components block would drop. Not force-gated: force overrides
+            # the hand-edit tripwire, not a device this export cannot keep.
+            if os.path.exists(chiplet_final):
+                carrier_refusal = carrier_entries_refusal(
+                    worker_py, plugin_dir, chiplet_final, cancel_event=cancel_event)
+                if carrier_refusal:
+                    if cancel_event is not None and cancel_event.is_set():
+                        return ExportResult(cancelled=True)
+                    _log(carrier_refusal)
+                    return ExportResult(error=carrier_refusal)
             # The previous-export content guard, evaluated ONCE, before
             # anything can replace the file. See evaluate_content_guard: it is
             # a function so the tests can drive the real branch instead of a
@@ -2402,8 +2533,15 @@ def run_export(board, options, plugin_dir,
                 _log("Warning: could not copy .hyp to output: %s" % exc)
                 hyp_final = ""
 
+        board_check = os.path.join(tmpdir, "%s_board_check.json" % board_name)
+        try:
+            source.write_board_check_json(board_check)
+        except Exception as exc:
+            return _stopped_while_writing("board file check", board_check, exc)
+
         effective_options = dataclasses.replace(
             options,
+            board_check_json=board_check,
             # Use exactly the LYP whose interpretation passed carrier preflight.
             # Unmarked exports keep their existing worker-default selection.
             lyp_override=effective_lyp,
@@ -2518,26 +2656,35 @@ def run_export(board, options, plugin_dir,
                 _log("Warning: could not record .chiplet content digest: %s"
                      % exc)
 
+        def into_reports(name, what, filed_as=""):
+            """Move a report this run's worker left in layout/ to reports/;
+            its path, or "" when the worker wrote none."""
+            flat = layout_path(options.output_dir, name)
+            if not os.path.exists(flat):
+                return ""
+            reports_dir = os.path.join(options.output_dir, "reports")
+            os.makedirs(reports_dir, exist_ok=True)
+            filed = os.path.join(reports_dir, filed_as or name)
+            try:
+                shutil.move(flat, filed)
+            except OSError as exc:
+                _log("Warning: could not move %s report into reports/: %s"
+                     % (what, exc))
+                return flat
+            return filed
+
         # The worker writes <board>_cupillar_drc.json, the landing DRC of
         # every connection method, next to the interposer GDS (now under
         # layout/) when it draws landings. Surface it only if it was actually
         # produced this run, and tuck it under reports/ so the output-dir root
         # keeps just the .chiplet and the MANIFEST.
-        drc_report = ""
-        cupillar_flat = layout_path(options.output_dir,
-                                    "%s_cupillar_drc.json" % board_name)
-        if os.path.exists(cupillar_flat):
-            reports_dir = os.path.join(options.output_dir, "reports")
-            os.makedirs(reports_dir, exist_ok=True)
-            cupillar_dst = os.path.join(reports_dir,
-                                        "%s_cupillar_drc.json" % board_name)
-            try:
-                shutil.move(cupillar_flat, cupillar_dst)
-                drc_report = cupillar_dst
-            except OSError as exc:
-                _log("Warning: could not move landing DRC into reports/: %s"
-                     % exc)
-                drc_report = cupillar_flat
+        drc_report = into_reports("%s_cupillar_drc.json" % board_name,
+                                  "landing DRC")
+
+        # Every successful run writes this one: how many vias were held
+        # against the other nets, and what could not be judged.
+        via_check_report = into_reports("%s_via_check.json" % board_name,
+                                        "via check")
 
         # Metal-fill read-back sidecars (written by the worker next to the
         # interposer GDS under layout/). The density report is a verdict, so it
@@ -2546,21 +2693,9 @@ def run_export(board, options, plugin_dir,
         fill_density_report = ""
         fill_coverage = ""
         if options.insert_metal_fill:
-            density_flat = layout_path(
-                options.output_dir,
-                "%s_interposer.fill_density.json" % board_name)
-            if os.path.exists(density_flat):
-                reports_dir = os.path.join(options.output_dir, "reports")
-                os.makedirs(reports_dir, exist_ok=True)
-                density_dst = os.path.join(
-                    reports_dir, "%s_fill_density.json" % board_name)
-                try:
-                    shutil.move(density_flat, density_dst)
-                    fill_density_report = density_dst
-                except OSError as exc:
-                    _log("Warning: could not move fill density report into "
-                         "reports/: %s" % exc)
-                    fill_density_report = density_flat
+            fill_density_report = into_reports(
+                "%s_interposer.fill_density.json" % board_name, "fill density",
+                "%s_fill_density.json" % board_name)
             coverage_flat = layout_path(
                 options.output_dir,
                 "%s_interposer.fill_coverage.json" % board_name)
@@ -2754,6 +2889,7 @@ def run_export(board, options, plugin_dir,
                 complete_gds_abs if options.emit_complete_gds else ""
             ),
             cupillar_drc_path=drc_report,
+            via_check_path=via_check_report,
             fill_density_report_path=fill_density_report,
             fill_coverage_path=fill_coverage,
             assembly_drc_exit_code=assembly_drc_exit,

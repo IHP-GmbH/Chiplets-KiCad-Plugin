@@ -16,6 +16,8 @@ which is the package name. Two shims make the absolute imports resolve:
    ``chiplet_export`` in ``sys.modules`` before any test module imports.
 """
 
+import functools
+import hashlib
 import json
 import os
 import shutil
@@ -38,23 +40,31 @@ if (_ROOT.name != "chiplet_export"
     sys.modules["chiplet_export"] = _pkg
 
 
-# An interposer PDK root holding only the technology package manifest and
-# the stack descriptor it names, both copied verbatim from the PDK
-# (fixtures/intm4tm2_pdk/README.md), so a test reads the mount plane from a
-# known file and never from the host's PDK.
+import via_rules  # noqa: E402  (needs _ROOT on sys.path)
+
+# An interposer PDK root holding only the technology package manifest, the
+# stack descriptor it names and the DRC decks' rule values, all copied verbatim
+# from the PDK (fixtures/intm4tm2_pdk/README.md), so a test reads the mount
+# plane and the via rules from a known file and never from the host's PDK.
 FIXTURE_PDK_ROOT = Path(__file__).resolve().parent / "fixtures" / "intm4tm2_pdk"
 PACKAGE_MANIFEST = FIXTURE_PDK_ROOT.joinpath("libs.tech", "adk", "technology.json")
 STACK_DESCRIPTOR = FIXTURE_PDK_ROOT / "libs.tech" / "intm4tm2_stack.json"
+RULES_FILE = FIXTURE_PDK_ROOT.joinpath("libs.tech", "klayout", "tech", "drc",
+                                       "rule_decks", "interposer_tech_default.json")
+#: What a GDSGenerator built by a test draws with.
+VIA_RULES = via_rules.read_via_rules(str(FIXTURE_PDK_ROOT))
 
 
 def make_pdk_root(base, descriptor=STACK_DESCRIPTOR, manifest=PACKAGE_MANIFEST):
     """An interposer PDK root holding ``manifest`` as its technology package
     manifest, the marker the discovery accepts it by, and ``descriptor`` at
-    the stack path that manifest names (the fixture's when there is none).
-    Either is left out when None (no manifest: a root the discovery
-    refuses)."""
+    the stack path that manifest names (the fixture's when there is none),
+    with the fixture's rule values. Either of the first two is left out when
+    None (no manifest: a root the discovery refuses)."""
     root = Path(base) / "intm4tm2_pdk"
-    (root / "libs.tech" / "klayout").mkdir(parents=True, exist_ok=True)
+    rules = root / RULES_FILE.relative_to(FIXTURE_PDK_ROOT)
+    rules.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(str(RULES_FILE), str(rules))
     stack = json.loads(PACKAGE_MANIFEST.read_text(encoding="utf-8"))
     if manifest is not None:
         (root / "libs.tech" / "adk").mkdir(exist_ok=True)
@@ -162,11 +172,12 @@ def use_sibling_checkouts(*names):
             pytest.skip("no sibling: %s is unset" % name)
 
 
-#: chiplet-spec's pin in this repo, in the format gds_to_kicad's copies use:
-#: line one names the commit and the reader's upstream directory, each further
-#: line the sha256 of a copied file. Both chiplet-spec copies follow it (the
-#: reader and the top-level block oracle), so their gates read it from here
-#: and a re-vendor rewrites one file, not a constant per gate.
+#: chiplet-spec's record in this repo, in the format gds_to_kicad's copies use:
+#: line one names the commit the copies came from and the reader's upstream
+#: directory, each further line the sha256 of a copied file. Both chiplet-spec
+#: copies (the reader and the top-level block oracle) record this one commit,
+#: so their gates read it from here and a re-vendor rewrites one file, not a
+#: constant per gate. How each lane reads it: ``check_spec_carries``.
 SPEC_SOURCE = _ROOT / "vendor" / "chiplet_format_io.SOURCE"
 
 
@@ -192,28 +203,89 @@ def spec_root():
     return str(sibling) if (sibling / ".git").exists() else None
 
 
-def spec_blob_at_pin(root, commit, path):
-    """The bytes of chiplet-spec's ``path`` at ``commit``, the pin a vendored
-    copy names.
+@functools.lru_cache(maxsize=None)
+def _repo_env_vars():
+    """The variables git itself names as binding it to a repository
+    (``git rev-parse --local-env-vars``): GIT_DIR, GIT_INDEX_FILE and the
+    like. Global settings such as GIT_CONFIG_GLOBAL are not among them."""
+    out = subprocess.run(["git", "rev-parse", "--local-env-vars"],
+                         capture_output=True, text=True, check=True).stdout
+    return frozenset(out.split())
 
-    A tiered runner exports the pinned chiplet-spec one commit deep, so there
-    HEAD must be ``commit``: a constant naming anything else is a copy nobody
-    re-vendored when the pin moved, and the case fails. A host checkout may sit
-    on any commit; there the blob is read from its history, and the case skips
-    when that history does not have it. Either way the commit is read, never
-    the working tree.
+
+def spec_git_env():
+    """The environment for git in chiplet-spec: the caller's, without the
+    variables that would point git at another repository than the one named,
+    as a GIT_DIR set by a hook or wrapper does."""
+    drop = _repo_env_vars()
+    return {k: v for k, v in os.environ.items() if k not in drop}
+
+
+def spec_git(root, *args):
+    """git in chiplet-spec's ``root`` (``spec_git_env``)."""
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True,
+                          env=spec_git_env())
+
+
+def _spec_show(root, rev, path):
+    """chiplet-spec's ``rev:path`` as bytes, or None when ``rev`` lacks it."""
+    proc = spec_git(root, "show", "%s:%s" % (rev, path))
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def spec_blob(root, commit, path):
+    """The bytes of chiplet-spec's ``path`` that this repo is held to.
+
+    A tiered runner (HCDP_CI) stages chiplet-spec one commit deep, and the
+    copies are held to that commit, whichever it is: ``commit``, SOURCE's
+    record of where the copies came from, is not read there. A spec move that
+    leaves the copied bytes alone then passes, and one that changes them fails
+    on the bytes until they are re-vendored.
+
+    A host checkout may sit on any commit, so there the blob is read from
+    ``commit`` in its history, and the case skips when that history does not
+    have it. Either way a commit is read, never the working tree.
     """
-    head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
-                          capture_output=True, text=True).stdout.strip()
-    ci = bool(os.environ.get("HCDP_CI"))
-    if ci and not head.startswith(commit):
-        pytest.fail("the pinned chiplet-spec is %s and the copy names %s. "
-                    "Re-vendor at the pin." % (head[:12] or "?", commit))
-    rev = "HEAD" if head.startswith(commit) else commit
-    proc = subprocess.run(["git", "-C", str(root), "show", "%s:%s" % (rev, path)],
-                          capture_output=True)
-    if proc.returncode != 0:
-        if ci:
-            pytest.fail("the pinned chiplet-spec has no %s" % path)
+    if os.environ.get("HCDP_CI"):
+        blob = _spec_show(root, "HEAD", path)
+        if blob is None:
+            pytest.fail("the staged chiplet-spec has no %s" % path)
+        return blob
+    blob = _spec_show(root, commit, path)
+    if blob is None:
         pytest.skip("chiplet-spec checkout does not have %s:%s" % (commit, path))
-    return proc.stdout
+    return blob
+
+
+def check_spec_carries(commit, upstream, *, sha256):
+    """The gate each chiplet-spec copy has: chiplet-spec's ``upstream`` hashes
+    to ``sha256``, the copy's. ``commit`` is the commit SOURCE records. A
+    missing checkout skips.
+
+    A host reads ``upstream`` at ``commit``, and skips when its history does
+    not have it. A tiered runner reads it at the staged commit; when the
+    staged history also holds ``commit``, it reads it there too and both must
+    agree. That second read is a cheap partial check of SOURCE, not tier
+    coverage: a tiered runner stages chiplet-spec one commit deep, so there it
+    holds the record only when the record is the staged commit. It bites on a
+    full checkout run with HCDP_CI. A SOURCE naming the wrong commit is
+    otherwise caught by a host run whose checkout holds that commit.
+    """
+    root = spec_root()
+    if root is None:
+        pytest.skip("chiplet-spec checkout not found (set CHIPLET_SPEC_ROOT)")
+    ci = bool(os.environ.get("HCDP_CI"))
+    if ci:
+        staged = spec_blob(root, commit, upstream)
+        head = spec_git(root, "rev-parse", "--short=12", "HEAD").stdout.decode().strip()
+        assert hashlib.sha256(staged).hexdigest() == sha256, (
+            "the staged chiplet-spec %s:%s does not hash to the copy's sha256: "
+            "re-vendor it." % (head, upstream))
+        if spec_git(root, "cat-file", "-e", "%s^{commit}" % commit).returncode != 0:
+            return
+    recorded = _spec_show(root, commit, upstream)
+    if recorded is None and not ci:
+        pytest.skip("chiplet-spec checkout does not have %s:%s" % (commit, upstream))
+    assert recorded is not None and hashlib.sha256(recorded).hexdigest() == sha256, (
+        "chiplet-spec %s:%s does not hash to the copy's sha256: SOURCE records "
+        "the wrong commit, or the copy came from somewhere else." % (commit, upstream))

@@ -125,7 +125,7 @@ if mode == "registered_outside":
               + "/libs.tech/klayout/python")
     sys.path[:0] = [python, python + "/pycell4klayout-api/source/python"]
     import intm4tm2_pycell_lib  # noqa: F401
-g = h.GDSGenerator(h.LayerMap(lyp), "TOP", "METRIC", [], None)
+g = h.GDSGenerator(h.LayerMap(lyp), "TOP", "METRIC", [], via_rules=h._read_via_rules(None))
 g.top_cell.shapes(g.layout.layer(*g.PRBOUNDARY_LAYER)).insert(
     db.DBox(0.0, 0.0, 600.0, 500.0))
 result["cni_before"] = cni()

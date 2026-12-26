@@ -69,6 +69,7 @@ class Pin:
     y: float
     ref: str  # Reference designator (e.g., "REF**.1")
     padstack_index: int
+    net_name: str = ""  # Empty where the source gives a pad no net
 
 
 @dataclass

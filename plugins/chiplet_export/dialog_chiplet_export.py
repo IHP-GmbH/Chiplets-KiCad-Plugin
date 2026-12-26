@@ -1338,6 +1338,7 @@ class ChipletExportDialog(wx.Dialog):
                                 ("interposer GDS", result.interposer_gds_path),
                                 ("complete GDS", result.complete_gds_path),
                                 ("landing DRC report", result.cupillar_drc_path),
+                                ("via check report", result.via_check_path),
                                 ("Hyperlynx (.hyp)", result.hyp_path)):
                 if path:
                     self._append_log("Wrote %s: %s" % (label, path))

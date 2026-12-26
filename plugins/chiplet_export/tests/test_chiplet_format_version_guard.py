@@ -57,9 +57,8 @@ def test_vendored_reader_rejects_higher_major(cfio):
         cfio.loads('format_version: "2.0"\nassembly:\n  name: a\n')
 
 
-def test_vendored_finalizer_write_stamp_preserves_higher_minor(cfio):
-    # The plugin finalizer stamps data['format_version'] via check_format_version
-    # right before dumping; mimic that on a higher-minor input.
+def test_vendored_reader_keeps_a_higher_minor(cfio):
+    # The finalizer's _format_stamp starts from this value.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         assert cfio.check_format_version("1.1") == "1.1"   # preserved, not "1.0"

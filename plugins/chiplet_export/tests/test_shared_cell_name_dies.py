@@ -37,6 +37,8 @@ if str(PLUGIN_ROOT) not in sys.path:
 import hyp_to_gds as h  # noqa: E402
 from hyp_to_gds import Device, GDSGenerator, LayerMap  # noqa: E402
 
+from .conftest import VIA_RULES  # noqa: E402
+
 LYP_PATH = Path(os.environ.get("INTERPOSER_LYP", h._find_default_lyp()))
 # Every case draws with the interposer PDK's .lyp, a sibling tree.
 pytestmark = pytest.mark.needs_sibling_sources
@@ -98,7 +100,7 @@ def _import_both(tmp_path, flip_chip=False):
     a = _write_die(tmp_path / "vendor_a.gds", "DIE_A", A_SHARED, 100.0)
     b = _write_die(tmp_path / "vendor_b.gds", "DIE_B", B_SHARED, 200.0)
 
-    gen = GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], None)
+    gen = GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], via_rules=VIA_RULES)
     assert gen.add_device(Device(ref="U1", layer="TopMetal2",
                                  gds_file=str(a), x=0.0, y=0.0),
                           flip_chip=flip_chip)
@@ -204,7 +206,7 @@ def test_same_filename_in_different_directories_keeps_both_dies(tmp_path,
     b = _write_die(b_dir / "layout.gds", "DIE", B_SHARED, 200.0,
                    second_layer=True)
     before = a.read_bytes(), b.read_bytes()
-    gen = GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], None)
+    gen = GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], via_rules=VIA_RULES)
     for ref, path, x in [("U1", a, 0.0), ("U2", b, 0.005)]:
         assert gen.add_device(Device(ref, "TopMetal2", str(path), x=x),
                               flip_chip=flip_chip)
@@ -242,7 +244,7 @@ def test_two_path_spellings_of_one_source_reuse_one_template(tmp_path,
     path = _write_die(tmp_path / "layout.gds", "DIE", A_SHARED, 100.0)
     (tmp_path / "subdir").mkdir()
     alias = tmp_path / "subdir" / ".." / "layout.gds"
-    gen = GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], None)
+    gen = GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], via_rules=VIA_RULES)
     assert gen.add_device(Device("U1", "TopMetal2", str(path)),
                           flip_chip=flip_chip)
     assert gen.add_device(Device("U2", "TopMetal2", str(alias), x=0.005),

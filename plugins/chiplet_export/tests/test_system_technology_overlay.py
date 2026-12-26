@@ -147,6 +147,67 @@ def test_the_overlay_sets_each_id_and_the_catalog(tmp_path):
         (PAIR / "finalized.chiplet").read_text(encoding="utf-8"))
 
 
+def _export_with(tmp_path, edit, draft=None):
+    """The exported file, as YAML reads it, after ``edit`` changed the design."""
+    chiplet = _draft(tmp_path, draft)
+    system = _system()
+    edit(system)
+    assert _finalize(chiplet, system) is True
+    return yaml.safe_load(chiplet.read_text(encoding="utf-8"))
+
+
+def _carrier_keys(**keys):
+    return lambda system: system["technologies"]["intm4tm2"].update(keys)
+
+
+def test_a_technology_key_is_covered_by_the_stamp(tmp_path):
+    """Under the draft's 1.0 the reader would refuse the file this export wrote."""
+    written = _export_with(tmp_path, _carrier_keys(package_revision="0.19.0"))
+    assert written["format_version"] == "1.7"
+    assert written["technologies"]["intm4tm2"]["package_revision"] == "0.19.0"
+    h._vendored_cfio().loads(yaml.safe_dump(written))
+
+
+def test_every_technology_key_the_reader_dates_is_known_here():
+    """So a design that is only stamped newer is never read as bringing one."""
+    since = h._vendored_cfio().DESIGN_KEY_SINCE
+    prefix = "technologies.<id>."
+    dated = {path[len(prefix):] for path in since if path.startswith(prefix)}
+    assert dated and dated <= set(overlay.KNOWN_FIELDS)
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+@pytest.mark.parametrize("version", ["1.10", "1.99"])
+def test_a_key_from_a_newer_design_brings_the_design_s_version(tmp_path, version):
+    """The reader has no version for a key it does not know; the design has."""
+    def newer(system):
+        system["format_version"] = version
+        _carrier_keys(a_newer_key=1)(system)
+    written = _export_with(tmp_path, newer)
+    assert written["technologies"]["intm4tm2"]["a_newer_key"] == 1
+    assert written["format_version"] == version
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_a_design_that_brings_no_newer_key_leaves_the_bytes_alone(tmp_path):
+    def export(version):
+        chiplet = _draft(tmp_path / version)
+        system = _system()
+        system["format_version"] = version
+        assert _finalize(chiplet, system) is True
+        return chiplet.read_bytes()
+    before = export("1.0")
+    assert before.startswith(b"format_version: '1.0'")
+    assert [v for v in ("1.1", "1.6", "1.7", "1.10") if export(v) != before] == []
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_the_stamp_is_never_lowered(tmp_path):
+    written = _export_with(tmp_path, _carrier_keys(package_revision="0.19.0"),
+                           draft=lambda d: d.update(format_version="1.98"))
+    assert written["format_version"] == "1.98"
+
+
 def test_the_keys_go_where_the_writer_puts_them(tmp_path):
     chiplet = _draft(tmp_path)
     assert _finalize(chiplet, _system()) is True

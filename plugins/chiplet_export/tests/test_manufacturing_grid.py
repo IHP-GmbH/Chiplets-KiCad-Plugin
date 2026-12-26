@@ -23,6 +23,8 @@ sys.path.insert(0, str(REPO))
 import hyp_to_gds as _h  # noqa: E402
 from hyp_to_gds import GDSGenerator, LayerMap, MANUFACTURING_GRID_NM  # noqa: E402
 
+from .conftest import VIA_RULES  # noqa: E402
+
 LYP_PATH = Path(os.environ.get("INTERPOSER_LYP", _h._find_default_lyp()))
 # Every case draws with the interposer PDK's .lyp, a sibling tree.
 pytestmark = pytest.mark.needs_sibling_sources
@@ -35,7 +37,7 @@ def _require_lyp():
 
 
 def _make_generator(grid_nm=MANUFACTURING_GRID_NM) -> GDSGenerator:
-    return GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], None,
+    return GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], via_rules=VIA_RULES,
                         grid_nm=grid_nm)
 
 

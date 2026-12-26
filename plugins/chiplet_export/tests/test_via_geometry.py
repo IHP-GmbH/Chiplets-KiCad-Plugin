@@ -8,11 +8,9 @@ deps are importable, the via_stack PCell path MUST come up. A silent
 fall back to rectangles inside the adk-tools image -- where the PDK
 slice is baked and PDK_ROOT is set -- is a regression, not a skip.
 
-Fallback half: _create_simple_via must honor PDK_VIA_PARAMS (loaded
-from interposer_tech_default.json, or the sg13g2 defaults) instead of
-the historical hardcodes (0.45/1.2/2.0 cuts + 0.5 enclosure): n x n
-arrays of PDK-sized cuts, landing pads sized array + 2*enclosure on
-every metal of the span.
+Fallback half: _create_simple_via must draw by the via rules of the
+interposer PDK (interposer_tech_default.json): n x n arrays of PDK-sized
+cuts, landing pads sized array + 2*enclosure on every metal of the span.
 
 Runs on host (no pcbnew needed); requires the klayout module.
 """
@@ -33,6 +31,8 @@ if str(PLUGIN_ROOT) not in sys.path:
 
 import hyp_to_gds as h  # noqa: E402
 
+from .conftest import RULES_FILE, VIA_RULES  # noqa: E402
+
 # METRIC units in HYP are meters.
 UM = 1e-6
 
@@ -50,9 +50,9 @@ def _require_lyp():
         pytest.skip(f"interposer LYP not found: {LYP_PATH}")
 
 
-def _make_generator(tech_json_path=None, units="METRIC", stackup=()):
+def _make_generator(via_rules=VIA_RULES, units="METRIC", stackup=()):
     return h.GDSGenerator(h.LayerMap(str(LYP_PATH)), "TOP", units,
-                          list(stackup), tech_json_path)
+                          list(stackup), via_rules=via_rules)
 
 
 def _via_and_padstack(pad_um, layers):
@@ -68,18 +68,16 @@ def _layer_boxes(gen, layer_name):
 
 
 # ---------------------------------------------------------------------------
-# Rectangle fallback honors PDK_VIA_PARAMS
+# Rectangle fallback draws by the via rules
 # ---------------------------------------------------------------------------
 
 def test_fallback_via_array_honors_tech_json(tmp_path):
     """Cut size, array count and pad enclosure all come from the JSON."""
     tech = tmp_path / "tech.json"
-    tech.write_text(json.dumps({"rules": {
-        "Vn_a": 0.3, "Vn_b": 0.3, "Vn_c1": 0.1,
-        "TV1_a": 0.5, "TV1_b": 0.5, "TV1_d": 0.2,
-        "TV2_a": 1.0, "TV2_b": 1.0, "TV2_d": 0.3,
-    }}))
-    gen = _make_generator(str(tech))
+    data = json.loads(RULES_FILE.read_text(encoding="utf-8"))
+    data["rules"].update(Vn_a=0.3, Vn_b=0.3, Vn_c1=0.1, Vn_b1=0.4)
+    tech.write_text(json.dumps(data), encoding="utf-8")
+    gen = _make_generator(h._read_via_rules(str(tech)))
     via, padstack = _via_and_padstack(2.0, ("Metal4", "Metal5"))
     assert gen._create_simple_via(via, padstack) is True
 
@@ -90,18 +88,18 @@ def test_fallback_via_array_honors_tech_json(tmp_path):
         assert cut.width() == pytest.approx(0.3, abs=1e-6)
         assert cut.height() == pytest.approx(0.3, abs=1e-6)
 
-    # extent = 4*0.3 + 3*0.3 = 2.1; pad side = extent + 2*enc = 2.3
+    # 4*0.3 + 3*0.4 + 2*0.1 = 2.6 in x, 4*0.3 + 3*0.3 + 2*0.1 = 2.3 in y
     for metal in ("Metal4", "Metal5"):
         pads = _layer_boxes(gen, metal)
         assert len(pads) == 1
-        assert pads[0].width() == pytest.approx(2.3, abs=1e-6)
+        assert pads[0].width() == pytest.approx(2.6, abs=1e-6)
         assert pads[0].height() == pytest.approx(2.3, abs=1e-6)
 
 
 def test_fallback_uses_pdk_defaults_not_legacy_hardcodes():
-    """Without a tech JSON the sg13g2 defaults apply (0.19 Vn cuts),
-    not the historical 0.45/0.5-enclosure rectangles."""
-    gen = _make_generator(None)
+    """The PDK's own file gives 0.19 Vn cuts, not the historical
+    0.45/0.5-enclosure rectangles."""
+    gen = _make_generator()
     via, padstack = _via_and_padstack(1.0, ("Metal4", "Metal5"))
     assert gen._create_simple_via(via, padstack) is True
 
@@ -120,7 +118,7 @@ def test_fallback_uses_pdk_defaults_not_legacy_hardcodes():
 def test_fallback_spans_draw_intermediate_landing_pads():
     """A Metal5..TopMetal2 padstack gets TopVia1+TopVia2 arrays and a
     TopMetal1 landing pad even though TopMetal1 is not listed."""
-    gen = _make_generator(None)
+    gen = _make_generator()
     via, padstack = _via_and_padstack(5.0, ("Metal5", "TopMetal2"))
     assert gen._create_simple_via(via, padstack) is True
 
@@ -165,7 +163,7 @@ def test_pcells_bootstrap_with_pdk_present():
     """With a discoverable PDK the PCell path MUST be active (the
     adk-tools image bakes the PDK slice; falling back silently there
     is the regression this test exists to catch)."""
-    gen = _make_generator(None)
+    gen = _make_generator()
     assert gen._pcells_available, \
         "SG13G2 PCell bootstrap failed although %s exists" % _PDK_KLAYOUT
 
@@ -182,7 +180,7 @@ def test_pcells_bootstrap_with_pdk_present():
 
 def test_bootstrap_quiet_false_without_pdk(monkeypatch):
     """No PDK discoverable -> False, no exception, no noise."""
-    gen = _make_generator(None)
+    gen = _make_generator()
     monkeypatch.setattr(h, "_discover_path_var", lambda name: None)
     assert gen._bootstrap_sg13g2_pcells() is False
 
@@ -202,8 +200,8 @@ _UNIT_UM = {"METRIC": h.GDSGenerator.METER_TO_UM,
 
 def _tv2_landing_um(gen, k):
     """The landing a k x k TopVia2 array draws: the top of k's interval."""
-    p = gen.PDK_VIA_PARAMS["TV2"]
-    return k * (p["size"] + p["sep"]) - p["sep"] + 2 * p["enc"]
+    p = gen.via_rules.vias["TV2"]
+    return k * (p.size + p.space) - p.space + 2 * p.enclosure
 
 
 def _cut_boxes(gen, layer_name):
@@ -213,7 +211,7 @@ def _cut_boxes(gen, layer_name):
 
 
 def _via_generator(pcells, units="METRIC"):
-    gen = _make_generator(None, units, _TOP_SPAN)
+    gen = _make_generator(units=units, stackup=_TOP_SPAN)
     if pcells and not gen._pcells_available:
         pytest.skip("SG13_dev via_stack PCell not available")
     gen._pcells_available = pcells
@@ -225,11 +223,25 @@ def _via_generator(pcells, units="METRIC"):
 def test_via_count_at_landing_and_one_dbu_above(units, k):
     """A pad equal to the k x k landing gives k; one dbu more gives k+1,
     whichever unit the HYP length arrives in."""
-    gen = _make_generator(None, units)
+    gen = _make_generator(units=units)
     landing = _tv2_landing_um(gen, k)
     for pad_um, want in ((landing, k), (landing + gen.layout.dbu, k + 1)):
         target = gen._to_um(pad_um / _UNIT_UM[units])
         assert gen._calculate_via_array(target, "TV2") == want
+
+
+@pytest.mark.parametrize("pcells", [False, True])
+def test_a_board_without_a_stackup_keeps_its_vias(pcells):
+    """The order of the metals then comes from the PDK, top first. The
+    via_stack cell, asked for its two ends the wrong way round, draws
+    nothing."""
+    gen = _make_generator()
+    if pcells and not gen._pcells_available:
+        pytest.skip("SG13_dev via_stack PCell not available")
+    gen._pcells_available = pcells
+    via, padstack = _via_and_padstack(1.0, ("Metal5", "Metal4"))
+    assert gen.add_via(via, padstack) is True
+    assert len(_cut_boxes(gen, "Via4")) == 9
 
 
 @pytest.mark.parametrize("pcells", [False, True])

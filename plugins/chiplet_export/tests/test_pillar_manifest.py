@@ -32,7 +32,7 @@ if str(PLUGIN_ROOT.parent) not in sys.path:
 import hyp_to_gds as h  # noqa: E402
 from chiplet_export.tests.test_hyp_to_gds_decoupling import (  # noqa: E402
     MIXED_HYP, _write_pin_list)
-from chiplet_export.tests.conftest import use_sibling_checkouts  # noqa: E402
+from chiplet_export.tests.conftest import VIA_RULES, use_sibling_checkouts  # noqa: E402
 
 # Bump generation asserts real sibling-PDK content (bump_mirror in the
 # interposer PDK, method geometry in the interconnect manifest). On a lone
@@ -284,7 +284,7 @@ def test_complete_manifest_reuses_interposer_frame_origin(tmp_path):
     left must NOT shift manifest positions. Both sidecars carry identical
     pillars; assembly_gds names each GDS."""
     gen = h.GDSGenerator(
-        h.LayerMap(h._find_default_lyp()), "TOP", "METRIC", [], None)
+        h.LayerMap(h._find_default_lyp()), "TOP", "METRIC", [], via_rules=VIA_RULES)
 
     def _pad(ref, x, y):
         return {"ref": ref, "io_class": "wire_bond", "x_um": float(x),

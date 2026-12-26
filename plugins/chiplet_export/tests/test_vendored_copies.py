@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Gate the vendored reader copy against the commit ``VENDORED.md`` declares.
+"""Gate the vendored reader copy against chiplet-spec's bytes.
 
 A provenance file nobody enforces is a claim, not a property: it stays true only
 until the first person edits the copy in place, and it is precisely then that it
@@ -8,13 +8,15 @@ the check is what fails.
 
 Two questions, deliberately separate:
 
-* the local copy is the pinned bytes (always runs, no sibling repo needed);
-* the pin names a commit whose blob IS those bytes (runs where chiplet-spec is
-  checked out, and reads the COMMIT, not the working tree).
+* the local copy is the recorded bytes (always runs, no sibling repo needed);
+* chiplet-spec's blob IS those bytes (runs where chiplet-spec is checked out,
+  and reads a COMMIT, not the working tree).
 
-Under a tiered runner the second one binds the pin to the export: chiplet-spec
-there is the pinned commit, one deep, and a constant naming another one fails
-(``spec_blob_at_pin`` in conftest.py). On a host it reads the commit's blob
+Under a tiered runner the second one binds the copy to the export: it reads
+the staged chiplet-spec, one commit deep, whichever commit that is, so a spec
+move that leaves the copied bytes alone passes and one that changes them fails
+(``check_spec_carries`` in conftest.py, which also says when the recorded
+commit is read there). On a host it reads the recorded commit's blob
 rather than the checkout's current file on purpose. A sibling checkout parked on
 a feature branch is not evidence that this copy drifted, and a gate that goes
 red for that reason trains people to ignore it. Drift that matters is a decision
@@ -33,7 +35,7 @@ import sys
 
 import pytest
 
-from .conftest import SPEC_SOURCE, chiplet_spec_pin, spec_blob_at_pin, spec_root
+from .conftest import SPEC_SOURCE, check_spec_carries, chiplet_spec_pin
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_ROOT = os.path.dirname(HERE)
@@ -66,20 +68,13 @@ def test_the_reader_copy_is_unmodified():
 
 
 @pytest.mark.needs_sibling_sources
-def test_the_pinned_commit_really_carries_those_bytes():
-    """The pin names a real commit, and that commit's blob is what we vendored.
+def test_spec_carries_the_reader_bytes():
+    """chiplet-spec's reader is what we vendored (``check_spec_carries``).
 
     Without this the sha256 above only says the copy did not change since
     somebody typed it, which is true of a copy of anything.
     """
-    root = spec_root()
-    if root is None:
-        pytest.skip("chiplet-spec checkout not found (set CHIPLET_SPEC_ROOT)")
-    blob = spec_blob_at_pin(root, READER_COMMIT, READER_UPSTREAM)
-    assert _sha256(blob) == READER_SHA256, (
-        "chiplet-spec %s:%s does not hash to the pinned sha256. The pin names "
-        "the wrong commit, or the copy came from somewhere else."
-        % (READER_COMMIT, READER_UPSTREAM))
+    check_spec_carries(READER_COMMIT, READER_UPSTREAM, sha256=READER_SHA256)
 
 
 def _vendored_md():
@@ -120,12 +115,19 @@ def test_vendored_md_states_what_the_copy_holds(tmp_path):
                    for member, minor in members.items())
     assert since == [("solder_bump", "1.1")], (
         "MEMBER_SINCE is now %s; restate its VENDORED.md rule" % since)
+    assert copy.KNOWN_ORIENTATIONS == ("face_up", "flip_chip"), (
+        "KNOWN_ORIENTATIONS is now %s; restate its VENDORED.md rule"
+        % (copy.KNOWN_ORIENTATIONS,))
     stated = [
         "sha256 `%s`,\nreader release %s." % (READER_SHA256, copy.__version__),
         "What this copy holds the plugin to, at %s:" % copy.__version__,
         "A document of format `%s` or below" % max(copy.ACCEPTED_FORMAT_VERSIONS),
         "`SUPPORTED_FORMAT_VERSION` is `%s`." % copy.SUPPORTED_FORMAT_VERSION,
         "today only `solder_bump`, since 1.1",
+        "The plugin refuses such a value itself, against the copy's "
+        "`KNOWN_ORIENTATIONS`:",
+        "a run with `--update-chiplet-file` refuses it before it writes any "
+        "layout, sidecar or `.chiplet`.",
     ]
     missing = [line for line in stated if line not in text]
     assert not missing, "VENDORED.md does not state %s" % missing
@@ -362,3 +364,4 @@ def test_the_frontier_rule_catches_both_ways_of_being_wrong():
     assert frontier_verdict({"a"}, {"a"}, "1.3.0", "1.3.1") is None
     # The complaint has to say WHICH document moved, or it cannot be acted on.
     assert "b" in frontier_verdict({"a", "b"}, {"a"}, "1.3.0", "1.3.1")
+

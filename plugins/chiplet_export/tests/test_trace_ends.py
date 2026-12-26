@@ -25,6 +25,8 @@ import hyp_to_gds as _h  # noqa: E402
 from hyp_to_gds import (GDSGenerator, LayerMap, TraceSegment,  # noqa: E402
                         TrackEndRefused, refuse_touching_nets)
 
+from .conftest import VIA_RULES  # noqa: E402
+
 LYP_PATH = Path(os.environ.get("INTERPOSER_LYP", _h._find_default_lyp()))
 # Every case draws with the interposer PDK's .lyp, a sibling tree.
 pytestmark = pytest.mark.needs_sibling_sources
@@ -41,7 +43,7 @@ def _require_lyp():
 
 
 def _generator(**kwargs):
-    return GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], None,
+    return GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], via_rules=VIA_RULES,
                         **kwargs)
 
 

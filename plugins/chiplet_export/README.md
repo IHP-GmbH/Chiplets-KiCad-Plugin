@@ -137,7 +137,8 @@ during the DRC does not undo it; the log says when the `.chiplet` was
 replaced. The `.hyp`, the GDS layouts under `layout/`, the die GDS
 bundled under `chiplets/<ref>/`, the DRC output under `reports/` and
 `MANIFEST.md` are not protected this way: a failed run can still
-overwrite them.
+overwrite them. When it leaves a layout from an earlier export in the
+folder, the export says so and names that file.
 
 Tick what you additionally want produced:
 
@@ -167,9 +168,31 @@ KLayout deck by that margin, never the other way round, and the deck on
 the GDS is the judge. Where two nets' tracks touch on one layer, which on
 a board that passes its own clearance check means a square end, the export
 refuses and names each place, since merged metal is a short no spacing
-rule reports; widen that clearance. An end that reaches another net's pad,
-via or die metal is not checked here: the export runs no LVS, so that is
+rule reports; widen that clearance. An end that reaches another net's pad
+or die metal is not checked here: the export runs no LVS, so that is
 left to an LVS on the GDS. A bend keeps its mitred corner.
+
+The metal of a via can also be larger in the GDS than its pad on the board:
+it encloses whole cuts, and a large Via4 array is wider than it is high. A
+via also has metal on every layer between its ends. Before anything is
+written, the export holds that metal against the tracks, pads and vias of
+every other net, and refuses where it touches one or is closer than the
+interposer PDK's minimum space. It names each via, the other net and the
+layer. A pad, or the plate of a capacitor, has the net of its pin on that
+metal or, without one, of the copper on it; metal that none of these names
+is not checked. Metal without a net is not held against other metal without
+one: where a via joins such pieces, the export goes on and a warning gives
+their number and the first place. The wider space the PDK asks of wide metal
+is not checked either. Earlier versions did not check this and could write
+such a short. An LVS on the GDS shows it; a DRC does not, because the merged
+metal is one shape.
+
+One case stays out of its sight, because KiCad hides it: while KiCad loads a
+board, it gives all copper that touches the net of the pads in it, and
+leaves the nets alone only where pads of two nets meet. A loose piece of
+track of another net that touches a via is therefore already part of the
+via's net when the export reads the board. Where both nets reach a pad
+through that copper, they keep their names and the export refuses.
 
 Machine-readable sidecars land next to each generated GDS:
 
@@ -193,9 +216,46 @@ Machine-readable sidecars land next to each generated GDS:
   connection method in the run, Cu pillar and solder bump alike (the file
   name is historical): per-method parameters, per-device results, so
   warn-and-continue violations survive past the dialog log.
+- `<board>_via_check.json` (schema `adk-via-check`, version `1.1.0`): what
+  the check of the vias against the other nets covered. `vias_checked` is
+  the number of vias and `space_not_stated` the metals for which the
+  interposer PDK states no minimum space. `not_judged` lists what could not
+  be judged, each reason with a count and the first place:
+  `metal_without_net` (vias whose metal joins other metal without a net),
+  `net_given_on_loading` (tracks and vias without a net in the board file
+  that have one after loading) and `pad_not_named` (pieces of pad metal whose
+  net nothing names, counted per layer). `board_file` says
+  whether the board was held against its file (see *The board and its file*)
+  and for how many pieces that was not possible. `judged` and `layout`
+  hold the SHA-256 of the input and of the interposer GDS, so a file from an
+  earlier export can be told apart. Every successful export writes it, also
+  one without vias; a refused export writes none.
 
-Readers of both manifests exact-match the `version` string; producer and
-readers are bumped together.
+Readers of the two manifests and of the via check report exact-match the
+`version` string; producer and readers are bumped together.
+
+### The board and its file
+
+KiCad changes two things while it loads a board, without a word. A via that
+lists only some of the copper layers but is not marked `blind`, `buried` or
+`micro` becomes a via through all of them. And a track or via that touches
+metal of another net, but reaches no pad of its own, takes that net. The
+layout would then hold a via that is too deep, or a short that no check can
+see. So the export reads the board file too and refuses both.
+
+A piece is found again by its id. If the file cannot be read, or a piece has no
+id that is in the file once, the export goes on without the comparison. The
+via check report says so, and `chiplet-export` prints a warning.
+
+Once the board is saved in KiCad, the file holds the change and the export
+can no longer tell. Then only the check of the vias against the other nets
+can still catch a short.
+
+In the KiCad window, an unsaved edit of a net looks the same as a change KiCad
+made. The export refuses it too, and the message says what to do in each case.
+
+The export does not look for unconnected nets. Run KiCad's DRC on the board
+first, and the assembly LVS on the exported layout.
 
 ### Metal density fill
 
@@ -368,6 +428,12 @@ technology is not `intm4tm2`, are refused (`CARRIER_UNSUPPORTED_TECHNOLOGY`):
 pads and connections still land on IntM4TM2's TopMetal2. Without the PDK, or with a descriptor that does not
 give that key as a number, the export is refused before anything is
 written, and the message names `INTERPOSER_PDK_ROOT` and the key.
+
+The via sizes, spaces and enclosures come from the interposer PDK too, from the
+file its DRC decks read
+(`libs.tech/klayout/tech/drc/rule_decks/interposer_tech_default.json`). There
+are no built-in values. The export is refused when a rule is missing, and when
+the SG13G2 `via_stack` cell draws cuts that do not follow these rules.
 
 ### Pipeline options
 
@@ -759,6 +825,11 @@ plugins/chiplet_export/
 │                              .pillars.json sidecars)
 ├── die_outline_gds.py         Die outline read from each die's GDS
 │                              (worker side, klayout.db)
+├── carrier_devices.py         Cells of the carrier's devices, drawn by the
+│                              package's own library, and their geometry
+│                              (starts a child of its own, klayout.db)
+├── carrier_record.py          The drawn devices of a carrier, checked before
+│                              the export places them (--carrier-devices)
 ├── die_layouts.py             Full die layouts sidecar and frame check
 │                              (worker side, --die-layouts)
 ├── technology_overlay.py      Technology ids from the System .chiplet

@@ -46,12 +46,14 @@ ROUTED_FLAG = "--routed-geometry"
 if str(PLUGIN_ROOT.parent) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT.parent))
 
+from chiplet_export.pipeline.export_source import BoardSource  # noqa: E402
 from chiplet_export.pipeline.orchestrator import (  # noqa: E402
     ExportOptions, run_export, describe_assembly_drc,
 )
 from chiplet_export.pipeline.export_exit import (  # noqa: E402
     EXIT_BOARD, EXIT_TABLE_HELP, export_exit,
 )
+from chiplet_export.carrier_entries import FINALIZER  # noqa: E402
 
 
 #: The full CLI reference; the epilog names it.
@@ -60,7 +62,7 @@ REFERENCE = PLUGIN_ROOT / "CLI.md"
 
 def _build_parser():
     parser = argparse.ArgumentParser(
-        prog="chiplet-export",
+        prog=FINALIZER,
         description="Export a chiplet assembly headless (board -> .chiplet + "
                     ".hyp + GDS + assembly DRC).",
         epilog="%s\n\nreference: %s" % (EXIT_TABLE_HELP, REFERENCE),
@@ -172,14 +174,29 @@ def _build_parser():
              "file does not match the contract. Empty = each die's layout is "
              "its GDS_FILE.",
     )
+    parser.add_argument(
+        "--carrier-devices", default="", metavar="RECORD",
+        help="the record of packaging-flow device-geometry for the carrier "
+             "devices of the .chiplet; needs --carrier-cells",
+    )
+    parser.add_argument(
+        "--carrier-cells", default="", metavar="GDS",
+        help="the cells that device-geometry wrote with --cells-out; they are "
+             "placed as they are",
+    )
     return parser
 
 
 def _check_routed_args(parser, args):
     """The routed flags come together, and only with --routed-geometry."""
+    if bool(args.carrier_devices) != bool(args.carrier_cells):
+        parser.error("--carrier-devices and --carrier-cells are given together "
+                     "or not at all")
     if not args.routed_geometry:
-        stray = [flag for flag, value in (("--name", args.name),
-                                          ("--io-pads", args.io_pads)) if value]
+        stray = [flag for flag, value in (
+            ("--name", args.name), ("--io-pads", args.io_pads),
+            ("--carrier-devices", args.carrier_devices),
+            ("--carrier-cells", args.carrier_cells)) if value]
         if stray:
             parser.error("%s only with %s" % (" and ".join(stray), ROUTED_FLAG))
         return
@@ -260,7 +277,7 @@ def main(argv=None):
             "  The file exists but pcbnew returned no board. It may be from an "
             "incompatible KiCad version, or corrupt.\n" % board_path)
         return EXIT_BOARD
-    return _export(board, args, output_dir)
+    return _export(BoardSource(board, just_loaded=True), args, output_dir)
 
 
 def _main_routed(args):
@@ -273,7 +290,9 @@ def _main_routed(args):
         if code is not None:
             return code
     for label, path in (("die layouts sidecar", args.die_layouts),
-                        ("export report", args.export_report)):
+                        ("export report", args.export_report),
+                        ("carrier devices record", args.carrier_devices),
+                        ("carrier cells file", args.carrier_cells)):
         if path:
             code = _missing(label, path)
             if code is not None:
@@ -289,7 +308,7 @@ def _main_routed(args):
     return _export(source, args, output_dir)
 
 
-def _export(board_or_source, args, output_dir):
+def _export(source, args, output_dir):
     options = ExportOptions(
         output_dir=output_dir,
         emit_chiplet=True,
@@ -314,6 +333,10 @@ def _export(board_or_source, args, output_dir):
                        if args.export_report else ""),
         die_layouts_json=(str(Path(args.die_layouts).absolute())
                           if args.die_layouts else ""),
+        carrier_devices_json=(str(Path(args.carrier_devices).absolute())
+                              if args.carrier_devices else ""),
+        carrier_cells_gds=(str(Path(args.carrier_cells).absolute())
+                           if args.carrier_cells else ""),
     )
 
     def on_log(line):
@@ -321,7 +344,7 @@ def _export(board_or_source, args, output_dir):
         if line:
             print("  | %s" % line)
 
-    result = run_export(board_or_source, options, str(PLUGIN_ROOT), on_log=on_log)
+    result = run_export(source, options, str(PLUGIN_ROOT), on_log=on_log)
 
     print()
     print("exit_code:           %d" % result.exit_code)

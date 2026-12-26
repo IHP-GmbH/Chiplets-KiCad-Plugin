@@ -27,7 +27,9 @@ if str(PLUGIN_ROOT.parent) not in sys.path:
 
 from chiplet_export.carrier_profile import (  # noqa: E402
     FabParamsRefused, method_fab_params)
+from chiplet_export import board_file  # noqa: E402
 from chiplet_export.pipeline import orchestrator  # noqa: E402
+from chiplet_export.pipeline.export_source import BoardSource  # noqa: E402
 from chiplet_export.pipeline.orchestrator import (  # noqa: E402
     DEFAULT_INTERPOSER_ADAPTER,
     DEFAULT_INTERCONNECT_ADAPTER,
@@ -1414,6 +1416,18 @@ def test_preflight_empty_snapshot_suppresses_a_second_manifest_read(
         str(chiplet), methods_db={}) == {}
 
 
+
+def _carrier_entries_run(path):
+    """What the worker's carrier_entries.py says about ``path``, as a run."""
+    import contextlib
+    import io
+    from chiplet_export import carrier_entries
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = carrier_entries.main([path])
+    return types.SimpleNamespace(exit_code=code, cancelled=False, timed_out=False,
+                                 stdout=out.getvalue(), stderr=err.getvalue())
+
 def _install_run_export_fakes(monkeypatch, writer_probe=None,
                               validation_probe=None, chiplet_body=None,
                               die_connections=None, layout_worker=None):
@@ -1493,6 +1507,10 @@ def _install_run_export_fakes(monkeypatch, writer_probe=None,
     calls = []
 
     def run_async(command, **_kwargs):
+        if command[1].endswith(orchestrator.CARRIER_ENTRIES_SCRIPT):
+            # The export's carrier device check, answered by the real
+            # carrier_entries.main on the file, not by a stand-in.
+            return _carrier_entries_run(command[2])
         calls.append(command)
         seams["runner_envs"].append(_kwargs.get("env"))
         if "--complete-output" in command:
@@ -1865,6 +1883,76 @@ def _install_staged_finalize_fakes(monkeypatch, **kwargs):
     return installed
 
 
+def test_the_via_check_report_is_filed_and_listed(tmp_path, monkeypatch):
+    layout = _layout_worker()
+
+    def worker(command):
+        folder = tmp_path / "out" / "layout"
+        (folder / "demo_via_check.json").write_text("{}", encoding="utf-8")
+        return layout(command)
+
+    outputs_manifest = orchestrator._write_outputs_manifest
+    _install_staged_finalize_fakes(monkeypatch, layout_worker=worker)
+    monkeypatch.setattr(orchestrator, "_write_outputs_manifest",
+                        outputs_manifest)
+    result = orchestrator.run_export(
+        _RunExportBoard(), _staged_finalize_options(tmp_path), "/unused/plugin")
+    assert not result.error
+    report = tmp_path / "out" / "reports" / "demo_via_check.json"
+    assert result.via_check_path == str(report)
+    assert report.read_text(encoding="utf-8") == "{}"
+    assert not (tmp_path / "out" / "layout" / "demo_via_check.json").exists()
+    manifest = (tmp_path / "out" / "MANIFEST.md").read_text(encoding="utf-8")
+    assert "- [x] `reports/demo_via_check.json`" in manifest
+
+
+def _run_with_board_file(tmp_path, monkeypatch, compare, board=None):
+    """An export whose board file check is ``compare``."""
+    logs, handed = [], {}
+    layout = _layout_worker()
+
+    def worker(command):
+        path = command[command.index("--board-check") + 1]
+        handed.update(json.loads(Path(path).read_text(encoding="utf-8")))
+        return layout(command)
+    calls, _seams = _install_staged_finalize_fakes(
+        monkeypatch, layout_worker=worker)
+    monkeypatch.setattr(board_file, "compare", compare)
+    result = orchestrator.run_export(
+        board or _RunExportBoard(), _staged_finalize_options(tmp_path),
+        "/unused/plugin", on_log=logs.append)
+    return result, logs, handed, calls
+
+
+def test_a_board_that_is_not_its_file_is_refused_before_any_output(
+        tmp_path, monkeypatch):
+    def compare(_board, *, just_loaded):
+        raise board_file.BoardFileRefused("The via of net A ...")
+    result, _logs, _handed, calls = _run_with_board_file(
+        tmp_path, monkeypatch, compare)
+    assert result.error == "The via of net A ..."
+    assert calls == [] and not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("just_loaded", [False, True])
+def test_what_the_board_file_check_left_open_is_logged_and_handed_on(
+        tmp_path, monkeypatch, just_loaded):
+    found = board_file.Compared("board_file_not_read", warning="Warning: w")
+    asked = []
+
+    def compare(_board, *, just_loaded):
+        asked.append(just_loaded)
+        return found
+    board = (BoardSource(_RunExportBoard(), just_loaded=True) if just_loaded
+             else None)
+    result, logs, handed, _calls = _run_with_board_file(
+        tmp_path, monkeypatch, compare, board)
+    assert not result.error
+    assert logs.count("Warning: w") == 1
+    assert handed == found.report()
+    assert asked == [just_loaded]
+
+
 def _previous_export(tmp_path, mode=0o640):
     """An earlier export's canonical .chiplet, digest sidecar and mode."""
     from chiplet_export.pipeline import chiplet_merge
@@ -1988,9 +2076,9 @@ def test_failed_worker_leaves_the_existing_canonical_chiplet_as_it_was(
         tmp_path, monkeypatch, finalized):
     """A failed re-export must not cost the user the .chiplet they had.
 
-    The worker can fail after its own write has landed (an orientation error,
-    no devices loaded, the complete GDS write), so both cases are covered, and
-    the notice must not claim which one happened.
+    The worker can fail before its write lands, or after it (no devices
+    loaded, the complete GDS write), so both cases are covered, and the
+    notice must not claim which one happened.
     """
     canonical, sidecar = _previous_export(tmp_path)
     before = _file_state(canonical, sidecar)
@@ -2021,6 +2109,91 @@ def test_failed_worker_leaves_the_existing_canonical_chiplet_as_it_was(
     # The worker's own errors name the file it was handed, so the notice has
     # to name it too, or the two cannot be connected.
     assert str(seen["handed"]) in notices[0]
+
+
+OLDER_LAYOUT = ("The folder still holds a layout from an earlier export: %s. "
+                "It does not show this board as it is now.")
+
+
+def _older_layout_lines(tmp_path, monkeypatch, *, older=("interposer",),
+                        worker=None, refuse_first=False, raises=None,
+                        **fakes):
+    """The lines about an older layout that one run over ``older`` logs."""
+    layout = tmp_path / "out" / "layout"
+    layout.mkdir(parents=True)
+    for kind in older:
+        path = layout / ("demo_%s.gds" % kind)
+        path.write_bytes(b"older")
+        os.utime(path, (1, 1))
+    _install_staged_finalize_fakes(
+        monkeypatch, chiplet_body=_STAGED_CHIPLET,
+        layout_worker=worker or _layout_worker(exit_code=1), **fakes)
+    if refuse_first:
+        def refuse(*_a, **_kw):
+            raise ValueError("no such net")
+        monkeypatch.setattr(
+            sys.modules["chiplet_export.writers.chiplet_writer"],
+            "preflight_carriers", refuse)
+    logs = []
+
+    def export():
+        return orchestrator.run_export(
+            _RunExportBoard(), _staged_finalize_options(tmp_path),
+            "/unused/plugin", on_log=logs.append)
+
+    if raises is None:
+        assert bool(export().error) == refuse_first
+    else:
+        with pytest.raises(raises):
+            export()
+    return [line for line in logs if "earlier export:" in line]
+
+
+@pytest.mark.parametrize("refuse_first", [True, False],
+                         ids=["before-the-worker", "by-the-worker"])
+@pytest.mark.parametrize("older, named", [
+    (("interposer", "complete"), "interposer"), (("complete",), "complete")])
+def test_a_refused_export_names_the_older_layout(
+        tmp_path, monkeypatch, refuse_first, older, named):
+    path = tmp_path / "out" / "layout" / ("demo_%s.gds" % named)
+    assert _older_layout_lines(
+        tmp_path, monkeypatch, older=older,
+        refuse_first=refuse_first) == [OLDER_LAYOUT % path]
+
+
+def test_a_refusal_that_raises_names_the_older_layout(tmp_path, monkeypatch):
+    def unknown_method(*_a, **_kw):
+        raise ValueError("unknown connection method")
+
+    path = tmp_path / "out" / "layout" / "demo_interposer.gds"
+    assert _older_layout_lines(
+        tmp_path, monkeypatch, raises=ValueError,
+        validation_probe=unknown_method) == [OLDER_LAYOUT % path]
+
+
+def test_a_refused_export_into_a_folder_without_a_layout_names_none(
+        tmp_path, monkeypatch):
+    assert _older_layout_lines(tmp_path, monkeypatch, older=()) == []
+
+
+@pytest.mark.parametrize("exit_code, cancelled", [(0, False), (1, True)],
+                         ids=["succeeded", "cancelled"])
+def test_only_a_refused_export_names_an_older_layout(
+        tmp_path, monkeypatch, exit_code, cancelled):
+    assert _older_layout_lines(
+        tmp_path, monkeypatch,
+        worker=_layout_worker(exit_code=exit_code, cancelled=cancelled)) == []
+
+
+def test_a_layout_the_failed_run_wrote_is_not_called_older(
+        tmp_path, monkeypatch):
+    """The same size and the same file on disk: only the time tells."""
+    def worker(command):
+        (tmp_path / "out" / "layout" / "demo_interposer.gds").write_bytes(
+            b"newer")
+        return _layout_worker(exit_code=1)(command)
+
+    assert _older_layout_lines(tmp_path, monkeypatch, worker=worker) == []
 
 
 def test_failed_worker_never_creates_a_canonical_chiplet(tmp_path,

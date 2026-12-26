@@ -37,10 +37,12 @@ try:
 except ImportError:  # Standalone worker script.
     from layer_map import CARRIER_TECHNOLOGY
 
-#: Fields of a technology entry that hold a resource path (the chiplet-spec
-#: technology definition is a closed set; the other two are description and
-#: dbu).
+#: Fields of a technology entry that hold a resource path.
 PATH_FIELDS = ("layer_properties", "stackup")
+#: Every field chiplet-spec's technology definition has at the vendored
+#: reader's format; the definition is a closed set.
+KNOWN_FIELDS = PATH_FIELDS + ("description", "dbu", "package_revision")
+
 
 class TechnologyRefused(Exception):
     """The System .chiplet cannot supply the exported document's technologies.
@@ -134,6 +136,11 @@ def plan(document, system, pads=()):
     if offenders:
         raise TechnologyRefused(offenders)
     return bindings, technologies
+
+
+def has_unknown_fields(technologies):
+    """Whether an entry has a field that this plugin's format does not have."""
+    return any(set(entry) - set(KNOWN_FIELDS) for entry in technologies.values())
 
 
 def _put(mapping, key, value, after):

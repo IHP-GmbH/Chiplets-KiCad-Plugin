@@ -33,12 +33,12 @@ import sys
 
 import pytest
 
-from .conftest import chiplet_spec_pin, spec_blob_at_pin, spec_root
+from .conftest import chiplet_spec_pin, spec_blob, spec_root
 from .routed_t03_stage import stage
 
 from chiplet_export import routed_document
 
-#: The helper's files, from the pinned chiplet-spec, as the package needs them
+#: The helper's files, from the chiplet-spec the copies are held to, as the package needs them
 #: to import and to find its schema.
 HELPER_MODULES = ("__init__.py", "routed_geometry.py", "die_contract.py",
                   "supply_domains.py")
@@ -58,8 +58,8 @@ def helper(tmp_path_factory):
     (package / "schemas").mkdir(parents=True)
     for name in HELPER_MODULES:
         (package / name).write_bytes(
-            spec_blob_at_pin(root, commit, "%s/%s" % (upstream, name)))
-    (package / SCHEMA_FILE).write_bytes(spec_blob_at_pin(root, commit, SCHEMA_FILE))
+            spec_blob(root, commit, "%s/%s" % (upstream, name)))
+    (package / SCHEMA_FILE).write_bytes(spec_blob(root, commit, SCHEMA_FILE))
     # Same version policy on both sides: the helper's package is the vendored one.
     assert hashlib.sha256((package / "__init__.py").read_bytes()).hexdigest() \
         == digests["__init__.py"]

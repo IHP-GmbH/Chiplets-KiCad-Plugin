@@ -32,6 +32,8 @@ sys.path.insert(0, str(REPO))
 import hyp_to_gds as _h  # noqa: E402
 from hyp_to_gds import GDSGenerator, LayerMap, TraceArc  # noqa: E402
 
+from .conftest import VIA_RULES  # noqa: E402
+
 LYP_PATH = Path(os.environ.get("INTERPOSER_LYP", _h._find_default_lyp()))
 # The generator is built from the interposer PDK's .lyp, a sibling tree.
 pytestmark = pytest.mark.needs_sibling_sources
@@ -48,7 +50,7 @@ def _require_lyp():
 
 @pytest.fixture
 def metric():
-    return GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], None)
+    return GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], via_rules=VIA_RULES)
 
 
 def _kicad_arc(start_deg, sweep_deg, cx=200.0, cy=-120.0, r=R_UM):
@@ -153,7 +155,7 @@ def test_an_english_record_is_counter_clockwise_in_its_own_frame():
     arc from (1, 0) to (0, -1) about the origin is (-1/sqrt 2, 1/sqrt 2) in
     the file, so (-1/sqrt 2, -1/sqrt 2) after the mirror.
     """
-    english = GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "ENGLISH", [], None)
+    english = GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "ENGLISH", [], via_rules=VIA_RULES)
     inch = 1.0 / english.INCH_TO_UM
     r = R_UM * inch
     arc = TraceArc(net_name="N", x1=r, y1=0.0, x2=0.0, y2=-r, xc=0.0, yc=0.0,

@@ -1,0 +1,32 @@
+{
+  "schema": "technology-package",
+  "schema_version": "1.3",
+  "id": "testcarrier",
+  "roles": ["carrier"],
+  "revision": "test",
+  "dbu_um": 0.001,
+  "manufacturing_grid_um": 0.005,
+  "layer_properties": {"lyp": "layers.lyp", "lyt": "layers.lyt"},
+  "carrier_devices": {
+    "plate": {
+      "pcell": {"library": "TestDevices", "cell": "Plate", "fixed": {"sizing": "asked"}},
+      "terminals": {"TOP": {"layer": "Mb"}, "BOTTOM": {"layer": "Ma"}},
+      "params": {"w": {"unit": "um", "default": 4}, "l": {"unit": "um", "default": 4}}
+    },
+    "strip": {
+      "pcell": {"library": "TestDevices", "cell": "Strip"},
+      "terminals": {"P": {"layer": "Ma"}, "N": {"layer": "Ma"}},
+      "params": {"w": {"unit": "um", "default": 4}, "l": {"unit": "um", "default": 4}}
+    },
+    "coil": {
+      "pcell": {"library": "TestDevices", "cell": "Coil"},
+      "terminals": {"A": {"layer": "Mb"}},
+      "params": {"turns": {"unit": "count", "default": 1}}
+    },
+    "fickle": {
+      "pcell": {"library": "TestDevices", "cell": "Fickle"},
+      "terminals": {"A": {"layer": "Ma"}},
+      "params": {"w": {"unit": "um", "default": 9}}
+    }
+  }
+}

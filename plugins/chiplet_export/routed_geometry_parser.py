@@ -68,6 +68,8 @@ class RoutedGeometryParser:
         #: {ref: (x, y)} each device's origin in micrometres as the document
         #: writes it: what the .chiplet's die positions are finalized from.
         self.device_origins_um: Dict[str, Tuple[float, float]] = {}
+        #: {the planner's name of a net, as the I/O pads give it: the board's}.
+        self.board_net_names: Dict[str, str] = {}
 
     def parse(self) -> None:
         on_warn = lambda note: print(f"Warning: {note}", file=sys.stderr)  # noqa: E731
@@ -100,6 +102,7 @@ class RoutedGeometryParser:
         stacks: Dict[Tuple, int] = {}
         for net in sorted(doc["nets"], key=lambda n: n["board_name"]):
             name = net["board_name"]
+            self.board_net_names[net["name"]] = name
             for seg in net["segments"]:
                 self.segments.append(TraceSegment(
                     net_name=name, x1=seg["x0"] * m, y1=seg["y0"] * m,

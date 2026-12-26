@@ -27,6 +27,8 @@ from hyp_to_gds import (  # noqa: E402
     _compute_fill_coverage, _filler_layers, _insert_metal_fill,
 )
 
+from .conftest import VIA_RULES  # noqa: E402
+
 LYP_PATH = Path(os.environ.get("INTERPOSER_LYP", _h._find_default_lyp() or ""))
 
 
@@ -38,7 +40,7 @@ def lyp():
 
 
 def _gen(lyp_path):
-    return GDSGenerator(LayerMap(lyp_path), "INTERPOSER", "METRIC", [], None)
+    return GDSGenerator(LayerMap(lyp_path), "INTERPOSER", "METRIC", [], via_rules=VIA_RULES)
 
 
 # --------------------------------------------------------------------------

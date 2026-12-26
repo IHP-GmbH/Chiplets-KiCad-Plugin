@@ -643,7 +643,11 @@ def test_the_hyp_does_not_depend_on_the_flag(tmp_path):
         hyp_off).hexdigest()
 
     def same(record, base):
-        return [arg.replace(str(base), "BASE") for arg in record["argv"][1:]]
+        argv = [arg.replace(str(base), "BASE") for arg in record["argv"][1:]]
+        # Each export hands this one over in its own temporary folder.
+        at = argv.index("--board-check") + 1
+        argv[at] = Path(argv[at]).name
+        return argv
 
     tail = same(on, base_on)
     assert "--die-layouts" not in same(off, base_off)

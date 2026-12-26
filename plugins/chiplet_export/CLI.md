@@ -22,7 +22,8 @@ chiplet-export --board BOARD --output-dir DIR
                [--seal-ring] [--system-chiplet CHIPLET]
                [--nofill-regions JSON] [--die-layouts JSON]
 chiplet-export --board BOARD --output-dir DIR --system-chiplet CHIPLET
-               --routed-geometry JSON --name NAME --io-pads JSON [...]
+               --routed-geometry JSON --name NAME --io-pads JSON
+               [--carrier-devices RECORD --carrier-cells GDS] [...]
 ```
 
 `chiplet-export` is `chiplet_export_cli.py` (next to this file) run under a
@@ -67,6 +68,8 @@ written: the worker reads the document.
 | `--nofill-regions` | path | extracted from the board | Sidecar JSON of no-fill keep-outs. Empty: read from the board's `NoMetFiller` and `<metal>.nofill` layers. |
 | `--export-report` | path | none | The report interposer-pnr `export` wrote with the board. Required when a carrier pad export drew (from `chiplet_carrier`, or carrying `IO_PAD_ID`) links a sheet symbol: a board drawn against a sheet, or a draft updated from its draft sheet. A board drawn by hand from its own sheet, its carrier pads from another library and without `IO_PAD_ID`, needs none. The io_pad nets of the draft and the io_pads sidecar take the planner's names from its `round_trip` when the board follows a sheet. Refused with exit 1 and nothing written when it is not an export report, when its round_trip is newer than the vendored reader (update the plugin), when it was written for a board with other carrier references, when it describes a board that follows a sheet and no carrier links a symbol, or when a carrier's net is in neither of its maps (interposer-pnr's rules, vendored in `vendor/round_trip_names.py`); a missing file exits 2. A board follows a sheet when its report says so (round_trip version 3 or 5, or version 6 listing the `sheet` feature); a feature the vendored reader does not know is ignored, never refused, since a feature only adds a block and never renames a net. A carrier pad from `chiplet_carrier` or carrying `IO_PAD_ID` is read by its `IO_PAD_ID`, never by its reference. Never guessed from the board's path. |
 | `--die-layouts` | path | none | Sidecar JSON naming, per die reference, its full layout (an absolute path) and the die contract's `top_cell` and `bbox_um`. The `.chiplet` then gives that die the full layout and that top cell, and a `metadata` entry: `assembly_view: abstract` and `assembly_view_layout`, the path of the abstract its `GDS_FILE` names, relative to the `.chiplet`'s folder. The complete GDS, its boundary and the `.hyp` keep the abstract. Refused with exit 1 and nothing written when an entry names no die, or when the full layout's `top_cell` is not one of its top cells or either file's top cell box is not `bbox_um` exactly; a missing file exits 2. See `README.md`, *Full die layouts*. |
+| `--carrier-devices` | path | none | With `--routed-geometry`: the record `packaging-flow device-geometry` wrote for the carrier devices of the `--system-chiplet` file. Needs `--carrier-cells`. The record must be of these devices, with the same values, positions and turns, and drawn with the carrier package this export uses (the hash of its manifest is compared, so a change of the cell code inside one revision is not noticed); each device's corners must lie on the manufacturing grid. Anything else is refused with exit 1 and no output written. Without it, a file with carrier devices is refused. The exported `.chiplet` lists the dies and pads, not the carrier devices; the `--system-chiplet` file has them. |
+| `--carrier-cells` | path | none | The cells that `device-geometry` wrote with `--cells-out`, together with that record. They are placed as they are, before the seal ring: neither the grid snap nor the notch filling changes them. A usage error without `--carrier-devices`. For a file with no carrier device `device-geometry` writes no cells; leave both options out. |
 | `-h`, `--help` | flag | | Print the usage, the flags and the exit table, then exit 0. Needs no KiCad. |
 
 ## Inputs
@@ -80,12 +83,17 @@ written: the worker reads the document.
   name the adapters written into the `.chiplet`. `README.md` documents each
   field (*Per-die settings*, *Die outlines*, *Integrated passives*, *Carrier
   electrical pads and die pin artwork*).
+  The board file is also compared with what KiCad loaded from it: a via that
+  KiCad made deeper, or a net that it changed, is refused with exit 1 and
+  nothing written (`README.md`, *The board and its file*).
 - Each die's GDS, as its `GDS_FILE` names it.
 - The System `.chiplet`, with `--system-chiplet`.
 - The interposer export report, with `--export-report`, for a board whose export-drawn carrier pads link sheet symbols.
 - The no-fill sidecar, with `--nofill-regions`.
 - The die layouts sidecar, and the full layouts it names, with
   `--die-layouts`.
+- The record and the cells of the carrier devices, with `--carrier-devices`
+  and `--carrier-cells`.
 - An earlier export's `<board>.chiplet` in the output directory, if any: the
   previous-export content guard compares it with the digest recorded when it
   was written, and `MANIFEST.md` reports the result.
@@ -102,10 +110,10 @@ one of them.
 | Variable | Used for | Fallback |
 |----------|----------|----------|
 | `KICAD_CHIPLET_PYTHON` | The worker interpreter that runs `hyp_to_gds.py`, the assembly DRC and, with `--routed-geometry`, `routed_inputs.py`; it needs `klayout.db` and PyYAML. | `<plugin>/.venv/bin/python3`, the project text variable, then a `python3` on `PATH` that imports both |
-| `INTERPOSER_PDK_ROOT` | The interposer PDK, needed by every export (OpenIntM4TM2 v2026.11 or later): its technology package manifest, `libs.tech/adk/technology.json`, names the stack file whose `beol.attachment_surface_z_um` is the mount plane (an export that cannot read it is refused) and the layer properties. Also its PCells, seal ring and fill engine. The manifest is how a carrier root is told: a set root without it (another KLayout PDK, the SG13G2 die PDK included) exits 1 with `PACKAGE_MANIFEST_MISSING`, never falling back to the sibling checkout; a manifest the export cannot read, or a member path that leaves the package or names no file, is refused with the chiplet-spec package validator's id for it. A package whose `id` is not `intm4tm2` exits 1 with `CARRIER_UNSUPPORTED_TECHNOLOGY` before anything is drawn, with or without `--system-chiplet`: pads and connections still land on IntM4TM2's TopMetal2. | sibling `interposer` or `OpenIntM4TM2` |
+| `INTERPOSER_PDK_ROOT` | The interposer PDK, needed by every export (OpenIntM4TM2 v2026.11 or later): its technology package manifest, `libs.tech/adk/technology.json`, names the stack file whose `beol.attachment_surface_z_um` is the mount plane (an export that cannot read it is refused) and the layer properties. Also its via rules, PCells, seal ring and fill engine. The manifest is how a carrier root is told: a set root without it (another KLayout PDK, the SG13G2 die PDK included) exits 1 with `PACKAGE_MANIFEST_MISSING`, never falling back to the sibling checkout; a manifest the export cannot read, or a member path that leaves the package or names no file, is refused with the chiplet-spec package validator's id for it. A package whose `id` is not `intm4tm2` exits 1 with `CARRIER_UNSUPPORTED_TECHNOLOGY` before anything is drawn, with or without `--system-chiplet`: pads and connections still land on IntM4TM2's TopMetal2. | sibling `interposer` or `OpenIntM4TM2` |
 | `INTERPOSER_LYP` | The interposer layer-properties file, when not the `layer_properties.lyp` the PDK's technology package names. | the project text variable, then the PDK's file |
 | `INTERCONNECT_PDK_ROOT` | The interconnect PDK manifest: connection stacks and method ids. A selected root that is unusable refuses the export. | the project text variable, then sibling `interconnect_pdk` or `IHP-Interconnect-IntM4TM2` |
-| `PDK_ROOT` | The IHP-Open-PDK root (`ihp-sg13g2` via PCells); without it vias are drawn as plain rectangles. | sibling `IHP-Open-PDK` |
+| `PDK_ROOT` | The IHP-Open-PDK root (`ihp-sg13g2` via PCells); without it vias are drawn as plain rectangles. An export whose `via_stack` cells do not follow the via rules of the interposer PDK is refused. | sibling `IHP-Open-PDK` |
 | `GDS_TO_KICAD_ROOT` | The gds_to_kicad tree the worker imports `PinList` from, for dies with pin lists. | sibling `gds_to_kicad` or `gds-to-kicad` |
 | `ADK_ROOT` | The ADK, for `klayout/drc/run_drc.py` (the assembly DRC). When no ADK is found the DRC is NOT RUN, which exits 3. | the project text variable, then `<plugin>/../adk` |
 | `ADK_TOOLS` | The image wrapper only: the installed adk-tools layout. | `/opt/adk-tools` |
@@ -133,6 +141,7 @@ layout/<board>_complete.ixn_methods.json when dies declare connection methods
 chiplets/<ref>/<file>.gds                a die GDS the .chiplet cannot reach as written
 reports/<board>_assembly_drc.lyrdb       when the assembly DRC ran
 reports/<board>_cupillar_drc.json        with a connection method
+reports/<board>_via_check.json           what the via check covered, and whether the board file was compared
 reports/<board>_fill_density.json        with --insert-metal-fill
 logs/<YYYYmmdd_HHMMSS>_<board>.log       one per run
 ```
@@ -141,7 +150,9 @@ The `.chiplet` is finalized in a hidden `.<board>.chiplet.staging` and
 replaces the canonical file only when the layout worker succeeds. A failed
 or cancelled run leaves an existing `.chiplet` as it was and keeps what it
 staged as `<board>.chiplet.unfinalized`. The other files are not protected
-this way. `README.md` (*Outputs*) has the details of each sidecar.
+this way. When a refused export leaves a layout from an earlier one in the
+folder, the output names that file. `README.md` (*Outputs*) has the details
+of each sidecar.
 
 ## What it prints
 
@@ -174,7 +185,7 @@ Refusals and errors go to stderr.
 |-----:|---------|
 | 0 | The files were written and the assembly DRC PASSED (or did not pass, under `--allow-drc-fail`). |
 | 1 | Nothing trustworthy was written: a refused board, a failed worker, a `.chiplet` that could not be replaced, or a crash before the DRC. |
-| 2 | The board (or the `--system-chiplet`, `--export-report`, `--die-layouts`, `--routed-geometry` or `--io-pads` file) is missing, or KiCad cannot read the board; also a usage error. |
+| 2 | The board (or the `--system-chiplet`, `--export-report`, `--die-layouts`, `--routed-geometry`, `--io-pads`, `--carrier-devices` or `--carrier-cells` file) is missing, or KiCad cannot read the board; also a usage error. |
 | 3 | The files were written and the assembly DRC did not pass: FAILED, REFUSED or NOT RUN, a DRC stage that raised included. |
 
 A nonzero `run_drc.py` exit reads "failed or refused", because that exit

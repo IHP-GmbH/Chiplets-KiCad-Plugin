@@ -32,7 +32,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import subprocess
 import sys
 
 import pytest
@@ -42,7 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
 from chiplet_export.pipeline import chiplet_merge  # noqa: E402
 
-from .conftest import chiplet_spec_pin, spec_blob_at_pin, spec_root  # noqa: E402
+from .conftest import check_spec_carries, chiplet_spec_pin, spec_git, spec_root  # noqa: E402
 
 #: Vendored byte-for-byte from chiplet-spec's
 #: ``conformance/fixtures/top_level_blocks_cases.json`` at ``ORACLE_COMMIT``.
@@ -51,9 +50,9 @@ from .conftest import chiplet_spec_pin, spec_blob_at_pin, spec_root  # noqa: E40
 ORACLE_UPSTREAM = "conformance/fixtures/top_level_blocks_cases.json"
 ORACLE_PATH = os.path.join(HERE, "fixtures", "top_level_blocks_cases.json")
 ORACLE_SHA256 = "45c37f47f142d88c63dfd3056a3dceba07afe6f2035d25243b7f87f2c37bccd0"
-#: The chiplet-spec commit this suite is pinned to: the reader's pin, which
-#: ``vendor/chiplet_format_io.SOURCE`` states. A tiered runner checks out that
-#: one commit, so the oracle can follow no other.
+#: The chiplet-spec commit the oracle was copied from: the reader's record,
+#: which ``vendor/chiplet_format_io.SOURCE`` states. A host reads it from
+#: history; a tiered runner reads the staged commit (``check_spec_carries``).
 ORACLE_COMMIT = chiplet_spec_pin()[0]
 
 with open(ORACLE_PATH, "r", encoding="utf-8") as _fh:
@@ -156,8 +155,7 @@ def test_oracle_copy_matches_the_spec_checkout_when_present():
         upstream_sha = hashlib.sha256(fh.read()).hexdigest()
     if upstream_sha == ORACLE_SHA256:
         return
-    head = subprocess.run(["git", "-C", root, "rev-parse", "--short", "HEAD"],
-                          capture_output=True, text=True).stdout.strip()
+    head = spec_git(root, "rev-parse", "--short", "HEAD").stdout.decode().strip()
     pytest.fail(
         "the oracle moved upstream (chiplet-spec %s) and this repo still "
         "vendors %s. Re-vendor the fixture and re-run; if a verdict changed, "
@@ -166,22 +164,14 @@ def test_oracle_copy_matches_the_spec_checkout_when_present():
 
 
 @pytest.mark.needs_sibling_sources
-def test_the_oracle_pin_carries_those_bytes():
-    """ORACLE_COMMIT names a commit whose fixture IS this copy.
+def test_spec_carries_the_oracle_bytes():
+    """chiplet-spec's fixture IS this copy, read from a commit.
 
     The check above follows the checkout's working tree, so the oracle moving
-    upstream is loud. This one binds the constant: under a tiered runner it
-    must be the pinned chiplet-spec, and on a host its blob is read from
-    history (``spec_blob_at_pin``).
+    upstream is loud. This one reads a commit, as the reader's gate does
+    (``check_spec_carries``).
     """
-    root = spec_root()
-    if root is None:
-        pytest.skip("chiplet-spec checkout not found (set CHIPLET_SPEC_ROOT)")
-    blob = spec_blob_at_pin(root, ORACLE_COMMIT, ORACLE_UPSTREAM)
-    assert hashlib.sha256(blob).hexdigest() == ORACLE_SHA256, (
-        "chiplet-spec %s:%s does not hash to the pinned sha256. The pin names "
-        "the wrong commit, or the copy came from somewhere else."
-        % (ORACLE_COMMIT, ORACLE_UPSTREAM))
+    check_spec_carries(ORACLE_COMMIT, ORACLE_UPSTREAM, sha256=ORACLE_SHA256)
 
 
 # --------------------------------------------------------------------------

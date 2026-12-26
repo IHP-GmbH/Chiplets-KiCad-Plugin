@@ -8,7 +8,7 @@ edit fails the suite instead of drifting quietly into a second, diverging origin
 Re-vendor with a plain copy of the upstream file. The same commit updates the revision and
 sha256 in the copy's SOURCE file, which the gates read the pin from, and in its entry here.
 For the reader it also updates the release in its entry and in the heading of its standing
-rules, any rule the new copy changed, and its table of moves.
+rules, any rule the new copy changed, and, when the release moves, its table of moves.
 `tests/test_vendored_copies.py` holds the pin, the release and each rule's value to the
 copy. Never edit a vendored file in place: change it upstream and re-vendor. A copy edited locally is no longer a copy, and
 what gets edited away first is exactly the property that made it trustworthy.
@@ -18,21 +18,24 @@ what gets edited away first is exactly the property that made it trustworthy.
 Upstream `git@github.com:IHP-GmbH/chiplet-system-spec.git`. The gates look for a checkout
 named `chiplet-spec` beside this repository (clone it under that name), or at
 `CHIPLET_SPEC_ROOT`, and skip where there is none, so the suite still runs standalone.
-Under a tiered runner, the checkout is the commit the pin set names, and a copy whose
-commit is any other fails: when the pin moves, the copies are re-vendored with it.
+Under a tiered runner (`HCDP_CI`), the gates read the staged chiplet-spec, at whatever
+commit it is. A copy passes while its bytes equal that checkout's. So a pin move that
+leaves the copied bytes alone needs no commit here, and one that changes them fails
+until they are re-vendored.
 
-Both copies follow one pin, the commit `vendor/chiplet_format_io.SOURCE` names: a tiered
-runner checks out that one commit, so the reader and the oracle cannot name different
-ones, and both gates read it from that file. Each copy keeps its own sha256 and its own
-gate, and the two gates below ask different questions. A pin names a commit on `dev`, the
+Both copies record one source: the commit named in `vendor/chiplet_format_io.SOURCE`,
+which their bytes were copied from. A host reads that commit from its checkout's history;
+a tiered runner reads the staged commit. The record says where the bytes came from, not
+which chiplet-spec they must run with. Each copy keeps its own sha256 and its own
+gate, and the two gates below ask different questions. The record names a commit on `dev`, the
 release commit `dev` fast-forwards to when it is published, or a commit on a release branch
 that is kept and never rebased, squashed or deleted; never the head of a branch that merges,
-because a pin has to name a commit that survives whatever the merge does.
+because a record has to name a commit that survives whatever the merge does.
 
 **`vendor/chiplet_format_io/__init__.py`**
-from `reference/python/chiplet_format_io/__init__.py` at commit `6a63774`,
-sha256 `aa23f163c5687762e2d9aabc8b6113447c610c179d55b657421724de8563abc8`,
-reader release 1.27.0.
+from `reference/python/chiplet_format_io/__init__.py` at commit `3ee25a3e`,
+sha256 `ffab72f1fa483936a00a9b68ff1033b1ddaf6833f5f325d5e97538eeba162bf6`,
+reader release 1.44.0.
 Gated by `tests/test_vendored_copies.py`. `vendor/chiplet_format_io.SOURCE` states the
 same pin in the format gds_to_kicad's copy uses, and the gate checks it too.
 Its license is the repository's `LICENSES/Apache-2.0.txt`, the bytes of upstream's
@@ -41,12 +44,13 @@ it. Not gated: re-copy it only if upstream changes it. It sits outside the packa
 because adk-tools' `ci/check_vendored_reader.py` holds every file under a copy to a file of
 the reference, and the reference directory carries no license.
 
-What this copy holds the plugin to, at 1.27.0:
+What this copy holds the plugin to, at 1.44.0:
 
-- A document of format `1.5` or below reads without the newer-minor warning
+- A document of format `1.8` or below reads without the newer-minor warning
   (`ACCEPTED_FORMAT_VERSIONS`). The assembly stamp `SUPPORTED_FORMAT_VERSION` is `1.0`.
   The exporter stamps `1.0`; the finalizer keeps the stamp of the file it re-emits, an
-  accepted higher minor included (`check_format_version` in `hyp_to_gds.py`).
+  accepted higher minor included, and raises it to the minor its content needs. A
+  technology key this copy does not know takes the design's version (`_format_stamp` in `hyp_to_gds.py`).
 - `assembly.units` is closed to `um`, which is what the writer emits.
 - A source document (one with a top-level `system` block) is refused unless the caller
   passes `allow_source=True`. The plugin never passes it: every read here is of an
@@ -56,17 +60,38 @@ What this copy holds the plugin to, at 1.27.0:
   a source; the writer emits none.
 - A closed-vocabulary member newer than the document's stamp is refused (`MEMBER_SINCE`;
   today only `solder_bump`, since 1.1). The writer emits no `solder_bump` interface.
+- A key newer than the document's stamp is refused too (`DESIGN_KEY_SINCE`). The export
+  copies one of them, a technology's `package_revision`, since 1.7.
+- A die orientation other than `face_up` or `flip_chip` is not refused by the reader. It is carried as
+  written, and reported only to a caller that passes `on_warn` (`KNOWN_ORIENTATIONS`); no `.chiplet` load
+  here passes one. The plugin refuses such a value itself, against the copy's `KNOWN_ORIENTATIONS`:
+  a run with `--update-chiplet-file` refuses it before it writes any layout, sidecar or `.chiplet`.
 - The plugin calls neither `split_top_level_keys` nor the root block capture
   (`capture_top_level_blocks`).
 
-Each move of the pin since 1.4.0, newest first. "Frontier identical" means the two
-readers refuse the same oracle documents, which
+Each move of the reader's release since 1.4.0, newest first. Rows up to 2026-11-10 also
+record moves of the pin within a release; since then such a move changes only the commit
+named above and gets no row. "Frontier identical" means the two readers refuse the same
+oracle documents, which
 `test_a_reader_whose_answers_changed_moved_more_than_the_patch` checks on every re-vendor;
 on those rows the refusal messages were compared too, and match. The corpus is the
 line-break and grammar oracle, so that is the frontier it covers.
 
 | date | move | what changed for this plugin |
 |---|---|---|
+| 2026-12-25 | 1.43.0 to 1.44.0 | The refusal of a document that still needs its finalizer names the command as it is installed, `hyp-to-gds`. The rest of 1.44.0, two new words for an LVS view, is in a module this copy does not hold. Oracle bytes unchanged. |
+| 2026-12-24 | 1.42.0 to 1.43.0 | Format 1.8 (the current of a die, `dies[].power`, and the voltage drop of a rail, `rails[].ir_drop_limit_percent` and `power_rail`): `ACCEPTED_FORMAT_VERSIONS` `1.7` to `1.8`. All three are keys of a source, which the plugin never reads, so no assembly reads differently but one stamped `1.8`, which no longer warns. Oracle bytes unchanged. |
+| 2026-12-23 | 1.41.0 to 1.42.0 | The version only: 1.42.0 reads technology package format 1.5, in a module this copy does not hold. Oracle bytes unchanged. |
+| 2026-12-23 | 1.40.0 to 1.41.0 | Format 1.7 (an assembly's carrier devices: `device`, `params` and the technology's `package_revision`): `ACCEPTED_FORMAT_VERSIONS` `1.6` to `1.7`. A `carrier_macro` that lacks one of them, or is stamped below 1.7, is now refused by the reader itself. The exporter copies `package_revision` with the design's technologies and then stamps the file `1.7`; it writes neither of the other two. Oracle bytes unchanged. |
+| 2026-12-23 | 1.39.0 to 1.40.0 | The version only: 1.40.0 reads technology package format 1.3, in a module this copy does not hold. Oracle bytes unchanged. |
+| 2026-12-22 | 1.35.0 to 1.39.0 | The version only: what 1.36.0 to 1.39.0 change lies outside the reader and is not run here. Oracle bytes unchanged. |
+| 2026-12-20 | 1.34.0 to 1.35.0 | The version only: 1.35.0 changes the description's `show --json-out`, which nothing here runs. Oracle bytes unchanged. |
+| 2026-12-20 | 1.33.0 to 1.34.0 | Format 1.6 (a source's carrier device entries under `system.macros`, and its `requires_reader` root key, never read here): `ACCEPTED_FORMAT_VERSIONS` `1.5` to `1.6`. Every read here refuses a source whole, so a file with entries is refused, never read without them (`tests/test_source_carrier_entries.py`). Oracle bytes unchanged. |
+| 2026-12-20 | 1.31.0 to 1.33.0. 1.32.0: the description reads the carrier through the host, a sheet or a table lifts onto an unplaced file, and `technology_package` gains `package_value`. 1.33.0: an empty `Method` or `Thickness_um` on a classic sheet keeps the project file's value for a die drawn from the same folder | Release number only. The changes are in the description package and in `technology_package`, which this plugin neither vendors nor calls. Oracle bytes unchanged. |
+| 2026-12-19 | 1.30.0 to 1.31.0, the technology package schema 1.1 (a default attach method, the default adapters, wire-bond profiles and their default, a default top cell) in `technology_package`, whose routing checks move to `technology_package_routing` | Release number only. The plugin reads none of the new members, and both modules are ones this plugin does not vendor. Oracle bytes unchanged. |
+| 2026-12-07 | 1.29.0 to 1.30.0, the two die orientations (`KNOWN_ORIENTATIONS`) and a warning on any other | No change in behaviour here: the warning goes only to `on_warn`, which no `.chiplet` load here passes, and nothing new is refused. Oracle bytes unchanged. |
+| 2026-12-07 | 1.28.0 to 1.29.0, the saved state's schema (`schemas/saved_state.schema.json`) and its reader in `saved_state` | Release number only. The schema is not read here, and `saved_state` is a module this plugin does not vendor. Oracle bytes unchanged. |
+| 2026-12-04 | 1.27.0 to 1.28.0, the die abstract's schema (`schemas/die_abstract.schema.json`) and its names in `ready_die_names` | Release number only. The schema is not read here, and `ready_die_names` is a module this plugin does not vendor. Oracle bytes unchanged. |
 | 2026-11-22 | 1.26.0 to 1.27.0, the version 2 content form of a die's build record and contract (`die_content`) | Release number only. The change is in `die_content`, which this plugin does not vendor. Oracle bytes unchanged. |
 | 2026-11-20 | 1.24.0 to 1.26.0, a method's pad parameters under their interconnect methods 1.2 names (`technology_package.method_fab_params`), and `die_content`, the content form of a die's build record and contract | Release number only. Both changes are in modules this plugin does not vendor; the plugin applies the pad parameter rule in `carrier_profile.method_fab_params`. Oracle bytes unchanged. |
 | 2026-11-20 | 1.23.0 to 1.24.0, the pin list's derived `type` (role and direction) | Release number only. The change is in `pins` and `technology_package`, which this plugin does not vendor. Oracle bytes unchanged. |
@@ -95,31 +120,35 @@ line-break and grammar oracle, so that is the frontier it covers.
 | 2026-09-05 | 1.4.0 to 1.5.0 | Additive: `split_top_level_keys` and `TopLevelKeys`. |
 
 **`tests/fixtures/top_level_blocks_cases.json`**
-from `conformance/fixtures/top_level_blocks_cases.json` at commit `6a63774`,
+from `conformance/fixtures/top_level_blocks_cases.json` at commit `3ee25a3e`,
 sha256 `45c37f47f142d88c63dfd3056a3dceba07afe6f2035d25243b7f87f2c37bccd0`,
 oracle version 5. Its commit is the reader's pin.
 Gated by `tests/test_top_level_block_grammar.py`
-(`test_oracle_copy_is_unmodified`, `test_the_oracle_pin_carries_those_bytes` and
+(`test_oracle_copy_is_unmodified`, `test_spec_carries_the_oracle_bytes` and
 `test_oracle_copy_matches_the_spec_checkout_when_present`),
 which also asserts the oracle version it was written against, because a consumer
 reading `refused_by` off a version 1 copy gets `None` for every row and tests
 nothing while staying green.
 
-The two gates ask different questions on purpose. The reader is pinned to the bytes of a
-named commit, and is checked against that commit's blob rather than against whatever the
-sibling checkout currently has, because a checkout sitting on a feature branch is not
-evidence that the copy drifted. The fixture is an oracle: it is also compared against the
+The two gates ask different questions on purpose. The reader is held to the bytes it was
+copied from. A host reads them at the commit SOURCE records, never the sibling checkout's
+current file, because a checkout sitting on a feature branch is not evidence that the copy
+drifted. A tiered runner reads them at the staged commit. If its history also holds the
+recorded commit, the two must agree. This only partly checks SOURCE: the staged clone is
+one commit deep, so its history holds the recorded commit only when that is the staged
+commit. The fixture is an oracle: it is also compared against the
 checkout's working tree, so when the oracle moves upstream this repo goes red and has to
 decide, which is the whole reason the fixture is consumed here instead of transcribed.
 
 **Two rules in `layer_map.py`, copied, not a file**
-`_unportable` is chiplet-spec's `technology_package._unportable` and `_contract_version` its
-`_parse_contract_version` (`reference/python/chiplet_format_io`), at the pin
-`vendor/chiplet_format_io.SOURCE` names. They are copied rather than imported because
+`_unportable` is chiplet-spec's `technology_package._unportable`, and `_contract_version` is
+`_parse_contract_version` from the package's `__init__.py`, which `technology_package` imports
+(both under `reference/python/chiplet_format_io`), at the commit
+`vendor/chiplet_format_io.SOURCE` records. They are copied rather than imported because
 `layer_map` loads in the KiCad process, which has neither the vendored reader's YAML nor
 jsonschema. Gated by `tests/test_carrier_package.py`, which runs both on a list of inputs
-against the checkout and requires the same answers; when the pin moves, the rules are copied
-again with it.
+against the checkout and requires the same answers; when the copied bytes move, the rules are
+copied again with them.
 
 ## interposer-pnr
 

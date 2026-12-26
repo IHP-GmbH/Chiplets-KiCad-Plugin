@@ -33,6 +33,8 @@ from hyp_to_gds import (  # noqa: E402
     load_cmim_devices,
 )
 
+from .conftest import VIA_RULES  # noqa: E402
+
 LYP_PATH = Path(os.environ.get("INTERPOSER_LYP", _h._find_default_lyp()))
 # Every case here reads the interposer PDK: its .lyp, and its CMIM PCells.
 pytestmark = pytest.mark.needs_sibling_sources
@@ -56,7 +58,7 @@ def _require_lyp():
 
 
 def _make_generator() -> GDSGenerator:
-    return GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], None)
+    return GDSGenerator(LayerMap(str(LYP_PATH)), "TOP", "METRIC", [], via_rules=VIA_RULES)
 
 
 def _sidecar(tmp_path, entry, **top):
