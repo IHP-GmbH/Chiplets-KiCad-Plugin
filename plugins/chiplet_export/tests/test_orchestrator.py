@@ -1906,6 +1906,36 @@ def test_the_via_check_report_is_filed_and_listed(tmp_path, monkeypatch):
     assert "- [x] `reports/demo_via_check.json`" in manifest
 
 
+@pytest.mark.parametrize("written", [True, False])
+def test_the_net_names_report_is_filed_and_listed_when_there_is_one(
+        tmp_path, monkeypatch, written):
+    layout = _layout_worker()
+    # What an earlier export left there is not this one's.
+    earlier = tmp_path / "out" / "reports"
+    earlier.mkdir(parents=True)
+    (earlier / "demo_net_names.json").write_text("earlier", encoding="utf-8")
+
+    def worker(command):
+        if written:
+            (tmp_path / "out" / "layout" / "demo_net_names.json").write_text(
+                "{}", encoding="utf-8")
+        return layout(command)
+
+    outputs_manifest = orchestrator._write_outputs_manifest
+    _install_staged_finalize_fakes(monkeypatch, layout_worker=worker)
+    monkeypatch.setattr(orchestrator, "_write_outputs_manifest",
+                        outputs_manifest)
+    result = orchestrator.run_export(
+        _RunExportBoard(), _staged_finalize_options(tmp_path), "/unused/plugin")
+    assert not result.error
+    report = tmp_path / "out" / "reports" / "demo_net_names.json"
+    assert result.net_names_path == (str(report) if written else "")
+    assert report.exists() is written
+    manifest = (tmp_path / "out" / "MANIFEST.md").read_text(encoding="utf-8")
+    assert ("- [x] `reports/demo_net_names.json`" in manifest) is written
+    assert ("net_names" in manifest) is written
+
+
 def _run_with_board_file(tmp_path, monkeypatch, compare, board=None):
     """An export whose board file check is ``compare``."""
     logs, handed = [], {}

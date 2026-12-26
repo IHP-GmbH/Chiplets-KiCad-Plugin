@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-properties>
+ <properties><name>Metal5.drawing</name><source>67/0@1</source></properties>
+ <properties><name>TopMetal1.drawing</name><source>126/0@1</source></properties>
+ <properties><name>TopMetal1.pin</name><source>126/2@1</source></properties>
+ <properties><name>TopMetal2.drawing</name><source>134/0@1</source></properties>
+ <properties><name>Note.drawing</name><source>63/0@1</source></properties>
+</layer-properties>

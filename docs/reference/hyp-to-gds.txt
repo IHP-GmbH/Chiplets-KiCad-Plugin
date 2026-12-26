@@ -13,8 +13,9 @@ usage: hyp_to_gds.py [-h] [--routed-geometry DOC] [-o OUTPUT] [-l LYP]
                      [--nofill-regions JSON_FILE] [--board-check JSON_FILE]
                      [--insert-metal-fill] [--fill-mode {single-pass,closure}]
                      [--seal-ring] [--carrier-devices RECORD]
-                     [--carrier-cells GDS] [--annotate-boundaries]
-                     [--grid-nm GRID_NM] [--boundary-viz-layer LAYER/DATATYPE]
+                     [--carrier-cells GDS] [--bumps FILE]
+                     [--annotate-boundaries] [--grid-nm GRID_NM]
+                     [--boundary-viz-layer LAYER/DATATYPE]
                      [hyp_file]
 
 Convert KiCad HYP files to GDS format
@@ -165,6 +166,9 @@ options:
                         carrier devices of the .chiplet; needs --carrier-cells
   --carrier-cells GDS   the cells that device-geometry wrote with --cells-out;
                         they are placed as they are
+  --bumps FILE          the bumps file of the run, which the routed geometry
+                        binds; needed when a carrier device has a terminal on
+                        a net
   --annotate-boundaries
                         Also paint each chiplet boundary (and instance label)
                         onto a viewer-only annotation layer for eyeball

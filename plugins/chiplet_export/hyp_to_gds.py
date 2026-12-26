@@ -73,6 +73,8 @@ try:
     from . import carrier_entries as _carrier_entries
     from . import carrier_devices as _carrier_devices
     from . import carrier_record as _carrier_record
+    from . import device_metal as _device_metal
+    from . import net_names as _net_names
     from . import via_landings as _via_landings
     from . import via_rules as _via_rules
 except ImportError:  # Standalone worker script.
@@ -82,6 +84,8 @@ except ImportError:  # Standalone worker script.
     import carrier_entries as _carrier_entries
     import carrier_devices as _carrier_devices
     import carrier_record as _carrier_record
+    import device_metal as _device_metal
+    import net_names as _net_names
     import via_landings as _via_landings
     import via_rules as _via_rules
 IoPadsRefused = _io_pads_manifest.IoPadsRefused
@@ -1129,6 +1133,8 @@ class GDSGenerator:
         self._seal_ring_cleared = False
         # The cells of the carrier's devices, placed as they were drawn.
         self._carrier_device_cells: set = set()
+        # Their metal by net, when a terminal is on one (device_metal.Piece).
+        self._device_metal: List[_device_metal.Piece] = []
         self._pcells_available = self._check_pcells_available()
 
     # Subpath from $PDK_ROOT to the KLayout tech of the SG13G2 base PDK
@@ -2159,7 +2165,22 @@ class GDSGenerator:
         top cell. Their shapes are the package's own, so neither the grid pass
         nor the notch heal changes them; the seal ring check sees them."""
         self._carrier_device_cells.update(_carrier_devices.place_cells(
-            self.top_cell, *drawing))
+            self.top_cell, drawing.layout, drawing.placed))
+
+    def hold_device_metal(self, drawing, nets, board_net_names) -> None:
+        """Have write() hold the metal of the placed devices against the wires
+        and vias. ``nets`` is net_names.Wired.nets."""
+        self._device_metal = _device_metal.pieces(
+            drawing, nets, {name: self.layer_map.layers[name] for name in self.METAL_LAYERS
+                            if name in self.layer_map.layers}, board_net_names)
+
+    def add_net_names(self, names) -> None:
+        """Write each of ``names`` (net_names.Name) as a text in the top cell.
+        Not in a device's cell: two devices may share one."""
+        layers = _net_names.layers(self.layer_map, sorted({name.layer for name in names}))
+        for name in names:
+            self.top_cell.shapes(self.layout.layer(*layers[name.layer])).insert(
+                db.Text(name.net, db.Trans(db.Vector(name.x, name.y))))
 
     def _carrier_device_extents(self) -> 'db.Region':
         """The box of each placed carrier device."""
@@ -3597,9 +3618,10 @@ class GDSGenerator:
     def _check_via_landings(self) -> None:
         """Hold the metal of every via against the other nets' metal, on the
         geometry about to be written (after the grid pass and the heal);
-        ViaLandingRefused where it touches one or is too close.
+        ViaLandingRefused where it touches one or is too close. With a device
+        on a net, the wires and vias are held against the devices too.
         """
-        if not self._drawn_vias:
+        if not self._drawn_vias and not self._device_metal:
             return
         dbu = self.layout.dbu
         layers = [name for name in self.METAL_LAYERS if name in self.layer_map.layers]
@@ -3637,6 +3659,8 @@ class GDSGenerator:
         others = set(self.routing_cell.called_cells())
         for index in vias:
             others -= {index, *self.layout.cell(index).called_cells()}
+        # device_metal holds these, terminal by terminal.
+        devices = self._carrier_device_cells if self._device_metal else set()
         copper: Dict[str, Dict[str, db.Region]] = {name: {} for name in layers}
         for (name, net), polygons in self.trace_copper.items():
             if polygons and name in copper:
@@ -3656,11 +3680,12 @@ class GDSGenerator:
                     if net in known}
         metal = {}
         unnamed = []
+        faults = []
         for name in layers:
             tracks = copper[name]
             shapes = self.top_cell.begin_shapes_rec(self._get_gds_layer(name))
             shapes.unselect_cells(sorted(
-                {*self._foreign_cell_set(), self.routing_cell.cell_index(), *vias}))
+                {*self._foreign_cell_set(), self.routing_cell.cell_index(), *vias, *devices}))
             shapes.select_cells(sorted(others))
             on_it: Dict[str, db.Region] = {}
             for landing in landings:
@@ -3675,11 +3700,20 @@ class GDSGenerator:
             for net in {*tracks, *pads}:
                 metal[name, net] = (tracks.get(net, db.Region())
                                     + pads.get(net, db.Region()))
-        self.via_check = _via_landings.check(
-            landings, metal, dbu, self._metal_space_um,
-            technology=_layer_map.CARRIER_TECHNOLOGY,
-            notice=lambda text: print(text, file=sys.stderr),
-            no_net=NO_NET)._replace(unnamed_pads=tuple(sorted(unnamed)))
+            faults += _device_metal.faults(
+                [piece for piece in self._device_metal if piece.layer == name], landings,
+                {None: rest, **{net: metal[name, net] for net in {*tracks, *pads}}}, dbu,
+                self._metal_space_um(name))
+        try:
+            self.via_check = _via_landings.check(
+                landings, metal, dbu, self._metal_space_um,
+                technology=_layer_map.CARRIER_TECHNOLOGY,
+                notice=lambda text: print(text, file=sys.stderr),
+                no_net=NO_NET)._replace(unnamed_pads=tuple(sorted(unnamed)))
+        except ViaLandingRefused as exc:
+            faults.insert(0, str(exc))
+        if faults:
+            raise ViaLandingRefused("\n".join(faults))
         unjudged = self.via_check.unjudged
         if unjudged:
             print("Warning: %s of metal that have no net. The check cannot tell "
@@ -6498,6 +6532,7 @@ def convert_hyp_to_gds(
     seal_ring: bool = False,
     carrier_devices_json: Optional[str] = None,
     carrier_cells_gds: Optional[str] = None,
+    bumps_json: Optional[str] = None,
     system_chiplet_path: Optional[str] = None,
     die_layouts_json: Optional[str] = None,
     routed_geometry_path: Optional[str] = None,
@@ -6545,6 +6580,9 @@ def convert_hyp_to_gds(
                               carrier devices of system_chiplet_path; on the
                               routed path only, with carrier_cells_gds
         carrier_cells_gds: The cells drawn with that record, placed as they are
+        bumps_json: The bumps file the routed geometry binds; on the routed
+                    path only. Needed when a carrier device has a terminal on
+                    a net, for the net names in the layout (net_names.py)
         seal_ring: Draw the PDK seal ring on the board outline (one axis-
                          aligned rectangle on prBoundary). Refused, with
                          nothing written, when the outline or the PCell
@@ -6774,6 +6812,7 @@ def convert_hyp_to_gds(
     # outlines' reason: the finalizer runs after the layout is written.
     system_chiplet = None
     drawn_devices = None
+    wired = None
     if system_chiplet_path and not chiplet_file_path:
         print("Warning: --system-chiplet is ignored without "
               "--update-chiplet-file.", file=sys.stderr)
@@ -6802,6 +6841,12 @@ def convert_hyp_to_gds(
         else:
             # An export of a board cannot take a drawing.
             carrier_refusal = _carrier_refusal(system_chiplet)
+        if not carrier_refusal and routed_geometry_path:
+            try:
+                wired = _net_names.read(system_chiplet, system_chiplet_path, drawn_devices,
+                                        bumps_json, parser.bumps_sha256)
+            except _net_names.NamesRefused as exc:
+                carrier_refusal = str(exc)
         if carrier_refusal:
             print("\nERROR: " + carrier_refusal, file=sys.stderr)
             print("  Refusing to export: no layout, sidecar or .chiplet was "
@@ -7265,6 +7310,21 @@ def convert_hyp_to_gds(
                  ", ".join(ident for ident, _, _ in drawn_devices.placed)))
         print("  The exported .chiplet file lists the dies and pads, but not "
               "these devices. %s lists them." % system_chiplet_path)
+    net_names = []
+    if wired:
+        generator.hold_device_metal(drawn_devices, wired.nets, parser.board_net_names)
+        try:
+            net_names = _net_names.collect(
+                system_chiplet, system_chiplet_path, wired, drawn_devices.terminals,
+                placed_io_pads or [], parser.stackup_layers[0],
+                dbu=generator.layout.dbu, grid=max(1, generator.grid_dbu))
+            generator.add_net_names(net_names)
+        except _net_names.NamesRefused as exc:
+            _remove_files(early_files)
+            _report_via_refusal(exc)
+            return False
+        print("Net names: %d texts for %d nets, on the pads and the device terminals"
+              % (len(net_names), len({name.net for name in net_names})))
 
     # Seal ring on the board outline. After the CMIM PCells, because both bind
     # the layout to the intm4tm2 technology, and before write(), which stops
@@ -7489,14 +7549,23 @@ def convert_hyp_to_gds(
     # Last, so it is there only when the export succeeded, and holds the hash
     # of the layout as the fill left it. It is part of the export: without it
     # nobody could tell that the check ran.
+    names_file = _board_file(output_path, "_net_names.json")
+    what = "net names"
     try:
+        layout_sha256 = _sha256(output_path)
+        if net_names:
+            _atomic_write_text(names_file, json.dumps(
+                _net_names.report(net_names, layout_sha256), indent=2, sort_keys=True) + "\n")
+        else:
+            _remove_files([names_file])  # of an earlier export
+        what = "via check"
         report = generator.via_check.report(
             "routed_geometry" if routed_geometry_path else "hyp",
-            judged_sha256, _sha256(output_path), board_check)
+            judged_sha256, layout_sha256, board_check)
         _atomic_write_text(_board_file(output_path, "_via_check.json"),
                            json.dumps(report, indent=2, sort_keys=True) + "\n")
     except OSError as exc:
-        print(f"ERROR: could not write the via check report: {exc}",
+        print(f"ERROR: could not write the {what} report: {exc}",
               file=sys.stderr)
         return False
 
@@ -7768,6 +7837,12 @@ Examples:
              "placed as they are"
     )
     parser.add_argument(
+        "--bumps",
+        metavar="FILE",
+        help="the bumps file of the run, which the routed geometry binds; "
+             "needed when a carrier device has a terminal on a net"
+    )
+    parser.add_argument(
         "--annotate-boundaries",
         action="store_true",
         help="Also paint each chiplet boundary (and instance label) onto a "
@@ -7804,6 +7879,10 @@ Examples:
                                      and args.update_chiplet_file):
         parser.error("--carrier-devices needs --routed-geometry, "
                      "--system-chiplet and --update-chiplet-file")
+    if args.bumps and not (args.routed_geometry and args.system_chiplet
+                           and args.update_chiplet_file):
+        parser.error("--bumps needs --routed-geometry, --system-chiplet and "
+                     "--update-chiplet-file")
 
     # Report a manifest refusal recorded while the parser was built. Here and
     # not there: --help has now had its chance to print, argv exists, and no
@@ -7824,7 +7903,7 @@ Examples:
     for _attr in ("hyp_file", "routed_geometry", "output", "tech_json",
                   "complete_output", "update_chiplet_file",
                   "cupillar_gds", "io_pads", "cmim_devices", "nofill_regions",
-                  "carrier_devices", "carrier_cells"):
+                  "carrier_devices", "carrier_cells", "bumps"):
         setattr(args, _attr, _expand_path_vars(getattr(args, _attr)))
 
     source = args.hyp_file or args.routed_geometry
@@ -7960,6 +8039,7 @@ Examples:
         seal_ring=args.seal_ring,
         carrier_devices_json=args.carrier_devices,
         carrier_cells_gds=args.carrier_cells,
+        bumps_json=args.bumps,
         system_chiplet_path=args.system_chiplet,
         die_layouts_json=args.die_layouts,
     )
