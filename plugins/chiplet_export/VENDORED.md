@@ -33,9 +33,9 @@ that is kept and never rebased, squashed or deleted; never the head of a branch 
 because a record has to name a commit that survives whatever the merge does.
 
 **`vendor/chiplet_format_io/__init__.py`**
-from `reference/python/chiplet_format_io/__init__.py` at commit `bf519ff5`,
-sha256 `ffab72f1fa483936a00a9b68ff1033b1ddaf6833f5f325d5e97538eeba162bf6`,
-reader release 1.44.0.
+from `reference/python/chiplet_format_io/__init__.py` at commit `73e47499`,
+sha256 `a5c4271588a2b08845987d925f7ad51adafcba8752e433961a4bad1a3af2b74f`,
+reader release 1.45.0.
 Gated by `tests/test_vendored_copies.py`. `vendor/chiplet_format_io.SOURCE` states the
 same pin in the format gds_to_kicad's copy uses, and the gate checks it too.
 Its license is the repository's `LICENSES/Apache-2.0.txt`, the bytes of upstream's
@@ -44,7 +44,7 @@ it. Not gated: re-copy it only if upstream changes it. It sits outside the packa
 because adk-tools' `ci/check_vendored_reader.py` holds every file under a copy to a file of
 the reference, and the reference directory carries no license.
 
-What this copy holds the plugin to, at 1.44.0:
+What this copy holds the plugin to, at 1.45.0:
 
 - A document of format `1.8` or below reads without the newer-minor warning
   (`ACCEPTED_FORMAT_VERSIONS`). The assembly stamp `SUPPORTED_FORMAT_VERSION` is `1.0`.
@@ -79,6 +79,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 
 | date | move | what changed for this plugin |
 |---|---|---|
+| 2026-12-26 | 1.44.0 to 1.45.0 | The version only: 1.45.0 adds `carrier_device_groups`, which says which nets a carrier device joins for direct current, a module this copy does not hold. Oracle bytes unchanged. |
 | 2026-12-25 | 1.43.0 to 1.44.0 | The refusal of a document that still needs its finalizer names the command as it is installed, `hyp-to-gds`. The rest of 1.44.0, two new words for an LVS view, is in a module this copy does not hold. Oracle bytes unchanged. |
 | 2026-12-24 | 1.42.0 to 1.43.0 | Format 1.8 (the current of a die, `dies[].power`, and the voltage drop of a rail, `rails[].ir_drop_limit_percent` and `power_rail`): `ACCEPTED_FORMAT_VERSIONS` `1.7` to `1.8`. All three are keys of a source, which the plugin never reads, so no assembly reads differently but one stamped `1.8`, which no longer warns. Oracle bytes unchanged. |
 | 2026-12-23 | 1.41.0 to 1.42.0 | The version only: 1.42.0 reads technology package format 1.5, in a module this copy does not hold. Oracle bytes unchanged. |
@@ -120,7 +121,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 | 2026-09-05 | 1.4.0 to 1.5.0 | Additive: `split_top_level_keys` and `TopLevelKeys`. |
 
 **`tests/fixtures/top_level_blocks_cases.json`**
-from `conformance/fixtures/top_level_blocks_cases.json` at commit `bf519ff5`,
+from `conformance/fixtures/top_level_blocks_cases.json` at commit `73e47499`,
 sha256 `45c37f47f142d88c63dfd3056a3dceba07afe6f2035d25243b7f87f2c37bccd0`,
 oracle version 5. Its commit is the reader's pin.
 Gated by `tests/test_top_level_block_grammar.py`
