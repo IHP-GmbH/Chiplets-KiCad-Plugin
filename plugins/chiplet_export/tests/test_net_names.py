@@ -179,15 +179,25 @@ def test_the_layout_holds_the_names_of_the_design(wired, capsys):
                   {"layer": "TopMetal2", "kind": "bump", "count": 6}]}
 
 
+def sibling(name):
+    """The checkout the variable ``name`` stands for; without one the case is skipped."""
+    use_sibling_checkouts(name)
+    root = h._discover_path_var(name)
+    if root is None:
+        pytest.skip("no sibling: %s is not found" % name)
+    return Path(root)
+
+
 @pytest.fixture
 def on_the_pdk(tmp_path):
     """The case with the interposer PDK's own pads, and what draws them."""
-    use_sibling_checkouts("INTERPOSER_PDK_ROOT", "INTERCONNECT_PDK_ROOT")
-    return Wired(tmp_path, Path(h._discover_path_var("INTERPOSER_PDK_ROOT"))), dict(
+    sibling("INTERCONNECT_PDK_ROOT")
+    return Wired(tmp_path, sibling("INTERPOSER_PDK_ROOT")), dict(
         io_pads_json=str(IO_PADS), connection_type="cupillar_opt1", pad_locations={
             die: str(INPUTS / "pins" / ("%s.pins.json" % name)) for die, name in DIES.items()})
 
 
+@pytest.mark.needs_sibling_sources
 def test_the_names_stand_beside_drawn_landings_and_io_pads(on_the_pdk, capsys):
     made, pads_drawn = on_the_pdk
     assert made.run(**pads_drawn), capsys.readouterr().err
@@ -316,10 +326,10 @@ def test_the_layers_are_the_ones_the_sheet_names():
         net_names.layers(sheet, ["TopMetal1"])
 
 
+@pytest.mark.needs_sibling_sources
 def test_the_layers_are_the_ones_the_router_names():
     """The PDK's layer sheet and its routing technologies agree on them."""
-    use_sibling_checkouts("INTERPOSER_PDK_ROOT")
-    root = Path(h._discover_path_var("INTERPOSER_PDK_ROOT"))
+    root = sibling("INTERPOSER_PDK_ROOT")
     manifest = json.loads((root / "libs.tech/adk/technology.json").read_text())
     sheet = h.LayerMap(str(root / manifest["layer_properties"]["lyp"]))
     for variant in manifest["routing"]["variants"].values():
@@ -552,6 +562,7 @@ def test_a_bump_on_a_net_the_design_does_not_have_is_refused(wired, capsys):
     made.refused_saying(capsys, "The pad 7 of U1 is on net other, which", "does not have")
 
 
+@pytest.mark.needs_sibling_sources
 def test_a_refusal_after_the_pads_are_drawn_leaves_no_report_of_them(on_the_pdk, capsys):
     made, pads_drawn = on_the_pdk
     made.bumps_data["bumps"][0]["net"] = "other"
