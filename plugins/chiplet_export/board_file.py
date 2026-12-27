@@ -9,6 +9,9 @@ writes both into the file, so only the file as it was tells.
 
 Zones are left out: KiCad does not change their net on loading.
 
+In KiCad 10 the layer stack is read from the file too
+(writers/board_stackup.py).
+
 Only loaded_pieces needs pcbnew.
 """
 
@@ -218,6 +221,23 @@ def read(path) -> BoardFile:
             InvalidOperation) as exc:
         raise BoardFileUnread(str(exc)) from exc
     return BoardFile(tuple(sorted(copper, key=_copper_order)), tuple(pieces))
+
+
+def read_stackup(path) -> List[Tuple[str, list]]:
+    """The layers of the physical stackup in a .kicad_pcb, top to bottom, each
+    with its name and what the file says about it. Empty when it has none."""
+    try:
+        with open(path, encoding="utf-8") as stream:
+            for item in _items(stream.read()):
+                if item[:1] == ["setup"]:
+                    return [(entry[1], entry[2:])
+                            for entry in _field(item, "stackup")
+                            if entry[:1] == ["layer"]]
+    except (OSError, ValueError, IndexError, TypeError) as exc:
+        raise BoardFileUnread(
+            "the layer stack in the board file cannot be read: %s"
+            % exc) from exc
+    return []
 
 
 def loaded_pieces(board) -> List[Piece]:

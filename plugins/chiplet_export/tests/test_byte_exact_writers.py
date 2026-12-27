@@ -46,6 +46,7 @@ from chiplet_export.writers.chiplet_writer import (  # noqa: E402
     write_chiplet,
 )
 from chiplet_export.writers.hyperlynx_writer import (  # noqa: E402
+    board_outlines,
     write_hyperlynx,
 )
 
@@ -89,7 +90,7 @@ def _has_closed_outline(board_path):
         board = pcbnew.LoadBoard(board_path)
     except Exception:
         return False
-    return bool(board.GetBoardPolygonOutlines(pcbnew.SHAPE_POLY_SET()))
+    return board_outlines(board) is not None
 
 
 @pytest.fixture(scope="module")
