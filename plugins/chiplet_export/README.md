@@ -439,10 +439,11 @@ Every export needs the interposer PDK, OpenIntM4TM2 v2026.11 or later
 `.chiplet`'s `attachment_surface_z`) is its `beol.attachment_surface_z_um`,
 read on each run from the stack file its technology package
 (`libs.tech/adk/technology.json`) names; there is no value written from
-memory. The package also names the default layer properties. A package
-whose id is not `intm4tm2`, and a `--system-chiplet` whose interposer
-technology is not `intm4tm2`, are refused (`CARRIER_UNSUPPORTED_TECHNOLOGY`):
-pads and connections still land on IntM4TM2's TopMetal2. Without the PDK, or with a descriptor that does not
+memory. The package also names the default layer properties, and
+the routing file the metals, the vias and their rules are read from. A package
+of another technology without a routing file, and a `--system-chiplet` whose
+interposer technology is not the package's, are refused
+(`CARRIER_UNSUPPORTED_TECHNOLOGY`). Without the PDK, or with a descriptor that does not
 give that key as a number, the export is refused before anything is
 written, and the message names `INTERPOSER_PDK_ROOT` and the key.
 

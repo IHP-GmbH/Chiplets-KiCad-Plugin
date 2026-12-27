@@ -17,14 +17,10 @@ document does not have (a build that stopped before placing it) is ignored,
 and so is a component that is a wire-bond pad (an --io-pads reference), which
 the finalizer folds under the interposer and does not treat as a die.
 
-The carrier must be IntM4TM2: a System whose interposer component names
-another technology is refused, the cause led by
-``CARRIER_UNSUPPORTED_TECHNOLOGY``, the id packaging-flow and chiplet-spec
-refuse the same carrier with. The sheet and layers are read from the
-interposer PDK's technology package, but the pads and connections still land
-on IntM4TM2's TopMetal2, so the export would otherwise write a valid-looking
-interposer for a carrier it does not model. The refusal is temporary: it goes
-when the layer a connection lands on is read from the package too.
+The carrier must be the technology of the package INTERPOSER_PDK_ROOT holds: a
+System whose interposer component names another one is refused, the cause led
+by ``CARRIER_UNSUPPORTED_TECHNOLOGY``. The layers are drawn from that package,
+so the export would otherwise draw one carrier and name another.
 
 Every offender is collected before raising, so one run names them all.
 """
@@ -33,9 +29,9 @@ import copy
 import os
 
 try:
-    from .layer_map import CARRIER_TECHNOLOGY
+    from .layer_map import CARRIER_TECHNOLOGY, find_carrier_package
 except ImportError:  # Standalone worker script.
-    from layer_map import CARRIER_TECHNOLOGY
+    from layer_map import CARRIER_TECHNOLOGY, find_carrier_package
 
 #: Fields of a technology entry that hold a resource path.
 PATH_FIELDS = ("layer_properties", "stackup")
@@ -82,6 +78,8 @@ def plan(document, system, pads=()):
         by_id[ident] = component
     catalog = system.get("technologies") or {}
 
+    package = find_carrier_package()
+    carrier = package.id if package else CARRIER_TECHNOLOGY
     pads = set(pads)
     offenders = []
     bindings = {}
@@ -107,13 +105,11 @@ def plan(document, system, pads=()):
             offenders.append((ident, "technology %r is not declared in the "
                                      "System's technologies" % tech))
             continue
-        if source.get("type") == "interposer" and tech != CARRIER_TECHNOLOGY:
+        if source.get("type") == "interposer" and tech != carrier:
             offenders.append((ident, "CARRIER_UNSUPPORTED_TECHNOLOGY: the "
-                                     "carrier's technology is %r; IntM4TM2 (%r) "
-                                     "is the only carrier modelled until the "
-                                     "layer a connection lands on is read from "
-                                     "the technology package"
-                                     % (tech, CARRIER_TECHNOLOGY)))
+                                     "carrier's technology is %r, but "
+                                     "INTERPOSER_PDK_ROOT holds the package %r"
+                                     % (tech, carrier)))
             continue
         bindings[ident] = tech
 

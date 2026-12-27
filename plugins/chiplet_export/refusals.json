@@ -6,7 +6,7 @@
   "refusals": [
     {
       "id": "CARRIER_UNSUPPORTED_TECHNOLOGY",
-      "meaning": "The interposer technology is not intm4tm2, the only carrier technology the export supports."
+      "meaning": "The interposer technology is not the one of the interposer PDK in use, or that PDK does not say which metals and vias to draw."
     },
     {
       "id": "PACKAGE_MANIFEST_MISSING"

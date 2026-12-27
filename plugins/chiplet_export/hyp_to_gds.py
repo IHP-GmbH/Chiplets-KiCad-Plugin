@@ -73,6 +73,8 @@ try:
     from . import carrier_entries as _carrier_entries
     from . import carrier_devices as _carrier_devices
     from . import carrier_record as _carrier_record
+    from . import carrier_pads as _carrier_pads
+    from . import carrier_tables as _carrier_tables
     from . import device_metal as _device_metal
     from . import net_names as _net_names
     from . import via_landings as _via_landings
@@ -84,6 +86,8 @@ except ImportError:  # Standalone worker script.
     import carrier_entries as _carrier_entries
     import carrier_devices as _carrier_devices
     import carrier_record as _carrier_record
+    import carrier_pads as _carrier_pads
+    import carrier_tables as _carrier_tables
     import device_metal as _device_metal
     import net_names as _net_names
     import via_landings as _via_landings
@@ -785,8 +789,8 @@ def check_routed_via_table(generator: "GDSGenerator",
         return int(round(value / dbu))
 
     for net, drawn in drawn_vias:
-        cut = GDSGenerator.VIA_LAYERS.get((drawn["bottom_layer"], drawn["top_layer"]))
-        kind = _via_rules.KIND_OF_CUT.get(cut)
+        cut = generator.VIA_LAYERS.get((drawn["bottom_layer"], drawn["top_layer"]))
+        kind = generator.KIND_OF_CUT.get(cut)
         where = "net %s via %s at (%g, %g)" % (net, drawn["via"], drawn["x"], drawn["y"])
         if kind is None:
             raise ViaTableRefused("%s: the engine has no via table entry for %s to %s"
@@ -1050,6 +1054,8 @@ class GDSGenerator:
     INCH_TO_UM = 25400.0  # 1 inch = 25,400 micrometers
     METER_TO_UM = 1e6     # 1 meter = 1,000,000 micrometers
 
+    TECHNOLOGY = _layer_map.CARRIER_TECHNOLOGY
+
     # Metal layer order for via_stack mapping
     METAL_LAYERS = ['Metal1', 'Metal2', 'Metal3', 'Metal4', 'Metal5', 'TopMetal1', 'TopMetal2']
 
@@ -1059,13 +1065,20 @@ class GDSGenerator:
         ('Metal5', 'TopMetal1'): 'TopVia1',
         ('TopMetal1', 'TopMetal2'): 'TopVia2',
     }
+    KIND_OF_CUT = _via_rules.KIND_OF_CUT
+    # cut: enclosure by the metal (below, above), where the two differ from
+    # the one value of the via rules.
+    VIA_ENCLOSURES: Dict[str, Tuple[float, float]] = {}
 
     def __init__(self, layer_map: LayerMap, cell_name: str = "INTERPOSER", units: str = "ENGLISH",
                  stackup_order: List[str] = None, *, via_rules: "_via_rules.ViaRules",
                  annotate_boundaries: bool = False,
                  boundary_viz_layer: Tuple[int, int] = (1000, 0),
-                 grid_nm: int = MANUFACTURING_GRID_NM):
+                 grid_nm: int = MANUFACTURING_GRID_NM,
+                 tables: Optional["_carrier_tables.CarrierTables"] = None):
         self.layer_map = layer_map
+        if tables is not None:
+            self._use_tables(tables)
         self.units = units
         self.stackup_order = stackup_order or []  # Layer order from HYP STACKUP (top to bottom)
         self.via_rules = via_rules
@@ -1142,7 +1155,21 @@ class GDSGenerator:
         self._carrier_device_cells: set = set()
         # Their metal by net, when a terminal is on one (device_metal.Piece).
         self._device_metal: List[_device_metal.Piece] = []
-        self._pcells_available = self._check_pcells_available()
+        self._pcells_available = ((tables is None or tables.via_stack)
+                                  and self._check_pcells_available())
+
+    def _use_tables(self, tables: "_carrier_tables.CarrierTables") -> None:
+        """Draw with the layers of the carrier's package, not the class's."""
+        self.TECHNOLOGY = tables.technology
+        self.METAL_LAYERS = tables.metals
+        self.VIA_LAYERS = tables.via_layers
+        self.PRBOUNDARY_LAYER = tables.outline or self.PRBOUNDARY_LAYER
+        self.NOTCH_HEAL_KEEPOUT = tables.pad_mark or self.NOTCH_HEAL_KEEPOUT
+        if not tables.via_stack:
+            self.VIA_ENCLOSURES = tables.enclosures
+            self.KIND_OF_CUT = {cut: cut for cut in tables.via_layers.values()}
+            self.METAL_SPACE_RULES = {self.layer_map.get_layer(metal): metal
+                                      for metal in tables.metals}
 
     # Subpath from $PDK_ROOT to the KLayout tech of the SG13G2 base PDK
     # (where the SG13_dev via_stack PCell library lives).
@@ -2364,15 +2391,18 @@ class GDSGenerator:
             return False
 
         # n x n arrays of PDK-sized cuts per via level.
-        # landings: via layer -> the pad its array needs, in x and in y.
-        landings: Dict[str, Tuple[float, float]] = {}
+        # landings: (via layer, 0 for the metal below and 1 for the one above)
+        # -> the pad its array needs there, in x and in y.
+        landings: Dict[Tuple[str, int], Tuple[float, float]] = {}
         for via_layer in via_layer_names:
-            kind = _via_rules.KIND_OF_CUT[via_layer]
+            kind = self.KIND_OF_CUT[via_layer]
             size, _space, enclosure = self.via_rules.vias[kind]
             n = self._calculate_via_array(target_size_um, kind)
             pitches = [size + space for space in self.via_rules.spaces(kind, n)]
-            landings[via_layer] = tuple(
-                (n - 1) * pitch + size + 2.0 * enclosure for pitch in pitches)
+            for side, reach in enumerate(
+                    self.VIA_ENCLOSURES.get(via_layer, (enclosure, enclosure))):
+                landings[via_layer, side] = tuple(
+                    (n - 1) * pitch + size + 2.0 * reach for pitch in pitches)
             try:
                 layer_idx = self._get_gds_layer(via_layer)
             except KeyError:
@@ -2395,8 +2425,9 @@ class GDSGenerator:
         span_metals = self.METAL_LAYERS[min(b_idx, t_idx):max(b_idx, t_idx) + 1]
         drawn: Dict[str, db.DBox] = {}
         for metal_layer in span_metals:
-            adjacent = [landings[name] for pair, name in self.VIA_LAYERS.items()
-                        if metal_layer in pair and name in landings]
+            adjacent = [landings[name, pair.index(metal_layer)]
+                        for pair, name in self.VIA_LAYERS.items()
+                        if metal_layer in pair and (name, 0) in landings]
             # x from the widest array, y from the tallest. With no adjacent
             # via geometry (e.g. pair outside VIA_LAYERS) keep a pad at the
             # padstack size so the landing exists.
@@ -3738,7 +3769,7 @@ class GDSGenerator:
         try:
             self.via_check = _via_landings.check(
                 landings, metal, dbu, self._metal_space_um,
-                technology=_layer_map.CARRIER_TECHNOLOGY,
+                technology=self.TECHNOLOGY,
                 notice=lambda text: print(text, file=sys.stderr),
                 no_net=NO_NET)._replace(unnamed_pads=tuple(sorted(unnamed)))
         except ViaLandingRefused as exc:
@@ -5699,7 +5730,8 @@ def _landing_cell(connection_type, anchor, bm):
         try:
             return LandingCell(anchor, pad.pcell, pad.cell_prefix + "S_",
                                frozenset(openings.values()), pad.table_6_1,
-                               {"fab_anchor_id": anchor})
+                               {"fab_anchor_id": anchor,
+                                **getattr(bm, "method_kwargs", lambda _m: {})(connection_type)})
         except Exception as exc:
             raise _bump_mirror_refusal(connection_type, bm, exc) from exc
     # An interposer PDK from before its per-anchor pad cells draws CuPillarPad
@@ -6002,6 +6034,13 @@ def _import_bump_mirror():
                   "INTERPOSER_PDK_ROOT or keep the sibling checkout).",
                   file=sys.stderr)
             return None
+        if not (Path(python_dir) / "bump_mirror.py").is_file():
+            package = _layer_map.require_carrier_package(start=__file__)
+            sheet = LayerMap(package.member("layer_properties", "lyp"))
+            tables = _carrier_tables.read(package, sheet)
+            if tables is not None and not tables.via_stack:
+                return _carrier_pads.MethodPads(_import_interconnect_manifest(),
+                                                sheet.get_layer(package.top_metal()))
         if str(python_dir) not in sys.path:
             sys.path.insert(0, str(python_dir))
         import bump_mirror
@@ -6030,7 +6069,8 @@ def _add_device_pillars(bm, pillar_gen, ref: str, bumps,
     ensure_lib = getattr(bm, '_ensure_pcell_lib', None)
     if ensure_lib is not None:
         ensure_lib()
-    _check_intm4tm2_cni(pcell)
+    if not getattr(bm, "draws_squares", False):
+        _check_intm4tm2_cni(pcell)
     return pillar_gen.add_device_bumps(ref, bumps, body_diameter_um)
 
 
@@ -6667,14 +6707,15 @@ def convert_hyp_to_gds(
     # The rules every via is drawn with, once for the whole export. They are
     # needed even by a design without vias: the notch heal and the seal ring
     # check read their metal spaces from the same file.
+    layer_map = LayerMap(lyp_path)
     try:
-        via_rules = _read_via_rules(tech_json_path)
-    except ViaRulesRefused as exc:
+        package = _layer_map.find_carrier_package(start=__file__)
+        tables = _carrier_tables.read(package, layer_map) if package else None
+        via_rules = (_read_via_rules(tech_json_path)
+                     if tables is None or tables.via_stack else tables.via_rules)
+    except (ViaRulesRefused, _layer_map.CarrierPackageRefused) as exc:
         _report_via_refusal(exc)
         return False
-
-    # Load layer mapping
-    layer_map = LayerMap(lyp_path)
     print(f"Loaded {layer_map}")
 
     # Parse the HYP file, or read the routed geometry into the same model.
@@ -6936,7 +6977,7 @@ def convert_hyp_to_gds(
     generator = GDSGenerator(layer_map, cell_name, parser.units, parser.stackup_layers,
                              via_rules=via_rules, annotate_boundaries=annotate_boundaries,
                              boundary_viz_layer=boundary_viz_layer,
-                             grid_nm=grid_nm)
+                             grid_nm=grid_nm, tables=tables)
 
     if routed_geometry_path:
         # The routed path draws the document's cut arrays: held against the
@@ -7024,7 +7065,7 @@ def convert_hyp_to_gds(
     if parser.perimeter_segments:
         n_loops = generator.add_board_outline(parser.perimeter_segments)
         if n_loops:
-            pl, pd = GDSGenerator.PRBOUNDARY_LAYER
+            pl, pd = generator.PRBOUNDARY_LAYER
             print(f"Board outline: {len(parser.perimeter_segments)} perimeter "
                   f"segment(s) -> {n_loops} closed loop(s) on prBoundary "
                   f"{pl}/{pd}")

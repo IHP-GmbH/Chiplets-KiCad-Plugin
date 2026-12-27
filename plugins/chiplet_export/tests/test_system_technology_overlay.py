@@ -310,9 +310,8 @@ def _carrier(system, tech):
     _component(system, "interposer")["technology"] = tech
 
 
-def test_a_carrier_other_than_intm4tm2_refuses(tmp_path):
-    # Declared, so only the carrier rule refuses it: until the layer a
-    # connection lands on is read from the package, IntM4TM2 is the only one.
+def test_a_carrier_other_than_the_packages_refuses(tmp_path):
+    # Declared, so only the carrier rule refuses it.
     system = _system()
     _carrier(system, "gf180mcu")
     _refused(tmp_path, system,
@@ -412,8 +411,8 @@ def _write_system(tmp_path, edit):
      "relative path"),
     (lambda s: _carrier(s, "gf180mcu"),
      "Technology refused: interposer: CARRIER_UNSUPPORTED_TECHNOLOGY: the "
-     "carrier's technology is 'gf180mcu'; IntM4TM2 ('intm4tm2') is the only "
-     "carrier modelled"),
+     "carrier's technology is 'gf180mcu', but INTERPOSER_PDK_ROOT holds the "
+     "package 'intm4tm2'"),
 ], ids=["no-technology", "relative-path", "another-carrier"])
 def test_worker_refusal_writes_nothing(tmp_path, edit, line):
     system = _write_system(tmp_path, edit)
