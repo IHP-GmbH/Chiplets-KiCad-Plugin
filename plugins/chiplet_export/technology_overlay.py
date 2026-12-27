@@ -108,8 +108,11 @@ def plan(document, system, pads=()):
         if source.get("type") == "interposer" and tech != carrier:
             offenders.append((ident, "CARRIER_UNSUPPORTED_TECHNOLOGY: the "
                                      "carrier's technology is %r, but "
-                                     "INTERPOSER_PDK_ROOT holds the package %r"
-                                     % (tech, carrier)))
+                                     "INTERPOSER_PDK_ROOT holds the package %r. "
+                                     "Point INTERPOSER_PDK_ROOT to the package "
+                                     "of %r, or name %r as the carrier's "
+                                     "technology in the system file."
+                                     % (tech, carrier, tech, carrier)))
             continue
         bindings[ident] = tech
 
