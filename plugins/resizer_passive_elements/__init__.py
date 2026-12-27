@@ -14,13 +14,15 @@ importable on a host without a real pcbnew (tests, headless tooling) --
 ActionPlugin only exists inside a running pcbnew process.
 """
 
-# Bumped on every code change. Printed as the first line of "Scan
+# The version in the repository's pyproject.toml, repeated here because KiCad
+# loads this folder on its own; a test holds the two equal.
+# Printed as the first line of "Scan
 # Elements"' log (dialog_log.py) so a rebuilt/redeployed Docker image
 # can be confirmed to actually be running the current code, rather than
 # a stale cached copy -- Python caches imported modules, and reloading
 # the plugin (or even a fresh KiCad process against an unchanged mount)
 # does not guarantee the .py files on disk actually changed underneath it.
-__version__ = "0.15.1"
+__version__ = "0.16.0"
 
 import sys
 
