@@ -142,7 +142,8 @@ def test_a_board_that_was_never_saved_is_refused(path):
 @pytest.mark.parametrize("stack", [
     '(stackup (layer "F.Cu" (thickness thin)))',
     '(stackup (layer "F.Cu" (thickness)))', '(stackup (layer))',
-    '(stackup (layer "F.Cu" (thickness inf)))'])
+    '(stackup (layer "F.Cu" (thickness inf)))',
+    '(stackup (layer "F.Cu" (material "\\x41")))', '(stackup (layer'])
 def test_a_stack_it_cannot_read_is_refused(tmp_path, stack):
     path = _file(tmp_path, stack)
     with pytest.raises(board_file.BoardFileRefused, match="layer stack"):

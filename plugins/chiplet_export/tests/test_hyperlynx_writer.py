@@ -67,8 +67,8 @@ def _candidate_boards():
 def _has_closed_outline(board_path):
     """Return True if the board loads and exposes a closed Edge.Cuts.
 
-    The hyperlynx writer (Python and C++) requires this; otherwise
-    board_outlines returns None and the exporter aborts.
+    The hyperlynx writer requires this; otherwise board_outlines returns
+    None and the exporter aborts.
     """
     pcbnew = pytest.importorskip(
         "pcbnew", reason="needs pcbnew (KiCad Python)")

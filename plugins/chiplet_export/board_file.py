@@ -253,7 +253,8 @@ def read_stackup(path) -> List[Tuple[str, List[dict]]]:
                     return [(entry[1], _sheets(entry[2:]))
                             for entry in _field(item, "stackup")
                             if entry[:1] == ["layer"]]
-    except (OSError, ValueError, IndexError, TypeError, OverflowError) as exc:
+    except (BoardFileUnread, OSError, ValueError, IndexError, TypeError,
+            OverflowError) as exc:
         raise BoardFileRefused(
             "The layer stack in the board file cannot be read: %s\n%s"
             % (exc, LAST_LINE)) from exc
