@@ -19,7 +19,8 @@ KICAD = {"pcbnew", "_pcbnew", "wx"}
 #: Files that run only under KiCad.
 KICAD_FILES = {
     "chiplet_export_action.py", "dialog_chiplet_export.py", "fill_readback.py",
-    "board_snapshot_cli.py", "writers/chiplet_writer.py", "writers/hyperlynx_writer.py"}
+    "board_snapshot_cli.py", "writers/board_stackup.py", "writers/chiplet_writer.py",
+    "writers/hyperlynx_writer.py"}
 #: Functions that may import KiCad, in files that an export without a board
 #: loads too.
 ALLOWED_FUNCTIONS = {

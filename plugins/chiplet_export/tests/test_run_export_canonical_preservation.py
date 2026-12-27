@@ -150,6 +150,8 @@ options = orc.ExportOptions(output_dir=OUT, emit_chiplet=True,
 # No project: the text variables read as unset, as on a board without any.
 board = types.SimpleNamespace(GetFileName=lambda: "", Footprints=lambda: [],
     GetProject=lambda: None,
+    GetDesignSettings=lambda: types.SimpleNamespace(
+        GetStackupDescriptor=lambda: types.SimpleNamespace(GetList=list)),
                               GetDrawings=lambda: [], Zones=lambda: [])
 result = orc.run_export(board, options, {plugin_root!r}, on_log=lines.append)
 

@@ -17,6 +17,7 @@ from chiplet_export.pad_domains import (  # noqa: E402
     PROPERTY, PadDomainError, archive_pin_list, decode_domains, footprint_pin_list,
     archived_die_dimensions, validate_export_pad_sources,
 )
+from .conftest import settings_with_stackup  # noqa: E402
 
 
 PCBNEW = SimpleNamespace(
@@ -317,7 +318,8 @@ def test_pipeline_refuses_before_any_output_even_with_override(tmp_path, monkeyp
     monkeypatch.setitem(sys.modules, "pcbnew", PCBNEW)
     fp, props = footprint()
     props[PROPERTY] = "{broken"
-    board = SimpleNamespace(GetFileName=lambda: "", Footprints=lambda: [fp])
+    board = SimpleNamespace(GetFileName=lambda: "", Footprints=lambda: [fp],
+                            GetDesignSettings=settings_with_stackup)
     monkeypatch.setattr(orchestrator, "_preflight_interconnect_manifest",
                         lambda *a, **kw: SimpleNamespace(methods={}))
     out = tmp_path / "new-output"
@@ -374,6 +376,7 @@ def test_valid_domains_cannot_be_bypassed_by_export_options(tmp_path, monkeypatc
     monkeypatch.setattr(orchestrator, "_preflight_interconnect_manifest",
                         lambda *a, **kw: SimpleNamespace(methods={"attachment": source}, root=""))
     board = SimpleNamespace(GetFileName=lambda: "", Footprints=lambda: [fp],
+                            GetDesignSettings=settings_with_stackup,
                             GetLayerName=lambda _: "TopMetal2")
     lyp = tmp_path / "carrier.lyp"
     lyp.write_text("<layer-properties><properties><name>TopMetal2.drawing</name>"

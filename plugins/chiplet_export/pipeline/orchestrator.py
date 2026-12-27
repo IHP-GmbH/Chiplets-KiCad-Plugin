@@ -2155,6 +2155,8 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
             _log(source_line)
         if source.file_check.warning:
             _log(source.file_check.warning)
+        if source.stackup_note:
+            _log(source.stackup_note)
         # The worker composes from a .hyp the source writes, or, for a source
         # that writes none, from its routed-geometry document.
         hyp_path = ""

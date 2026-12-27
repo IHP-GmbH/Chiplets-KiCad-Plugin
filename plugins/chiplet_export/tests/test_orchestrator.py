@@ -53,7 +53,8 @@ from chiplet_export.writers.connection_stacks import (  # noqa: E402
 )
 import chiplet_export.writers.connection_stacks as connection_stacks  # noqa: E402
 
-from .conftest import sibling_workspace, write_carrier_package  # noqa: E402
+from .conftest import (  # noqa: E402
+    settings_with_stackup, sibling_workspace, write_carrier_package)
 
 # Sibling-dependent tests: the walk and the manifest listing assert against
 # real ecosystem checkouts on disk. On a lone checkout (e.g. a bare CI
@@ -1533,6 +1534,9 @@ class _RunExportBoard:
 
     def Footprints(self):
         return []
+
+    def GetDesignSettings(self):
+        return settings_with_stackup()
 
 
 def _drc_options(tmp_path):
