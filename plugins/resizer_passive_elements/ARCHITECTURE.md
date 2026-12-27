@@ -187,12 +187,11 @@ store for the rest.
 
 Standard KiCad `ActionPlugin` boilerplate. `__init__.py` also defines
 `__version__`, logged as the first line whenever the dialog scans the
-board -- specifically so a rebuilt/redeployed environment (e.g. after a
-Docker image rebuild) can be confirmed to actually be running the
-current code. Python caches imported modules, so neither "Refresh
-Plugins" nor even a fresh KiCad process against an unchanged mount
-guarantees the `.py` files on disk actually changed underneath it; the
-printed version number is the cheap, unambiguous check.
+board, so a log says which version wrote it. It is the repository's one
+version number and does not change with every edit: the same number does
+not prove that KiCad loaded the current files. Python caches imported
+modules, so after a change restart KiCad, and check that the folder it
+loads holds the new files.
 
 ## 4. Design decisions and why
 

@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "chiplet-kicad-plugins"
-version = "0.1.0"
+version = "0.16.0"
 description = "KiCad pcbnew plugins for chiplet interposer design on IHP IntM4TM2."
 readme = "README.md"
 requires-python = ">=3.10"

@@ -174,9 +174,7 @@ class ResizerPassiveElementsDialog(wx.Dialog):
             self._gen_ctrl.SetValue(gen_found)
 
     def _on_scan(self, _event):
-        # First line, always: lets a rebuilt/redeployed environment (e.g.
-        # after a Docker image rebuild) be checked against a known-good
-        # version instead of guessing whether the code actually changed.
+        # First line, always: a log that is sent on says which version wrote it.
         self.log("version:{}".format(__version__))
         self._header("Scan Elements")
         capacitors = find_supported_footprints(self._board, on_log=self.log)

@@ -135,7 +135,7 @@ def test_baseline_unreadable_for_a_corrupt_sidecar(baselined):
 def test_baseline_unreadable_for_an_empty_sidecar(baselined):
     """Empty and corrupt are the same state with different reasons.
 
-    They were one silent False before, and the reason is what the lead's
+    They were one silent False before, and the reason is what the
     four-state shape buys over a three-state one: the state says the baseline
     is unusable, the reason says which way.
     """
