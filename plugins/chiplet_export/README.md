@@ -72,11 +72,11 @@ the repository's `LICENSES/Apache-2.0.txt`.
 
 Symlink (recommended for development) or copy this plugin directory
 (`plugins/chiplet_export`, not the whole repo) into the KiCad scripting
-plugins folder. The export was run from start to end, from the command line,
-in two KiCads: the fork of the ADK,
+plugins folder. The whole export was tested, from the command line, in two
+KiCads: the fork of the ADK,
 [KiCad-ADK-MOD](https://github.com/IHP-GmbH/KiCad-ADK-MOD), whose settings
 folder is `9.99`, and the KiCad project's own 10.0.9, whose folder is `10.0`.
-KiCad 9.0.2 does not open the boards made here. On Linux, with the fork:
+KiCad 9.0.2 cannot open the boards of the ADK. On Linux, with the fork:
 
 ```bash
 ln -s /path/to/Chiplets-KiCad-Plugin/plugins/chiplet_export \
@@ -84,8 +84,8 @@ ln -s /path/to/Chiplets-KiCad-Plugin/plugins/chiplet_export \
 ```
 
 KiCad 10 does not give a plugin the board's layer stack, so there the export
-reads it from the board file. After a change to the stack, save the board
-before you export it.
+reads it from the board file, and the log says so. After a change to the stack,
+save the board before you export it.
 
 ### 2. Set up the worker venv
 
@@ -788,7 +788,8 @@ move that shape inside the outline. The run leaves no GDS or sidecar.
 **Plugin not visible under External Plugins**
 
 KiCad scans `~/.config/kicad/<version>/scripting/plugins/` at startup, with
-`9.99` for the fork of the ADK and `10.0` for KiCad 10. Verify the symlink, then in pcbnew use
+`9.99` for the fork of the ADK and `10.0` for KiCad 10. Verify the symlink,
+then in pcbnew use
 *Tools > External Plugins > Refresh Plugins*. If registration failed,
 KiCad's stdout logs the import error.
 

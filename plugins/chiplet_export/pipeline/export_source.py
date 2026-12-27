@@ -39,6 +39,8 @@ class ExportSource:
     field_origin = "board fields"
     #: What holding the board against its file found (board_file.py).
     file_check = NO_BOARD_FILE
+    #: What the log says about where the layer stack comes from, "" for nothing.
+    stackup_note = ""
 
     def preflight(self, interconnect_manifest, *, worker_python, on_warn=None,
                   cancel_event=None):
@@ -94,9 +96,18 @@ class BoardSource(ExportSource):
 
     def preflight(self, interconnect_manifest, *, worker_python, on_warn=None,
                   cancel_event=None):
-        """Refuse (BoardFileRefused) a board KiCad changed on loading it."""
-        self.file_check = _module("board_file").compare(
+        """Refuse (BoardFileRefused) a board KiCad changed on loading it, and
+        one whose layer stack neither KiCad nor its file gives."""
+        board_file = _module("board_file")
+        self.file_check = board_file.compare(
             self.board, just_loaded=self.just_loaded)
+        path = board_file.stackup_file(self.board)
+        if path:
+            board_file.read_stackup(path)
+            self.stackup_note = (
+                "KiCad 10: the layer stack was read from the saved board file "
+                "%s. If you changed the stack since, save the board and export "
+                "again." % Path(path).name)
 
     def validate_pad_domains(self, methods, *, load_layer_map, load_top_metal=None):
         return _module("pad_domains").validate_board_pad_domains(

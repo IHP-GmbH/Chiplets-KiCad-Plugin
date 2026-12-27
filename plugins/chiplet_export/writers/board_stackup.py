@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The copper and dielectric layers of a board's physical stackup.
 
-KiCad 10 hands Python its stackup as an object without methods, so there the
-board file is read instead. A stackup that was changed in an open window counts
-from the next save on.
+KiCad 10 does not give its stackup to Python, so there the board file is read
+instead. A stackup that was changed in an open window counts from the next save
+on.
 """
 
-import os
 from typing import List, NamedTuple, Optional, Tuple
 
 import pcbnew
@@ -33,28 +32,22 @@ class Layer(NamedTuple):
 _COPPER = Sheet(35000, 1.0, "")
 _DIELECTRIC = Sheet(0, 4.5, "FR4")
 _NEXT_SHEET = Sheet(0, 1.0, "")
+# Of each solder mask, in the stackup KiCad makes up.
 _MASK_THICKNESS = 10000
 
 
 def of_board(board) -> List[Layer]:
     """The stackup of a ``pcbnew.BOARD``, top to bottom.
 
-    BoardFileUnread when neither KiCad nor the board file gives it.
+    BoardFileRefused when neither KiCad nor the board file gives it.
     """
-    stackup = board.GetDesignSettings().GetStackupDescriptor()
-    if hasattr(stackup, "GetList"):
-        return _from_kicad(board, stackup)
-    path = board.GetFileName() or ""
-    if not os.path.isfile(path):
-        raise board_file.BoardFileUnread(
-            "this KiCad gives the layer stack only in the board file, and the "
-            "board has none. Save the board and export again.")
-    return _from_file(board, path)
+    path = board_file.stackup_file(board)
+    return _from_file(board, path) if path else _from_kicad(board)
 
 
-def _from_kicad(board, stackup) -> List[Layer]:
+def _from_kicad(board) -> List[Layer]:
     layers = []
-    for item in stackup.GetList():
+    for item in board.GetDesignSettings().GetStackupDescriptor().GetList():
         kind = item.GetType()
         if kind not in (pcbnew.BS_ITEM_TYPE_COPPER,
                         pcbnew.BS_ITEM_TYPE_DIELECTRIC):
@@ -69,15 +62,18 @@ def _from_kicad(board, stackup) -> List[Layer]:
 
 
 def _from_file(board, path) -> List[Layer]:
+    stackup = board_file.read_stackup(path)
+    if not stackup:
+        return _default(board)
     layers = []
-    for name, entries in board_file.read_stackup(path):
-        layer = board.GetLayerID(name)
-        if layer == pcbnew.UNDEFINED_LAYER:
-            layers.append(Layer(None, _sheets(entries, _DIELECTRIC)))
-        elif pcbnew.IsCopperLayer(layer):
-            layers.append(Layer(board.GetLayerName(layer),
-                                _sheets(entries, _COPPER)[:1]))
-    return layers or _default(board)
+    for name, stated in stackup:
+        layer_id = board.GetLayerID(name)
+        if layer_id == pcbnew.UNDEFINED_LAYER:
+            layers.append(Layer(None, _sheets(stated, _DIELECTRIC)))
+        elif pcbnew.IsCopperLayer(layer_id):
+            layers.append(Layer(board.GetLayerName(layer_id),
+                                _sheets(stated, _COPPER)[:1]))
+    return layers
 
 
 def _default(board) -> List[Layer]:
@@ -85,33 +81,18 @@ def _default(board) -> List[Layer]:
     fill the board's thickness (BOARD_STACKUP::BuildDefaultStackupList)."""
     enabled = board.GetEnabledLayers()
     copper = list(enabled.CuStack())
-    masks = sum(enabled.Contains(layer)
-                for layer in (pcbnew.F_Mask, pcbnew.B_Mask))
+    masks = sum(enabled.Contains(layer_id)
+                for layer_id in (pcbnew.F_Mask, pcbnew.B_Mask))
     left = (board.GetDesignSettings().GetBoardThickness()
             - _COPPER.thickness * len(copper) - _MASK_THICKNESS * masks)
     between = Layer(None, (_DIELECTRIC._replace(
         thickness=int(left / max(1, len(copper) - 1))),))
     layers = []
-    for layer in copper:
-        layers += [Layer(board.GetLayerName(layer), (_COPPER,)), between]
+    for layer_id in copper:
+        layers += [Layer(board.GetLayerName(layer_id), (_COPPER,)), between]
     return layers[:-1]
 
 
-def _sheets(entries: list, first: Sheet) -> Tuple[Sheet, ...]:
-    sheets = [first]
-    try:
-        for entry in entries:
-            if entry == "addsublayer":
-                sheets.append(_NEXT_SHEET)
-            elif entry[0] == "thickness":
-                sheets[-1] = sheets[-1]._replace(
-                    thickness=round(float(entry[1]) * 1e6))
-            elif entry[0] == "epsilon_r":
-                sheets[-1] = sheets[-1]._replace(epsilon_r=float(entry[1]))
-            elif entry[0] == "material":
-                sheets[-1] = sheets[-1]._replace(material=entry[1])
-    except (ValueError, IndexError) as exc:
-        raise board_file.BoardFileUnread(
-            "the layer stack in the board file cannot be read: %s"
-            % exc) from exc
-    return tuple(sheets)
+def _sheets(stated: List[dict], first: Sheet) -> Tuple[Sheet, ...]:
+    return (first._replace(**stated[0]),
+            *(_NEXT_SHEET._replace(**values) for values in stated[1:]))

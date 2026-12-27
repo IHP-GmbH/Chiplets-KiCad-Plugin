@@ -2,14 +2,14 @@
 """The layer stack and the outline, from a KiCad with and without the calls."""
 
 import importlib
+import io
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from chiplet_export import board_file, writers  # noqa: E402
+from chiplet_export import board_file, writers
+from chiplet_export.pipeline.export_source import BoardSource
 
 COPPER, DIELECTRIC, MASK = 1, 2, 3
 IDS = {"F.Cu": 0, "In1.Cu": 4, "B.Cu": 2, "F.Mask": 1}
@@ -36,27 +36,25 @@ READ = [
 DRAWN = object()
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def kicad(monkeypatch):
     """The two modules, loaded with a stand-in for KiCad and put back after."""
     monkeypatch.setitem(sys.modules, "pcbnew", SimpleNamespace(
-        BS_ITEM_TYPE_COPPER=COPPER, BS_ITEM_TYPE_DIELECTRIC=DIELECTRIC,
+        PCB_IU_PER_MM=1e6, BS_ITEM_TYPE_COPPER=COPPER, BS_ITEM_TYPE_DIELECTRIC=DIELECTRIC,
         UNDEFINED_LAYER=-1, F_Mask=1, B_Mask=3,
         IsCopperLayer=lambda layer: layer in NAMES,
         SHAPE_POLY_SET=lambda: DRAWN, PAD_SHAPE_CIRCLE=0, PAD_SHAPE_OVAL=1,
         PAD_SHAPE_ROUNDRECT=2, PAD_SHAPE_RECT=3))
     names = ("board_stackup", "hyperlynx_writer")
     for name in names:
+        # Set, so that monkeypatch puts back what was there, and then taken out
+        # for a fresh import.
         monkeypatch.setattr(writers, name, None, raising=False)
         monkeypatch.setitem(sys.modules, writers.__name__ + "." + name, None)
         del sys.modules[writers.__name__ + "." + name]
     return SimpleNamespace(**{
         name: importlib.import_module(writers.__name__ + "." + name)
         for name in names})
-
-
-def _stack(kicad, board):
-    return [tuple(layer) for layer in kicad.board_stackup.of_board(board)]
 
 
 def _board(stackup, path=""):
@@ -70,6 +68,13 @@ def _board(stackup, path=""):
         GetLayerID=lambda name: IDS.get(name, -1), GetLayerName=NAMES.get)
 
 
+def _checked(board):
+    """The board after the checks that come before any output."""
+    source = BoardSource(board)
+    source.preflight(None, worker_python=None)
+    return source
+
+
 def _file(tmp_path, setup):
     path = tmp_path / "a.kicad_pcb"
     path.write_text("(kicad_pcb (version 20251027) (setup %s))" % setup,
@@ -79,7 +84,7 @@ def _file(tmp_path, setup):
 
 def test_it_comes_from_the_file_when_kicad_does_not_give_it(kicad, tmp_path):
     board = _board(object(), _file(tmp_path, STACK))
-    assert _stack(kicad, board) == READ
+    assert kicad.board_stackup.of_board(board) == READ
 
 
 def test_it_comes_from_kicad_when_kicad_gives_it(kicad, tmp_path):
@@ -96,7 +101,26 @@ def test_it_comes_from_kicad_when_kicad_gives_it(kicad, tmp_path):
               for copper, sheets in READ]
     board = _board(SimpleNamespace(GetList=lambda: items),
                    tmp_path / "not_there.kicad_pcb")
-    assert _stack(kicad, board) == READ
+    assert kicad.board_stackup.of_board(board) == READ
+
+
+def test_the_layout_file_states_the_stack(kicad, tmp_path):
+    """Copper with its name, a dielectric by the copper above it, its sheets
+    numbered when it has more than one."""
+    exporter = kicad.hyperlynx_writer._HyperlynxExporter(
+        _board(object(), _file(tmp_path, STACK)), None)
+    exporter.f = io.StringIO()
+    exporter._write_stackup_info()
+    assert exporter.f.getvalue().splitlines() == [
+        '{STACKUP',
+        '  (SIGNAL T=3e-06 P=0 C=1.724e-08 L="Top" M=COPPER)',
+        '  (DIELECTRIC T=2.8e-06 C=4.1 L="DE0_Top" M="SiO2")',
+        '  (DIELECTRIC T=1e-09 C=7 L="DE1_Top" M="a "b"")',
+        '  (DIELECTRIC T=0.0005 C=1 L="DE2_Top" M="")',
+        '  (SIGNAL T=3.5e-05 P=0 C=1.724e-08 L="In1.Cu" M=COPPER)',
+        '  (DIELECTRIC T=0 C=4.5 L="DE_In1.Cu" M="FR4")',
+        '  (SIGNAL T=2e-06 P=0 C=1.724e-08 L="B.Cu" M=COPPER)',
+        '}', '']
 
 
 def test_a_file_without_a_stack_gives_the_one_kicad_makes_up(
@@ -104,23 +128,35 @@ def test_a_file_without_a_stack_gives_the_one_kicad_makes_up(
     board = _board(object(), _file(tmp_path, "(pad_to_mask_clearance 0)"))
     between = (None, ((92500, 4.5, "FR4"),))
     copper = ((35000, 1.0, ""),)
-    assert _stack(kicad, board) == [
+    assert kicad.board_stackup.of_board(board) == [
         ("Top", copper), between, ("In1.Cu", copper), between, ("B.Cu", copper)]
 
 
 @pytest.mark.parametrize("path", ["", "/not/there.kicad_pcb"])
-def test_a_board_without_a_file_is_refused(kicad, path):
-    with pytest.raises(board_file.BoardFileUnread, match="Save the board"):
-        _stack(kicad, _board(object(), path))
+def test_a_board_that_was_never_saved_is_refused(path):
+    with pytest.raises(board_file.BoardFileRefused,
+                       match="not been saved yet. Save it and export again"):
+        _checked(_board(object(), path))
 
 
 @pytest.mark.parametrize("stack", [
     '(stackup (layer "F.Cu" (thickness thin)))',
-    '(stackup (layer "F.Cu" (thickness)))', '(stackup (layer))'])
-def test_a_stack_it_cannot_read_is_refused(kicad, tmp_path, stack):
+    '(stackup (layer "F.Cu" (thickness)))', '(stackup (layer))',
+    '(stackup (layer "F.Cu" (thickness inf)))'])
+def test_a_stack_it_cannot_read_is_refused(tmp_path, stack):
     path = _file(tmp_path, stack)
-    with pytest.raises(board_file.BoardFileUnread, match="layer stack"):
-        _stack(kicad, _board(object(), path))
+    with pytest.raises(board_file.BoardFileRefused, match="layer stack"):
+        _checked(_board(object(), path))
+
+
+def test_the_log_says_when_the_stack_came_from_the_file(tmp_path):
+    path = _file(tmp_path, STACK)
+    assert _checked(_board(object(), path)).stackup_note == (
+        "KiCad 10: the layer stack was read from the saved board file "
+        "a.kicad_pcb. If you changed the stack since, save the board and "
+        "export again.")
+    given = SimpleNamespace(GetList=lambda: [])
+    assert _checked(_board(given, path)).stackup_note == ""
 
 
 @pytest.mark.parametrize("closed", [True, False])

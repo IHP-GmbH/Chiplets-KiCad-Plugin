@@ -14,7 +14,7 @@ import pytest
 from .test_pad_domains import PCBNEW, PROPERTY, document, footprint
 from .test_orchestrator import _install_run_export_fakes
 from .test_layer_map_parity import REFERENCE_LYP, REFERENCE_SHA256
-from .conftest import write_carrier_package
+from .conftest import settings_with_stackup, write_carrier_package
 from chiplet_export.layer_map import (
     CarrierPackageRefused, LayerMap, LayerMapError, discover_path_var,
     find_interposer_template, resolve_lyp_path,
@@ -44,6 +44,7 @@ def methods_for(doc):
 
 def board_for(fp, name="TopMetal2"):
     return SimpleNamespace(Footprints=lambda: [fp], GetLayerName=Mock(return_value=name),
+                           GetDesignSettings=settings_with_stackup,
                            GetFileName=lambda: "/project/design.kicad_pcb")
 
 
