@@ -199,6 +199,39 @@ def test_path_probe_fails(tmp_path, monkeypatch):
         discovery.find_worker_python(tmp_path)
 
 
+@pytest.mark.parametrize("script, said", [
+    ("exit 0", None),
+    ("exit 1", "To create the recommended worker venv"),
+    ("exec sleep 30", "{python} did not answer within 0.5 s when asked for klayout "
+                      "and yaml. The machine may be busy: run again, or name the "
+                      "Python in KICAD_CHIPLET_PYTHON."),
+])
+def test_path_python_answers_lacks_the_packages_or_is_slow(
+        tmp_path, monkeypatch, script, said):
+    """A Python that is only slow is not reported as one without the packages."""
+    monkeypatch.delenv("KICAD_CHIPLET_PYTHON", raising=False)
+    python = tmp_path / "python3"
+    _make_exe(python)
+    python.write_text("#!/bin/sh\n%s\n" % script)
+    monkeypatch.setattr(discovery.shutil, "which", lambda name: str(python))
+    if said is None:
+        assert discovery.find_worker_python(str(tmp_path)) == str(python)
+        return
+    if "sleep" in script:
+        monkeypatch.setattr(discovery, "PROBE_TIMEOUT_SECONDS", 0.5)
+    with pytest.raises(discovery.WorkerPythonNotFoundError) as refusal:
+        discovery.find_worker_python(str(tmp_path))
+    message = str(refusal.value)
+    if "sleep" in script:
+        assert message == said.format(python=python)
+    else:
+        assert said in message and "did not answer" not in message
+
+
+def test_a_python_has_a_minute_to_answer():
+    assert discovery.PROBE_TIMEOUT_SECONDS == 60
+
+
 def test_preview_reports_the_venv_and_its_source(tmp_path):
     venv_py = tmp_path / ".venv" / "bin" / "python3"
     _make_exe(venv_py)
