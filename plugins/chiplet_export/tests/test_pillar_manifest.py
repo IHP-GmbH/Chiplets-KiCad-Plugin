@@ -237,7 +237,7 @@ def test_positions_match_drawn_instances(tmp_path, monkeypatch):
     assert methods["U2"] == ("vendorx_microbump", 40)
 
 
-def test_auto_resolved_bump_recorded_at_moved_position(tmp_path, monkeypatch):
+def test_auto_resolved_bump_recorded_at_moved_position(tmp_path, monkeypatch, capsys):
     """Two U1 pads 60 um apart violate the opt1 separation (75 um):
     auto-resolve pushes them to +-37.5 um around the midpoint. The manifest
     must carry the moved (as-drawn) centers and flag them."""
@@ -258,6 +258,36 @@ def test_auto_resolved_bump_recorded_at_moved_position(tmp_path, monkeypatch):
     # so consumers can bound the expected deviation, not just excuse it.
     for p in m["pillars"]:
         assert p["auto_resolve_shift_um"] == pytest.approx(7.5, abs=1e-6)
+    # The person reads which pads they are, not only how many.
+    assert ("Warning: U1: 2 pillar(s) were drawn beside their pads, to keep the "
+            "smallest distance between pillars: p0 by 7.500 um, p1 by 7.500 um. "
+            "The pillar record holds the places as drawn.\n"
+            ) in capsys.readouterr().err
+
+
+def test_a_pillar_put_on_the_grid_is_reported(tmp_path, monkeypatch, capsys):
+    """One pad 1 nm and 2 nm off the 5 nm grid, its neighbour on it."""
+    out = _convert(
+        tmp_path, monkeypatch,
+        {"U1": _write_pins(tmp_path, "U1", [(-100.001, 0.002), (100.0, 0.0)])},
+        name="offgrid", connection_type="cupillar_opt1")
+
+    said = capsys.readouterr()
+    assert ("  U1: 1 pillar(s) were off the 5 nm manufacturing grid and were "
+            "moved onto it, by at most 0.0022 um\n") in said.out
+    assert "beside their pads" not in said.err
+    assert sorted((p["x_um"], p["y_um"]) for p in _manifest(out)["pillars"]
+                  ) == _drawn_centers(out, "U1") == [(100.0, 500.0), (300.0, 500.0)]
+
+
+def test_nothing_is_said_of_pillars_at_their_pads(tmp_path, monkeypatch, capsys):
+    _convert(tmp_path, monkeypatch,
+             {"U1": _write_pins(tmp_path, "U1", [(-100.0, 0.0), (100.0, 0.0)])},
+             name="still", connection_type="cupillar_opt1")
+
+    said = capsys.readouterr()
+    assert "beside their pads" not in said.err
+    assert "pillar(s) were off" not in said.out
 
 
 # ---------------------------------------------------------------------------

@@ -8,6 +8,7 @@ read the raw, as-drawn polygons. These tests hold the exporter to them without
 needing the decks to run, and pin MANUFACTURING_GRID_NM to the value the deck
 actually defines so the two cannot drift apart.
 """
+import json
 import math
 import os
 import re
@@ -21,7 +22,8 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 import hyp_to_gds as _h  # noqa: E402
-from hyp_to_gds import GDSGenerator, LayerMap, MANUFACTURING_GRID_NM  # noqa: E402
+from hyp_to_gds import (  # noqa: E402
+    Device, GDSGenerator, LayerMap, MANUFACTURING_GRID_NM)
 
 from .conftest import VIA_RULES  # noqa: E402
 
@@ -146,6 +148,40 @@ def test_instance_origins_and_pad_geometry_are_snapped(tmp_path):
     # The sidecar records what was drawn, not what the board carried.
     assert placed[0]["x_um"] == pytest.approx(100.0, abs=1e-9)
     assert placed[0]["y_um"] == pytest.approx(50.0, abs=1e-9)
+
+
+@pytest.mark.parametrize("flip_chip", [False, True], ids=["face_up", "face_down"])
+@pytest.mark.parametrize("rotation", [0.0, 90.0])
+def test_a_die_is_drawn_where_it_is_recorded(tmp_path, flip_chip, rotation):
+    """A die off the grid by 1 and 2 nm: it is not ours to move, and the
+    boundary manifest and the .chiplet hold the place it was given."""
+    die = db.Layout()
+    # Not symmetric, so that a wrong turn or mirror is seen too.
+    top = die.create_cell("DIE")
+    top.shapes(die.layer(134, 0)).insert(db.Box(0, 0, 100_000, 60_000))
+    top.shapes(die.layer(134, 0)).insert(db.Box(0, 0, 40_000, 80_000))
+    source = tmp_path / "die.gds"
+    die.write(str(source))
+    gen = _make_generator()
+    assert gen.add_device(Device("U1", "TopMetal2", str(source), x=300.001e-6,
+                                 y=200.002e-6, rotation=rotation),
+                          flip_chip=flip_chip)
+    out = tmp_path / "assembly.gds"
+    gen.write(str(out))
+
+    record = json.loads((tmp_path / "assembly.boundaries.json").read_text()
+                        )["boundaries"][0]
+    layout = db.Layout()
+    layout.read(str(out))
+    drawn = db.Region(layout.cell("TOP").begin_shapes_rec(layout.layer(134, 0)))
+    turn = db.ICplxTrans(1.0, rotation + (180.0 if flip_chip else 0.0), flip_chip,
+                         300_001, 200_002)
+    assert record["transform"]["origin_um"] == [300.001, 200.002]
+    assert (drawn ^ db.Region([db.Box(0, 0, 100_000, 60_000).transformed(turn),
+                               db.Box(0, 0, 40_000, 80_000).transformed(turn)])
+            ).is_empty()
+    box = db.Polygon([db.Point(x, y) for x, y in record["polygon_dbu"]]).bbox()
+    assert box == drawn.bbox()
 
 
 def test_wire_bond_pad_carries_its_opening_and_recognition():

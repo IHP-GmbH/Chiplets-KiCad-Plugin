@@ -253,6 +253,13 @@ MANUFACTURING_GRID_NM = 5
 SNAPPED_PAD_LINE = ("  Pad {ref} was off the {grid} dbu manufacturing grid and was "
                     "moved onto it: ({was[0]}, {was[1]}) -> ({now[0]}, {now[1]}) dbu")
 
+#: What the export says of a die's pillars that are not drawn at their pads.
+MOVED_PILLARS_LINE = ("Warning: {ref}: {n} pillar(s) were drawn beside their pads, to "
+                      "keep the smallest distance between pillars: {moves}. The "
+                      "pillar record holds the places as drawn.")
+SNAPPED_PILLARS_LINE = ("  {ref}: {n} pillar(s) were off the {grid:g} nm manufacturing "
+                        "grid and were moved onto it, by at most {shift:.4f} um")
+
 
 class SealRingRefused(Exception):
     """The seal ring was asked for and cannot be drawn, or cannot be kept.
@@ -2595,6 +2602,8 @@ class GDSGenerator:
                 instance_name = f"{device.ref}_{expected_cell_name}"
                 imported_cell = self.layout.create_cell(instance_name)
                 imported_cell.insert(db.DCellInstArray(template_cell, db.DTrans()))
+                # Like the flip-chip wrapper: the die stays where it is recorded.
+                self._foreign_cells.add(imported_cell.cell_index())
                 if device.rotation != 0.0:
                     trans = db.DCplxTrans(1.0, device.rotation, False, db.DVector(x_um, y_um))
                 else:
@@ -3527,10 +3536,29 @@ class GDSGenerator:
             self._pillar_records = []
         # The pillar cells are instantiated at these centres and the write
         # pass puts those instances on the manufacturing grid, so the record
-        # is snapped with them: "as drawn" has to mean as drawn.
+        # is snapped with them: "as drawn" has to mean as drawn. A pillar that
+        # is not drawn at its pad is named to the person too.
+        moved: Dict[str, List[str]] = {}
+        snapped: Dict[str, List[float]] = {}
         for rec in records:
+            ref, was = rec["device_ref"], (rec["x_um"], rec["y_um"])
             rec["x_um"] = round(self._snap_um(rec["x_um"]), 6)
             rec["y_um"] = round(self._snap_um(rec["y_um"]), 6)
+            if rec["moved_by_auto_resolve"]:
+                moved.setdefault(ref, []).append(
+                    f"{rec['pin_name'] or '(no name)'} by "
+                    f"{rec['auto_resolve_shift_um']:.3f} um")
+            shift = math.hypot(rec["x_um"] - was[0], rec["y_um"] - was[1])
+            if shift >= self.layout.dbu / 2.0:
+                snapped.setdefault(ref, []).append(shift)
+        for ref, moves in moved.items():
+            print(MOVED_PILLARS_LINE.format(ref=ref, n=len(moves),
+                                            moves=", ".join(moves)),
+                  file=sys.stderr)
+        for ref, shifts in snapped.items():
+            print(SNAPPED_PILLARS_LINE.format(
+                ref=ref, n=len(shifts), shift=max(shifts),
+                grid=self.grid_dbu * self.layout.dbu * 1000.0))
         self._pillar_records.extend(records)
 
     def record_interconnect_rules(self, method: str, spacing_um: float,

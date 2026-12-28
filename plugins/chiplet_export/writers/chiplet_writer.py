@@ -432,12 +432,12 @@ def write_cmim_devices_json(board, output_path, skipped=None):
                   % (w_um, l_um, m))
             continue
 
-        # Y is negated for the GDS frame, so the rotation sense flips with it.
-        # A rotated rectangular cap_cmim is real: the PDK's generator emits
-        # CMIM_<w>x<l>um parts, and placing one unrotated draws it 90 degrees
-        # off in the fabrication GDS.
+        # KiCad counts the angle counter-clockwise as seen on the screen, and
+        # the GDS frame (Y up) shows the board as the screen does, so the angle
+        # is taken as it is, like a die's. A rotated rectangular cap_cmim is
+        # real: the PDK's generator emits CMIM_<w>x<l>um parts.
         try:
-            rotation_deg = -float(fp.GetOrientationDegrees()) % 360.0
+            rotation_deg = float(fp.GetOrientationDegrees()) % 360.0
         except Exception:
             rotation_deg = 0.0
 

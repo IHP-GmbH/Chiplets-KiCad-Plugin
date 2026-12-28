@@ -208,18 +208,20 @@ Machine-readable sidecars land next to each generated GDS:
   chiplet (the PDK-agnostic assembly-DRC contract). A die with a declared
   outline gets that outline, where it lands at any rotation, as its
   boundary; an exempt die gets its placed cell's bounding box over all
-  layers (see *Die outlines*).
-- `<stem>.pillars.json` (schema `adk-pillar-manifest`, version `1.0.0`):
+  layers (see *Die outlines*). A die is drawn at the place recorded here,
+  facing up or down; the manufacturing grid pass does not move it.
+- `<stem>.pillars.json` (schema `adk-pillar-manifest`, version `1.1.0`):
   the as-drawn Cu-pillar/bump centers — one record per placed bump with
   device reference, pin name, connection method, x/y in the canonical
   interposer GDS-bbox-corner frame (the same frame the `.chiplet` die
   positions and io_pads use, so manifest-level checks can compare the two
   sidecars directly; y-up, micrometers, after collision auto-resolve;
   bumps the auto-resolve shifted are flagged `moved_by_auto_resolve`) and
-  the method's body diameter. Written whenever the bump-generation path runs,
-  including runs that place zero bumps (empty `pillars` array). The x/y
-  values are authoritative for manifest-level checks; the GDS remains
-  the fabrication ground truth.
+  the method's body diameter. The export warns of every bump it shifted, by
+  die and pad, and says how many it put on the manufacturing grid. Written
+  whenever the bump-generation path runs, including runs that place zero
+  bumps (empty `pillars` array). The x/y values are authoritative for
+  manifest-level checks; the GDS remains the fabrication ground truth.
 - `<board>_cupillar_drc.json`: the complete landing DRC report for every
   connection method in the run, Cu pillar and solder bump alike (the file
   name is historical): per-method parameters, per-device results, so
