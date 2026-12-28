@@ -3527,7 +3527,8 @@ class GDSGenerator:
         method, x_um/y_um (raw drawing frame, y-up, post collision
         auto-resolve; the manifest writer rebases them to the canonical
         GDS-bbox-corner frame), diameter_um, moved_by_auto_resolve, and --
-        for moved bumps -- auto_resolve_shift_um (a frame-invariant
+        for moved bumps -- auto_resolve_shift_um, counted between the two
+        places on the manufacturing grid (a frame-invariant
         magnitude, so the writer's rebase leaves it untouched).
 
         Prints, per die, the pillars drawn beside their pads and the number
@@ -7176,18 +7177,19 @@ def convert_hyp_to_gds(
                     pcell=method_cells[method].pcell)
                 # Record the as-drawn centers for the pillar manifest: the
                 # exact positions add_device_bumps just placed (resolved is
-                # index-aligned with the pre-resolve bumps list). A shift
-                # counts from half a database unit on; below that nothing in
-                # the layout moves. Moved bumps also record the shift
-                # magnitude so consumers
+                # index-aligned with the pre-resolve bumps list). A bump is
+                # moved when it is drawn on another point of the manufacturing
+                # grid than its pad would be: a move of 3 nm can be drawn as
+                # 5 nm. Moved bumps also record that distance, so consumers
                 # can bound the expected pad-to-pillar deviation instead of
                 # accepting any distance on the flag alone.
                 pillar_records = []
                 for orig, drawn in zip(bumps, resolved):
-                    shift = math.hypot(
-                        drawn.global_x_um - orig.global_x_um,
-                        drawn.global_y_um - orig.global_y_um)
-                    was_moved = shift >= generator.layout.dbu / 2.0
+                    pad, place = (
+                        (generator._snap_um(bump.global_x_um),
+                         generator._snap_um(bump.global_y_um))
+                        for bump in (orig, drawn))
+                    was_moved = place != pad
                     record = {
                         "device_ref": dev_ref,
                         "pin_name": drawn.pin_name or "",
@@ -7198,7 +7200,8 @@ def convert_hyp_to_gds(
                         "moved_by_auto_resolve": was_moved,
                     }
                     if was_moved:
-                        record["auto_resolve_shift_um"] = round(shift, 6)
+                        record["auto_resolve_shift_um"] = round(
+                            math.dist(pad, place), 6)
                     pillar_records.append(record)
                 generator.record_pillars(
                     pillar_records, "pillar" if method_cells[method].table_6_1

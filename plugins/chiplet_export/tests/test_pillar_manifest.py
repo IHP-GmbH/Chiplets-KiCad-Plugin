@@ -314,6 +314,21 @@ def test_a_pillar_moved_by_ten_nanometres_is_named(tmp_path, monkeypatch, capsys
     assert "U1: 2 pillar(s) were drawn beside their pads" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("pitch_um, method", [
+    (126.6, "sbump_sac305"), (76.6, "cupillar_opt2"), (71.6, "cupillar_opt1")])
+def test_each_move_that_is_drawn_is_recorded(tmp_path, monkeypatch, pitch_um, method):
+    """Three pads in a row, too close. The outer two are pushed out, and the
+    middle one can stay some 3 nm off its pad, which the grid turns into 5."""
+    pads = [(-pitch_um, 0.0), (0.0, 0.0), (pitch_um, 0.0)]
+    out = _convert(tmp_path, monkeypatch, {"U1": _write_pins(tmp_path, "U1", pads)},
+                   name="row", connection_type=method)
+    pillars = sorted(_manifest(out)["pillars"], key=lambda p: p["x_um"])
+    for pillar, (x, _) in zip(pillars, pads):
+        off = abs(pillar["x_um"] - (200.0 + x))
+        assert pillar["moved_by_auto_resolve"] is (off > 1e-6)
+        assert pillar.get("auto_resolve_shift_um", 0.0) == pytest.approx(off, abs=1e-6)
+
+
 # ---------------------------------------------------------------------------
 # Determinism
 # ---------------------------------------------------------------------------
