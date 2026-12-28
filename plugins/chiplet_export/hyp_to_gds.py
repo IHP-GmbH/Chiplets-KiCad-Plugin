@@ -253,6 +253,13 @@ MANUFACTURING_GRID_NM = 5
 SNAPPED_PAD_LINE = ("  Pad {ref} was off the {grid} dbu manufacturing grid and was "
                     "moved onto it: ({was[0]}, {was[1]}) -> ({now[0]}, {now[1]}) dbu")
 
+#: What the export says of a die's pillars that are not drawn at their pads.
+MOVED_PILLARS_LINE = ("Warning: {ref}: {n} {what}(s) were drawn beside their pads, to "
+                      "keep the smallest distance between {what}s: {moves}. The "
+                      "pillar record holds the places as drawn.")
+SNAPPED_PILLARS_LINE = ("  {ref}: {n} {what}(s) were off the {grid:g} nm manufacturing "
+                        "grid and were moved onto it, by at most {shift:.4f} um")
+
 
 class SealRingRefused(Exception):
     """The seal ring was asked for and cannot be drawn, or cannot be kept.
@@ -2585,9 +2592,6 @@ class GDSGenerator:
                 wrapper_name = f"{device.ref}_{expected_cell_name}_flipped"
                 imported_cell = self._place_die_flipped(
                     template_cell, wrapper_name, rotation=device.rotation)
-                # The wrapper holds the die's own geometry, flattened; it is
-                # as foreign as the template it came from.
-                self._foreign_cells.add(imported_cell.cell_index())
                 # Place with translation only -- mirror is baked into geometry
                 trans = db.DTrans(db.DVector(x_um, y_um))
             else:
@@ -2600,6 +2604,9 @@ class GDSGenerator:
                 else:
                     trans = db.DTrans(db.DVector(x_um, y_um))
 
+            # The grid pass leaves a foreign cell and its instance alone, so
+            # the die, face up or down, stays where it is recorded.
+            self._foreign_cells.add(imported_cell.cell_index())
             # Insert the device cell as an instance
             self.top_cell.insert(db.DCellInstArray(imported_cell, trans))
 
@@ -3511,7 +3518,7 @@ class GDSGenerator:
               f"({len(self._boundary_records)} chiplet boundaries)")
         return manifest_path
 
-    def record_pillars(self, records: List[dict]) -> None:
+    def record_pillars(self, records: List[dict], what: str = "pillar") -> None:
         """Accumulate as-drawn Cu-pillar records for the pillar manifest.
 
         The first call (even with an empty list) marks the bump-generation
@@ -3522,15 +3529,38 @@ class GDSGenerator:
         GDS-bbox-corner frame), diameter_um, moved_by_auto_resolve, and --
         for moved bumps -- auto_resolve_shift_um (a frame-invariant
         magnitude, so the writer's rebase leaves it untouched).
+
+        Prints, per die, the pillars drawn beside their pads and the number
+        put on the manufacturing grid; `what` is the word for them, "pillar"
+        or "solder bump".
         """
         if self._pillar_records is None:
             self._pillar_records = []
         # The pillar cells are instantiated at these centres and the write
         # pass puts those instances on the manufacturing grid, so the record
-        # is snapped with them: "as drawn" has to mean as drawn.
+        # is snapped with them: "as drawn" has to mean as drawn. A pillar that
+        # is not drawn at its pad is named to the person too.
+        moved: Dict[str, List[str]] = {}
+        snapped: Dict[str, List[float]] = {}
         for rec in records:
+            ref, was = rec["device_ref"], (rec["x_um"], rec["y_um"])
             rec["x_um"] = round(self._snap_um(rec["x_um"]), 6)
             rec["y_um"] = round(self._snap_um(rec["y_um"]), 6)
+            if rec["moved_by_auto_resolve"]:
+                moved.setdefault(ref, []).append(
+                    f"{rec['pin_name'] or '(no name)'} by "
+                    f"{rec['auto_resolve_shift_um']:.3f} um")
+            shift = math.hypot(rec["x_um"] - was[0], rec["y_um"] - was[1])
+            if shift >= self.layout.dbu / 2.0:
+                snapped.setdefault(ref, []).append(shift)
+        for ref, moves in moved.items():
+            print(MOVED_PILLARS_LINE.format(ref=ref, what=what, n=len(moves),
+                                            moves=", ".join(moves)),
+                  file=sys.stderr)
+        for ref, shifts in snapped.items():
+            print(SNAPPED_PILLARS_LINE.format(
+                ref=ref, what=what, n=len(shifts), shift=max(shifts),
+                grid=self.grid_dbu * self.layout.dbu * 1000.0))
         self._pillar_records.extend(records)
 
     def record_interconnect_rules(self, method: str, spacing_um: float,
@@ -7122,12 +7152,8 @@ def convert_hyp_to_gds(
                     "rotation": dev.rotation,
                 }}
                 bumps = bm.compute_bump_locations(pin_lists, positions)
-                resolved, rep = bm.auto_resolve_collisions(
+                resolved, _ = bm.auto_resolve_collisions(
                     bumps, params, params.diameter_um)
-                if rep.get("moved_count"):
-                    print(f"  {dev_ref}: auto-resolved {rep['moved_count']} "
-                          f"bump(s) (max shift {rep.get('max_delta_um', 0):.2f} "
-                          f"um)")
                 # max_detail=None -> complete, uncapped report (every
                 # violation listed both in the panel and the JSON sidecar).
                 report = bm.DrcValidator(params).validate(
@@ -7150,9 +7176,10 @@ def convert_hyp_to_gds(
                     pcell=method_cells[method].pcell)
                 # Record the as-drawn centers for the pillar manifest: the
                 # exact positions add_device_bumps just placed (resolved is
-                # index-aligned with the pre-resolve bumps list; the 0.01 um
-                # movement threshold matches auto_resolve_collisions').
-                # Moved bumps also record the shift magnitude so consumers
+                # index-aligned with the pre-resolve bumps list). A shift
+                # counts from half a database unit on; below that nothing in
+                # the layout moves. Moved bumps also record the shift
+                # magnitude so consumers
                 # can bound the expected pad-to-pillar deviation instead of
                 # accepting any distance on the flag alone.
                 pillar_records = []
@@ -7160,6 +7187,7 @@ def convert_hyp_to_gds(
                     shift = math.hypot(
                         drawn.global_x_um - orig.global_x_um,
                         drawn.global_y_um - orig.global_y_um)
+                    was_moved = shift >= generator.layout.dbu / 2.0
                     record = {
                         "device_ref": dev_ref,
                         "pin_name": drawn.pin_name or "",
@@ -7167,12 +7195,14 @@ def convert_hyp_to_gds(
                         "x_um": round(drawn.global_x_um, 6),
                         "y_um": round(drawn.global_y_um, 6),
                         "diameter_um": body_diameter,
-                        "moved_by_auto_resolve": shift > 0.01,
+                        "moved_by_auto_resolve": was_moved,
                     }
-                    if shift > 0.01:
+                    if was_moved:
                         record["auto_resolve_shift_um"] = round(shift, 6)
                     pillar_records.append(record)
-                generator.record_pillars(pillar_records)
+                generator.record_pillars(
+                    pillar_records, "pillar" if method_cells[method].table_6_1
+                    else "solder bump")
             # Merge the generated group cells (CUPILLARS_<ref>, SBUMPS_<ref>:
             # the pad cell's prefix) into the interposer top. Each device
             # lives in exactly one method's generator.

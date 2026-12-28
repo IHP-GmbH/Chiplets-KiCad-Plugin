@@ -7,6 +7,7 @@ host without the KiCad bindings still exercises the unit-parsing contract that
 the two halves share.
 """
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -129,17 +130,34 @@ def test_a_non_finite_field_is_reported_by_reference(tmp_path, fields):
     assert not out.exists()
 
 
-def test_orientation_is_recorded_for_the_gds_frame(tmp_path):
+@pytest.mark.parametrize("turned", [0.0, 30.0, 90.0, 180.0, 270.0])
+def test_orientation_is_recorded_for_the_gds_frame(tmp_path, turned):
+    """The recorded angle puts the plate's corner where KiCad puts it.
+
+    A rectangle turned by 90 looks the same with the wrong sign, so the board
+    is asked for one corner: a pad of the footprint there.
+    """
     board = _board_with_cmim({"Model": "cap_cmim", "w": "20um", "l": "5um"})
-    board.Footprints()[0].SetOrientationDegrees(90.0)
+    footprint = board.Footprints()[0]
+    corner = pcbnew.PAD(footprint)
+    footprint.Add(corner)
+    at = footprint.GetPosition()
+    # Upper right on the screen: +w/2, and -l/2 because KiCad's Y points down.
+    corner.SetPosition(pcbnew.VECTOR2I(at.x + pcbnew.FromMM(0.010),
+                                       at.y - pcbnew.FromMM(0.0025)))
+    footprint.SetOrientationDegrees(turned)
     out = tmp_path / "cmim.json"
 
     assert write_cmim_devices_json(board, str(out)) == 1
 
-    # Y is negated for the GDS frame, so the rotation sense flips with it: a
-    # rectangular part placed unrotated would be drawn 90 degrees off.
     device = json.loads(out.read_text())["cmim_devices"][0]
-    assert device["rotation_deg"] == pytest.approx(270.0)
+    assert device["rotation_deg"] == pytest.approx(turned)
+    angle = math.radians(device["rotation_deg"])
+    seen = corner.GetPosition()
+    assert (device["x_um"] + 10.0 * math.cos(angle) - 2.5 * math.sin(angle),
+            device["y_um"] + 10.0 * math.sin(angle) + 2.5 * math.cos(angle)
+            ) == pytest.approx((pcbnew.ToMM(seen.x) * 1000.0,
+                                -pcbnew.ToMM(seen.y) * 1000.0), abs=0.002)
 
 
 def test_non_cmim_footprints_write_no_sidecar(tmp_path):

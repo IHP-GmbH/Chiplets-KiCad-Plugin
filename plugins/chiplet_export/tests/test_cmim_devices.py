@@ -285,6 +285,32 @@ def test_a_rotated_rectangular_device_is_placed_rotated(tmp_path):
 
 
 @needs_pcells
+def test_a_turned_device_is_turned_against_the_clock(tmp_path):
+    """Every corner of the drawn plate, not its extent: a rectangle turned the
+    wrong way has the same extent."""
+    place = {"x_um": 1000.0, "y_um": 2000.0, "w_um": 20.0, "l_um": 5.0, "m": 1}
+
+    def corners(gen, devices):
+        assert gen.add_cmim_devices(devices) == (1, [])
+        # The largest shape of the plate's layer is the plate.
+        cell, layer = gen.layout.cell("CMIM_DEVICES"), gen.layout.layer(36, 0)
+        plate = max(db.Region(cell.begin_shapes_rec(layer)).each(),
+                    key=lambda polygon: polygon.area())
+        return [point.to_dtype(gen.layout.dbu) for point in plate.each_point_hull()]
+
+    upright = corners(_make_generator(), load_cmim_devices(
+        str(_sidecar(tmp_path, place))))
+    drawn = corners(_make_generator(), load_cmim_devices(
+        str(_sidecar(tmp_path, {**place, "rotation_deg": 30.0}))))
+
+    turn = (db.DCplxTrans(1.0, 30.0, False, db.DVector(1000.0, 2000.0))
+            * db.DCplxTrans(1.0, 0.0, False, db.DVector(-1000.0, -2000.0)))
+    assert len(drawn) == len(upright) == 4
+    for point in upright:
+        assert min(turn.trans(point).distance(other) for other in drawn) < 0.002
+
+
+@needs_pcells
 def test_no_group_cell_is_left_behind_when_nothing_is_placed(tmp_path):
     gen = _make_generator()
     devices = load_cmim_devices(str(_sidecar(
