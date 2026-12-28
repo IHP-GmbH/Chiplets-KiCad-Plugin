@@ -254,10 +254,10 @@ SNAPPED_PAD_LINE = ("  Pad {ref} was off the {grid} dbu manufacturing grid and w
                     "moved onto it: ({was[0]}, {was[1]}) -> ({now[0]}, {now[1]}) dbu")
 
 #: What the export says of a die's pillars that are not drawn at their pads.
-MOVED_PILLARS_LINE = ("Warning: {ref}: {n} pillar(s) were drawn beside their pads, to "
-                      "keep the smallest distance between pillars: {moves}. The "
+MOVED_PILLARS_LINE = ("Warning: {ref}: {n} {what}(s) were drawn beside their pads, to "
+                      "keep the smallest distance between {what}s: {moves}. The "
                       "pillar record holds the places as drawn.")
-SNAPPED_PILLARS_LINE = ("  {ref}: {n} pillar(s) were off the {grid:g} nm manufacturing "
+SNAPPED_PILLARS_LINE = ("  {ref}: {n} {what}(s) were off the {grid:g} nm manufacturing "
                         "grid and were moved onto it, by at most {shift:.4f} um")
 
 
@@ -3518,7 +3518,7 @@ class GDSGenerator:
               f"({len(self._boundary_records)} chiplet boundaries)")
         return manifest_path
 
-    def record_pillars(self, records: List[dict]) -> None:
+    def record_pillars(self, records: List[dict], what: str = "pillar") -> None:
         """Accumulate as-drawn Cu-pillar records for the pillar manifest.
 
         The first call (even with an empty list) marks the bump-generation
@@ -3531,7 +3531,8 @@ class GDSGenerator:
         magnitude, so the writer's rebase leaves it untouched).
 
         Prints, per die, the pillars drawn beside their pads and the number
-        put on the manufacturing grid.
+        put on the manufacturing grid; `what` is the word for them, "pillar"
+        or "solder bump".
         """
         if self._pillar_records is None:
             self._pillar_records = []
@@ -3553,12 +3554,12 @@ class GDSGenerator:
             if shift >= self.layout.dbu / 2.0:
                 snapped.setdefault(ref, []).append(shift)
         for ref, moves in moved.items():
-            print(MOVED_PILLARS_LINE.format(ref=ref, n=len(moves),
+            print(MOVED_PILLARS_LINE.format(ref=ref, what=what, n=len(moves),
                                             moves=", ".join(moves)),
                   file=sys.stderr)
         for ref, shifts in snapped.items():
             print(SNAPPED_PILLARS_LINE.format(
-                ref=ref, n=len(shifts), shift=max(shifts),
+                ref=ref, what=what, n=len(shifts), shift=max(shifts),
                 grid=self.grid_dbu * self.layout.dbu * 1000.0))
         self._pillar_records.extend(records)
 
@@ -7199,7 +7200,9 @@ def convert_hyp_to_gds(
                     if was_moved:
                         record["auto_resolve_shift_um"] = round(shift, 6)
                     pillar_records.append(record)
-                generator.record_pillars(pillar_records)
+                generator.record_pillars(
+                    pillar_records, "pillar" if method_cells[method].table_6_1
+                    else "solder bump")
             # Merge the generated group cells (CUPILLARS_<ref>, SBUMPS_<ref>:
             # the pad cell's prefix) into the interposer top. Each device
             # lives in exactly one method's generator.

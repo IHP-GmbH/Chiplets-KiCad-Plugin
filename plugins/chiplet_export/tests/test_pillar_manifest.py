@@ -290,6 +290,17 @@ def test_nothing_is_said_of_pillars_at_their_pads(tmp_path, monkeypatch, capsys)
     assert "pillar(s) were off" not in said.out
 
 
+def test_a_moved_solder_bump_is_called_a_solder_bump(tmp_path, monkeypatch, capsys):
+    out = _convert(
+        tmp_path, monkeypatch,
+        {"U1": _write_pins(tmp_path, "U1", [(-30.0, 0.0), (30.0, 0.0)])},
+        name="solder", connection_type="sbump_sac305")
+    assert all(p["moved_by_auto_resolve"] for p in _manifest(out)["pillars"])
+    said = capsys.readouterr().err
+    assert "Warning: U1: 2 solder bump(s) were drawn beside their pads" in said
+    assert "smallest distance between solder bumps: " in said
+
+
 def test_a_pillar_moved_by_ten_nanometres_is_named(tmp_path, monkeypatch, capsys):
     """Pads 74.98 um apart, 0.02 um under the separation: each pillar is
     drawn 0.01 um from its pad, two steps of the manufacturing grid."""
