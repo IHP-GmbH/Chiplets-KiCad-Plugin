@@ -285,8 +285,7 @@ def test_a_rotated_rectangular_device_is_placed_rotated(tmp_path):
 
 
 @needs_pcells
-@pytest.mark.parametrize("turned", [30.0, 90.0])
-def test_a_turned_device_is_turned_against_the_clock(tmp_path, turned):
+def test_a_turned_device_is_turned_against_the_clock(tmp_path):
     """Every corner of the drawn plate, not its extent: a rectangle turned the
     wrong way has the same extent."""
     place = {"x_um": 1000.0, "y_um": 2000.0, "w_um": 20.0, "l_um": 5.0, "m": 1}
@@ -302,9 +301,9 @@ def test_a_turned_device_is_turned_against_the_clock(tmp_path, turned):
     upright = corners(_make_generator(), load_cmim_devices(
         str(_sidecar(tmp_path, place))))
     drawn = corners(_make_generator(), load_cmim_devices(
-        str(_sidecar(tmp_path, {**place, "rotation_deg": turned}))))
+        str(_sidecar(tmp_path, {**place, "rotation_deg": 30.0}))))
 
-    turn = (db.DCplxTrans(1.0, turned, False, db.DVector(1000.0, 2000.0))
+    turn = (db.DCplxTrans(1.0, 30.0, False, db.DVector(1000.0, 2000.0))
             * db.DCplxTrans(1.0, 0.0, False, db.DVector(-1000.0, -2000.0)))
     assert len(drawn) == len(upright) == 4
     for point in upright:

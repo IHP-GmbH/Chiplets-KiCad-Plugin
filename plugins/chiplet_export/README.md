@@ -217,8 +217,9 @@ Machine-readable sidecars land next to each generated GDS:
   positions and io_pads use, so manifest-level checks can compare the two
   sidecars directly; y-up, micrometers, after collision auto-resolve;
   bumps the auto-resolve shifted are flagged `moved_by_auto_resolve`) and
-  the method's body diameter. The export warns of every bump it shifted, by
-  die and pad, and says how many it put on the manufacturing grid. Written
+  the method's body diameter. The export warns of every bump the
+  auto-resolve shifted, by die and pad, and says how many it put on the
+  manufacturing grid. Written
   whenever the bump-generation path runs, including runs that place zero
   bumps (empty `pillars` array). The x/y values are authoritative for
   manifest-level checks; the GDS remains the fabrication ground truth.

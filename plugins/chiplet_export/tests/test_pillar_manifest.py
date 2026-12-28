@@ -290,6 +290,19 @@ def test_nothing_is_said_of_pillars_at_their_pads(tmp_path, monkeypatch, capsys)
     assert "pillar(s) were off" not in said.out
 
 
+def test_a_pillar_moved_by_ten_nanometres_is_named(tmp_path, monkeypatch, capsys):
+    """Pads 74.98 um apart, 0.02 um under the separation: each pillar is
+    drawn 0.01 um from its pad, two steps of the manufacturing grid."""
+    out = _convert(
+        tmp_path, monkeypatch,
+        {"U1": _write_pins(tmp_path, "U1", [(-37.49, 0.0), (37.49, 0.0)])},
+        name="barely", connection_type="cupillar_opt1")
+    for p in _manifest(out)["pillars"]:
+        assert p["moved_by_auto_resolve"] is True
+        assert p["auto_resolve_shift_um"] == pytest.approx(0.01, abs=1e-6)
+    assert "U1: 2 pillar(s) were drawn beside their pads" in capsys.readouterr().err
+
+
 # ---------------------------------------------------------------------------
 # Determinism
 # ---------------------------------------------------------------------------

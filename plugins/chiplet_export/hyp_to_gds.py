@@ -2592,9 +2592,6 @@ class GDSGenerator:
                 wrapper_name = f"{device.ref}_{expected_cell_name}_flipped"
                 imported_cell = self._place_die_flipped(
                     template_cell, wrapper_name, rotation=device.rotation)
-                # The wrapper holds the die's own geometry, flattened; it is
-                # as foreign as the template it came from.
-                self._foreign_cells.add(imported_cell.cell_index())
                 # Place with translation only -- mirror is baked into geometry
                 trans = db.DTrans(db.DVector(x_um, y_um))
             else:
@@ -2602,13 +2599,14 @@ class GDSGenerator:
                 instance_name = f"{device.ref}_{expected_cell_name}"
                 imported_cell = self.layout.create_cell(instance_name)
                 imported_cell.insert(db.DCellInstArray(template_cell, db.DTrans()))
-                # Like the flip-chip wrapper: the die stays where it is recorded.
-                self._foreign_cells.add(imported_cell.cell_index())
                 if device.rotation != 0.0:
                     trans = db.DCplxTrans(1.0, device.rotation, False, db.DVector(x_um, y_um))
                 else:
                     trans = db.DTrans(db.DVector(x_um, y_um))
 
+            # The grid pass leaves a foreign cell and its instance alone, so
+            # the die, face up or down, stays where it is recorded.
+            self._foreign_cells.add(imported_cell.cell_index())
             # Insert the device cell as an instance
             self.top_cell.insert(db.DCellInstArray(imported_cell, trans))
 
@@ -3531,6 +3529,9 @@ class GDSGenerator:
         GDS-bbox-corner frame), diameter_um, moved_by_auto_resolve, and --
         for moved bumps -- auto_resolve_shift_um (a frame-invariant
         magnitude, so the writer's rebase leaves it untouched).
+
+        Prints, per die, the pillars drawn beside their pads and the number
+        put on the manufacturing grid.
         """
         if self._pillar_records is None:
             self._pillar_records = []
@@ -7150,12 +7151,8 @@ def convert_hyp_to_gds(
                     "rotation": dev.rotation,
                 }}
                 bumps = bm.compute_bump_locations(pin_lists, positions)
-                resolved, rep = bm.auto_resolve_collisions(
+                resolved, _ = bm.auto_resolve_collisions(
                     bumps, params, params.diameter_um)
-                if rep.get("moved_count"):
-                    print(f"  {dev_ref}: auto-resolved {rep['moved_count']} "
-                          f"bump(s) (max shift {rep.get('max_delta_um', 0):.2f} "
-                          f"um)")
                 # max_detail=None -> complete, uncapped report (every
                 # violation listed both in the panel and the JSON sidecar).
                 report = bm.DrcValidator(params).validate(
@@ -7178,9 +7175,10 @@ def convert_hyp_to_gds(
                     pcell=method_cells[method].pcell)
                 # Record the as-drawn centers for the pillar manifest: the
                 # exact positions add_device_bumps just placed (resolved is
-                # index-aligned with the pre-resolve bumps list; the 0.01 um
-                # movement threshold matches auto_resolve_collisions').
-                # Moved bumps also record the shift magnitude so consumers
+                # index-aligned with the pre-resolve bumps list). A shift
+                # counts from half a database unit on; below that nothing in
+                # the layout moves. Moved bumps also record the shift
+                # magnitude so consumers
                 # can bound the expected pad-to-pillar deviation instead of
                 # accepting any distance on the flag alone.
                 pillar_records = []
@@ -7188,6 +7186,7 @@ def convert_hyp_to_gds(
                     shift = math.hypot(
                         drawn.global_x_um - orig.global_x_um,
                         drawn.global_y_um - orig.global_y_um)
+                    was_moved = shift >= generator.layout.dbu / 2.0
                     record = {
                         "device_ref": dev_ref,
                         "pin_name": drawn.pin_name or "",
@@ -7195,9 +7194,9 @@ def convert_hyp_to_gds(
                         "x_um": round(drawn.global_x_um, 6),
                         "y_um": round(drawn.global_y_um, 6),
                         "diameter_um": body_diameter,
-                        "moved_by_auto_resolve": shift > 0.01,
+                        "moved_by_auto_resolve": was_moved,
                     }
-                    if shift > 0.01:
+                    if was_moved:
                         record["auto_resolve_shift_um"] = round(shift, 6)
                     pillar_records.append(record)
                 generator.record_pillars(pillar_records)
