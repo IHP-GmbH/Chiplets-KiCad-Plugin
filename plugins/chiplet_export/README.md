@@ -473,19 +473,23 @@ The interposer's names in the `.chiplet` come from the package too: its id as
 the technology, the adapter of the assembly check it states
 (`adapters.interposer`), and its layer file, written as
 `${INTERPOSER_PDK_ROOT}/` and the path in the package. A program that reads the
-`.chiplet` finds the file through the same variable. A board needs no text
+`.chiplet` needs the same variable to find the file. A board needs no text
 variable for them. When the board
 has `INTERPOSER_ADAPTER` all the same, and a package of 2.0 or later states
 another adapter, the export is refused, and so is one with another
 `--interposer-adapter`; with a package of 1.x the board's value is used and the
 log says so. Without a package, or with one that states no
-adapter, a board without the variable gets `intm4tm2`. Unless the interposer is
-IntM4TM2, a layer file must have the content of the package's own, whichever way
-it is given: `INTERPOSER_LYP` in the board or in the environment, the dialog's
-field, or the worker's `--lyp`. Any other file is refused. A relative path in the
-board's variable starts at the folder of the `.chiplet`.
+adapter, a board without the variable gets `intm4tm2`. A relative path in the
+board's `INTERPOSER_LYP` starts at the folder of the `.chiplet`.
 
-IntM4TM2 is drawn with the cells of its own PDK. When its package is of version
+For every interposer, IntM4TM2 included, a layer file must have the content of
+the package's own, whichever way it is given: `INTERPOSER_LYP` in the board or in
+the environment, the dialog's field, or the worker's `--lyp`. Any other file is
+refused, also a copy that differs only in its colours, since the layout takes its
+layer numbers from it.
+
+IntM4TM2 is drawn with the cells of its own PDK. Its `.chiplet` names a layer file
+only when the board has the variable. When its package is of version
 2.x, the shapes of the drawn landings and the layer of the outline are compared
 with what the package states, and another shape or layer is refused.
 
@@ -518,12 +522,9 @@ with what the package states, and another shape or layer is refused.
   when no manifest is readable the dropdown falls back to bare method
   ids rather than showing values it cannot source.
 - *Interposer technology LYP* (optional): the KLayout layer-properties
-  file of the interposer technology. Pre-filled with the discovered
-  default via `discover_interposer_lyp()`, which follows the
-  `INTERPOSER_LYP` env var, then the `INTERPOSER_LYP` project text
-  variable, then the `layer_properties.lyp` that the PDK's technology
-  package names; for another interposer than IntM4TM2 it is always the
-  package's file, and the export takes no other. When the *Interposer PDK*
+  file of the interposer technology. Pre-filled via
+  `discover_interposer_lyp()` with the `layer_properties.lyp` that the
+  PDK's technology package names; the export takes no other. When the *Interposer PDK*
   field changes, a pre-filled path follows it; a path you chose stays. The
   `.lyp` belongs to the
   interposer PDK, not the plugin, so there is no bundled copy: when none

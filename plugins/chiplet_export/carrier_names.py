@@ -118,9 +118,9 @@ def resolve(package, stated=Stated(), *, adapter_option="", sheet_given="", fold
 
 def check_layer_sheet(way, value, package, env=None):
     """Refuse (NamesRefused) the layer sheet ``value``, given in ``way``, when it is not the
-    one of ``package``. The files are compared by content. IntM4TM2, and an export without a
-    package, take any file."""
-    if not value or not is_other_carrier(package):
+    one of ``package``. The files are compared by content. An export without a package takes
+    any file."""
+    if not value or package is None:
         return
     own = package.layer_sheet()
     given = _expanded(value, os.environ if env is None else env)

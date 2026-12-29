@@ -857,14 +857,19 @@ class _FakeBoard:
         return self._project
 
 
-def test_discover_interposer_lyp_env_wins(tmp_path, monkeypatch):
+@pytest.fixture
+def no_interposer_pdk(tmp_path, monkeypatch):
+    monkeypatch.setattr(orchestrator, "discover_dependency_root", lambda *_: "")
+
+
+def test_discover_interposer_lyp_env_wins(tmp_path, monkeypatch, no_interposer_pdk):
     lyp = tmp_path / "custom.lyp"
     lyp.write_text("<layer-properties/>")
     monkeypatch.setenv("INTERPOSER_LYP", str(lyp))
     assert discover_interposer_lyp() == str(lyp)
 
 
-def test_discover_interposer_lyp_textvar_after_env(tmp_path, monkeypatch):
+def test_discover_interposer_lyp_textvar_after_env(tmp_path, monkeypatch, no_interposer_pdk):
     monkeypatch.delenv("INTERPOSER_LYP", raising=False)
     lyp = tmp_path / "board.lyp"
     lyp.write_text("<layer-properties/>")

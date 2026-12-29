@@ -434,9 +434,9 @@ class ChipletExportDialog(wx.Dialog):
             "Layer-properties (.lyp) of the INTERPOSER technology, "
             "pre-filled with the discovered default. Do not point it at "
             "the interconnect .lyp (bump layers only) -- that one is "
-            "consumed automatically via the .chiplet. For another interposer "
-            "than IntM4TM2 only the file of its package is taken: to change "
-            "the interposer, change the Interposer PDK above. Blank "
+            "consumed automatically via the .chiplet. Only the file of the "
+            "interposer's package is taken: to change the interposer, "
+            "change the Interposer PDK above. Blank "
             "means it is resolved from the interposer PDK "
             "(INTERPOSER_PDK_ROOT) at export, or the export errors asking "
             "you to set it.")

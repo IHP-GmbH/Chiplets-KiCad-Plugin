@@ -144,12 +144,11 @@ def discover_interposer_lyp(board=None, start: Optional[str] = None,
                             root: str = "") -> str:
     """Default interposer layer-properties file for the dialog's LYP field.
 
-    Chain (first existing file wins): INTERPOSER_LYP environment variable
-    -> INTERPOSER_LYP project text variable -> the ``layer_properties.lyp``
-    that the technology package under ``root`` names, or under the discovered
-    interposer PDK root when none is given. The
-    package of another interposer than IntM4TM2 always names it: the export
-    refuses any other file (carrier_names).
+    The ``layer_properties.lyp`` that the technology package under ``root``
+    names, or under the discovered interposer PDK root when none is given: the
+    export refuses any other file (carrier_names). Without a package, the first
+    file that exists of the INTERPOSER_LYP environment variable and the
+    INTERPOSER_LYP project text variable.
     The .lyp belongs to the interposer PDK, not the plugin, so there is no
     bundled fallback: when nothing resolves, or the package cannot name it,
     this returns "" (the dialog leaves the picker empty for the user, and
@@ -166,19 +165,14 @@ def discover_interposer_lyp(board=None, start: Optional[str] = None,
             pass
         return ""
 
-    package, own = None, ""
     root = root or discover_dependency_root("INTERPOSER_PDK_ROOT", board, start)
     if root:
         try:
-            package = read_carrier_package(root)
-            own = _existing(package.layer_sheet())
+            return _existing(read_carrier_package(root).layer_sheet())
         except CarrierPackageRefused:
             pass
-    if is_other_carrier(package):
-        return own
     return (_existing(os.environ.get("INTERPOSER_LYP", ""))
-            or _existing(_lookup_text_var(board, "INTERPOSER_LYP") or "")
-            or own)
+            or _existing(_lookup_text_var(board, "INTERPOSER_LYP") or ""))
 
 
 @dataclass

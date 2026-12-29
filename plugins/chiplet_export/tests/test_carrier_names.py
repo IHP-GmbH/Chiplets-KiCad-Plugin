@@ -83,7 +83,8 @@ def written(board, in_use, path):
     """The bytes of the .chiplet, through the calls the export makes."""
     assert board.write_chiplet(
         str(path), interconnect_manifest=NO_INTERCONNECT, export_report=None, die_methods={},
-        names=resolved(board, in_use, folder=str(path.parent)))
+        names=resolved(board, in_use, folder=str(path.parent), env={
+            "INTERPOSER_PDK_ROOT": str(in_use.root)} if in_use else {}))
     return path.read_bytes()
 
 
@@ -107,9 +108,12 @@ def test_the_names_are_the_packages(tmp_path, source, capsys):
     assert "INTERPOSER_LYP" not in capsys.readouterr().err
 
 
+OWN_SHEET = {"INTERPOSER_LYP": "${INTERPOSER_PDK_ROOT}/" + SHEET}
+
+
 @pytest.mark.parametrize("variables", [
-    {}, {"INTERPOSER_LYP": "/pdk/any.lyp"}, {"INTERPOSER_ADAPTER": "own_adapter"},
-    {"INTERPOSER_LYP": "/pdk/any.lyp", "INTERPOSER_ADAPTER": "own_adapter"}])
+    {}, OWN_SHEET, {"INTERPOSER_ADAPTER": "own_adapter"},
+    {**OWN_SHEET, "INTERPOSER_ADAPTER": "own_adapter"}])
 def test_intm4tm2_is_written_as_without_a_package(tmp_path, source, variables):
     """What the exporter in C++ writes, which knows no package, for IntM4TM2's packages
     that state no adapter or its own."""
@@ -198,9 +202,24 @@ def test_another_layer_sheet_than_the_packages_is_refused(tmp_path, source, way)
         with pytest.raises(carrier_names.NamesRefused) as refused:
             with_sheet(source, way, str(other), kit)
         assert str(refused.value) == SAID[way].format(given=other, root=kit.root, own=own)
-    # IntM4TM2 takes any sheet, as before.
-    with_sheet(source, way, str(other), package(tmp_path / "i", "intm4tm2", version="1.5",
-                                                adapter="intm4tm2"))
+    # IntM4TM2 too: a variable forgotten in the shell would change the layer numbers of its
+    # layout without a word.
+    own = package(tmp_path / "i", "intm4tm2", version="1.5", adapter="intm4tm2")
+    with pytest.raises(carrier_names.NamesRefused):
+        with_sheet(source, way, str(other), own)
+
+
+def test_an_export_without_a_package_takes_any_layer_sheet(source):
+    given = resolved(source(INTERPOSER_LYP="/pdk/other.lyp"), None,
+                     env={"INTERPOSER_LYP": "/pdk/third.lyp"}, sheet_given="/pdk/fourth.lyp")
+    assert given.technologies == {"intm4tm2": "/pdk/other.lyp"}
+
+
+def test_the_sheet_of_an_intm4tm2_board_is_written_as_the_board_has_it(tmp_path, source):
+    own = package(tmp_path / "i", "intm4tm2", version="1.5", adapter="intm4tm2")
+    assert with_sheet(source, "export", "", own).technologies == {}
+    named = "${INTERPOSER_PDK_ROOT}/" + SHEET
+    assert with_sheet(source, "board", named, own).technologies == {"intm4tm2": named}
 
 
 @pytest.mark.parametrize("way", SAID)
@@ -251,7 +270,7 @@ def test_the_dialog_offers_the_sheet_of_the_package(tmp_path, monkeypatch):
     assert orchestrator.discover_interposer_lyp() == os.path.join(str(kit.root), SHEET)
     own = package(tmp_path / "intm4tm2", "intm4tm2", version="1.5", adapter="intm4tm2")
     monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(own.root))
-    assert orchestrator.discover_interposer_lyp() == str(other)
+    assert orchestrator.discover_interposer_lyp() == os.path.join(str(own.root), SHEET)
     # The interposer the dialog names counts, not the one found first.
     assert orchestrator.discover_interposer_lyp(root=str(kit.root)) == os.path.join(
         str(kit.root), SHEET)
