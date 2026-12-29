@@ -27,11 +27,16 @@ def _parse_contract_version(value):
 
 def check_contract_version(value, supported, *, name, on_warn=None):
     """``value`` as "MAJOR.MINOR" when its major is one of ``supported``; a newer minor is
-    read as the newest known. ContractVersionError for any other value."""
+    read as the newest known, and ``on_warn`` is told so in the library's words.
+    ContractVersionError for any other value."""
     parsed = _parse_contract_version(value)
-    majors = [_parse_contract_version(entry)[0] for entry in supported]
-    if parsed is None or parsed[0] not in majors:
+    newest = {_parse_contract_version(entry)[0]: entry for entry in supported}
+    if parsed is None or parsed[0] not in newest:
         raise ContractVersionError(
             "%s is version %r; this export reads technology-package %s"
-            % (name, value, " and ".join("%d.x" % major for major in majors)))
+            % (name, value, " and ".join("%d.x" % major for major in newest)))
+    known = newest[parsed[0]]
+    if on_warn is not None and parsed > _parse_contract_version(known):
+        on_warn("%s: version %r is newer than the supported %r (same major %d); reading it as "
+                "%r and ignoring unknown additions" % (name, value, known, parsed[0], known))
     return "%d.%d" % parsed

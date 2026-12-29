@@ -1999,8 +1999,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
     # Check it before output creation, including explicit pin/GDS overrides.
     from ..pad_domains import PadDomainError, validate_export_pad_sources
     from ..layer_map import (
-        CarrierPackageRefused, LayerMap, find_carrier_package,
-        require_carrier_package, resolve_lyp_path)
+        CarrierPackageRefused, LayerMap, find_carrier_package, resolve_lyp_path)
     from .assembly_rules import AssemblyRulesRefused, assembly_rules_file
     import dataclasses
 
@@ -2020,14 +2019,19 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
             options.lyp_override or None, env=carrier_env(), start=worker_start)
         return LayerMap(effective_lyp, strict=True)
 
-    def load_carrier_package():
-        # The package the worker discovers, with the worker's environment.
-        return require_carrier_package(env=carrier_env(), start=worker_start)
+    found_package = []
+
+    def carrier_package():
+        """The package the worker discovers, with the worker's environment, or None;
+        looked for once per export."""
+        if not found_package:
+            found_package.append(find_carrier_package(env=carrier_env(), start=worker_start))
+        return found_package[0]
 
     try:
         domain_methods = source.validate_pad_domains(
             interconnect_manifest.methods, load_layer_map=load_carrier_layer_map,
-            load_package=load_carrier_package)
+            load_package=carrier_package)
         validate_export_pad_sources(
             domain_methods, method_overrides=options.die_connections,
             default_method=options.connection_type,
@@ -2108,8 +2112,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
                   "Correct the variable in the board, then export again." % exc)
     try:
         assembly_rules = assembly_rules_file(
-            find_carrier_package(env=carrier_env(), start=worker_start),
-            options.assembly_rules, options.interposer_adapter or stated_adapter)
+            carrier_package(), options.assembly_rules, options.interposer_adapter or stated_adapter)
     except (AssemblyRulesRefused, CarrierPackageRefused) as exc:
         return ExportResult(error=str(exc))
 

@@ -109,7 +109,7 @@ class BoardSource(ExportSource):
                 "%s. If you changed the stack since, save the board and export "
                 "again." % Path(path).name)
 
-    def validate_pad_domains(self, methods, *, load_layer_map, load_package=None):
+    def validate_pad_domains(self, methods, *, load_layer_map, load_package):
         return _module("pad_domains").validate_board_pad_domains(
             self.board, methods, load_layer_map=load_layer_map,
             load_package=load_package)

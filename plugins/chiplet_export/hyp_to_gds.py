@@ -839,7 +839,7 @@ class BboxOffOrigin(Exception):
 
 
 def check_bbox_at_origin(layout: "db.Layout", top: "db.Cell",
-                         outline_layer: Optional[Tuple[int, int]] = None) -> None:
+                         outline_layer: Tuple[int, int]) -> None:
     """Refuse (BboxOffOrigin) a top cell whose bbox lower-left is not (0, 0)
     in integer dbu, exactly.
 
@@ -848,14 +848,13 @@ def check_bbox_at_origin(layout: "db.Layout", top: "db.Cell",
     without a shift. That holds only while the composed interposer's bbox
     starts there too, so the run checks it rather than assuming it. The
     message names both lower-left corners and the layer and cell of the
-    shape lying farthest outside the origin. ``outline_layer`` is IntM4TM2's
-    when not given.
+    shape lying farthest outside the origin.
     """
     box = top.bbox()
     if box.empty() or (box.left, box.bottom) == (0, 0):
         return
     dbu = layout.dbu
-    outline = layout.find_layer(*(outline_layer or GDSGenerator.PRBOUNDARY_LAYER))
+    outline = layout.find_layer(*outline_layer)
     outline_box = top.bbox(outline) if outline is not None else db.Box()
     worst = None
     for index in layout.layer_indexes():
@@ -879,7 +878,8 @@ def check_bbox_at_origin(layout: "db.Layout", top: "db.Cell",
                                              detail))
 
 
-def check_written_bbox_at_origin(gds_path: str, cell_name: str) -> None:
+def check_written_bbox_at_origin(gds_path: str, cell_name: str,
+                                 outline_layer: Tuple[int, int]) -> None:
     """check_bbox_at_origin on the GDS at ``gds_path``: after the fill, which
     rewrites the file in place where the in-memory check cannot see it."""
     layout = db.Layout()
@@ -887,7 +887,7 @@ def check_written_bbox_at_origin(gds_path: str, cell_name: str) -> None:
     top = layout.cell(cell_name) if cell_name else None
     if top is None:
         top = layout.top_cell()
-    check_bbox_at_origin(layout, top)
+    check_bbox_at_origin(layout, top, outline_layer)
 
 
 # Fraction of trace elements on unmapped layers above which the conversion
@@ -1169,6 +1169,7 @@ class GDSGenerator:
         self.METAL_LAYERS = tables.metals
         self.VIA_LAYERS = tables.via_layers
         self.PRBOUNDARY_LAYER = tables.outline
+        self.LEGACY_PRBOUNDARY_LAYERS = ()
         self.NOTCH_HEAL_KEEPOUT = tables.pad_mark
         self.VIA_ENCLOSURES = tables.enclosures
         self.KIND_OF_CUT = {cut: cut for cut in tables.via_layers.values()}
@@ -4438,7 +4439,10 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
                         die_layouts: Optional[Dict[
                             str, '_die_layouts.DieLayout']] = None,
                         device_origins_um: Optional[Dict[
-                            str, Tuple[float, float]]] = None) -> bool:
+                            str, Tuple[float, float]]] = None,
+                        outline_layer: Tuple[int, int] = GDSGenerator.PRBOUNDARY_LAYER,
+                        legacy_outline_layers: Tuple[Tuple[int, int], ...]
+                        = GDSGenerator.LEGACY_PRBOUNDARY_LAYERS) -> bool:
     """
     Update .chiplet file with interposer GDS path, dimensions, position,
     correct z-values for dies, and top_cell names from GDS files.
@@ -4483,13 +4487,13 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
                  heights, which model the interconnect gap below the die,
                  and to position.z, which stays the z-mounting result.
         outline_bbox: Optional (x_min, y_min, width, height) in micrometers
-                 of the board outline (prBoundary 235/0, drawn from KiCad's
+                 of the board outline (``outline_layer``, drawn from KiCad's
                  Edge.Cuts). When available, interposer dimensions come
                  from it -- the fab outline -- instead of the drawn-geometry
                  bbox; position keeps the full-bbox center (the
                  anchor: bbox_center mesh contract). When None and bbox is
-                 computed from the GDS here, it is derived from layer
-                 235/0 if present in the file.
+                 computed from the GDS here, it is derived from
+                 ``outline_layer`` if present in the file.
         die_outline_layers: {die id: (layer, datatype)} of the die outline in
                  each die's own GDS (--die-outline-layers). A declared die's
                  dimensions.width/height become that outline's size, in the
@@ -4527,6 +4531,10 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
                  their own layer, and each die is placed at its origin as
                  written. None is the board path: pads and dies are shifted
                  by the bbox lower-left and the pads drawn on TopMetal2.
+        outline_layer: (layer, datatype) of the outline in the interposer
+                 GDS: the generator's, from the interposer package.
+        legacy_outline_layers: where older layouts of the same interposer
+                 have it; only named in a warning.
 
     Returns:
         True if successful, False otherwise.
@@ -4568,7 +4576,7 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
                 print(f"Computed interposer bbox from GDS: "
                       f"{bbox[2]:.2f} x {bbox[3]:.2f} um")
                 if outline_bbox is None:
-                    oidx = layout.find_layer(*GDSGenerator.PRBOUNDARY_LAYER)
+                    oidx = layout.find_layer(*outline_layer)
                     if oidx is not None:
                         ob = layout.top_cell().dbbox(oidx)
                         if not ob.empty():
@@ -4687,9 +4695,9 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
                         # the whole assembly. Warn (stderr), and if the outline is
                         # merely on a pre-migration layer say so, since that is a
                         # one-command fix (regenerate).
-                        pl, pd = GDSGenerator.PRBOUNDARY_LAYER
+                        pl, pd = outline_layer
                         msg = (
-                            f"Warning: prBoundary {pl}/{pd} outline not found in "
+                            f"Warning: no outline on layer {pl}/{pd} in "
                             f"'{interposer_gds_path}'; interposer dimensions fall "
                             f"back to the drawn-geometry bbox "
                             f"({dim_w:.2f} x {dim_h:.2f} um), which is not the fab "
@@ -4697,8 +4705,7 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
                             f"and center, so dies/pads can shift in the assembly."
                         )
                         legacy = _probe_outline_layers(
-                            interposer_gds_path,
-                            GDSGenerator.LEGACY_PRBOUNDARY_LAYERS)
+                            interposer_gds_path, legacy_outline_layers)
                         if legacy:
                             ll, ld = legacy
                             msg += (
@@ -6795,6 +6802,14 @@ def convert_hyp_to_gds(
     except (ViaRulesRefused, _layer_map.CarrierPackageRefused) as exc:
         _report_via_refusal(exc)
         return False
+    for note in package.notes if package else ():
+        print("Warning: %s" % note, file=sys.stderr)
+    if cupillar_gds_path and package and package.states_landings:
+        _report_via_refusal(
+            "--cupillar-gds brings pads of its own, and the interposer package %s states the "
+            "shape of every landing, so nobody would compare the two. Export without "
+            "--cupillar-gds: the pads are then drawn as the package states." % package.id)
+        return False
     if tables is not None and tech_json_path:
         _report_via_refusal("the via rules of %r are read from its technology "
                             "package. Export without --tech-json." % tables.technology)
@@ -7563,7 +7578,8 @@ def convert_hyp_to_gds(
         # again, before the sidecars, and a refused GDS is not left behind.
         if routed_geometry_path:
             try:
-                check_written_bbox_at_origin(output_path, cell_name)
+                check_written_bbox_at_origin(output_path, cell_name,
+                                             generator.PRBOUNDARY_LAYER)
             except BboxOffOrigin as exc:
                 _remove_files(early_files + [output_path])
                 _report_bbox_refusal(exc)
@@ -7629,7 +7645,9 @@ def convert_hyp_to_gds(
                            system_chiplet=system_chiplet,
                            die_layouts=head_die_layouts,
                            device_origins_um=getattr(
-                               parser, "device_origins_um", None)):
+                               parser, "device_origins_um", None),
+                           outline_layer=generator.PRBOUNDARY_LAYER,
+                           legacy_outline_layers=generator.LEGACY_PRBOUNDARY_LAYERS):
             print(f"ERROR: failed to finalize chiplet file "
                   f"'{chiplet_file_path}'.", file=sys.stderr)
             return False
@@ -8186,7 +8204,7 @@ Examples:
     if args.annotate_boundaries:
         _fab_layers = {pair
                        for layers in GDSGenerator.LANDING_FAB_LAYERS.values()
-                       for pair in layers.values()} | {(235, 0), (189, 0), (190, 0)}
+                       for pair in layers.values()} | {GDSGenerator.PRBOUNDARY_LAYER, (189, 0), (190, 0)}
         if boundary_viz_layer in _fab_layers:
             print(f"Error: --boundary-viz-layer {boundary_viz_layer[0]}/"
                   f"{boundary_viz_layer[1]} collides with a fabrication layer; "

@@ -1089,7 +1089,8 @@ there an `ihp_sbump_anchor` method (`sbump_sac305`) is refused before the GDS
 is written instead of losing its landings, whenever the worker draws the pads
 from pin locations. `connection_methods.py` runs that check for every method
 and prints the result as JSON; the dialog and chiplet-export use it to refuse
-such a die before the export stages anything. A pre-generated `--cupillar-gds` is merged as given; for
+such a die before the export stages anything. A pre-generated `--cupillar-gds` is merged as given, unless the
+interposer package states the shapes of its landings (2.0 and later): then it is refused. For
 marked boards the preflight refuses that override. For every method the
 landing diameter is `passivation_opening_um + 2 * pad_metal_enclosure_um`
 from the manifest (each the 1.x name's value: a method whose two names of one

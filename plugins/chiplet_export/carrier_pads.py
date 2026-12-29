@@ -196,8 +196,12 @@ class _Generator:
         metal, opening = landing or (None, None)
         self.opening_shape = opening
         landing_um = passiv_opening_um + 2 * enclosure_um
-        if landing is not None:
-            _check_half_on_grid(method, landing_um, pads.tables.grid_nm)
+        if landing is not None and pad_shapes.half_steps(landing_um, pads.tables.grid_nm) is None:
+            # The router's words (its pad_shape.py).
+            raise ValueError(
+                "The landing of %s is %.10g um wide, and half of that is not on the "
+                "manufacturing grid of %g um. Give a width whose half is on the grid."
+                % (method, landing_um, pads.tables.grid_nm / pad_shapes.NM_PER_UM))
 
         def outline(shape, width_um):
             if shape is None:
@@ -227,14 +231,3 @@ class _Generator:
             group.insert(db.DCellInstArray(pad, db.DTrans(
                 db.DVector(bump.global_x_um, bump.global_y_um))))
         return len(bumps)
-
-
-def _check_half_on_grid(method, landing_um, grid_nm):
-    """Refuse a landing whose edges, centred on its pad, are off the grid, in the
-    router's words (its pad_shape.py)."""
-    steps = landing_um * pad_shapes.NM_PER_UM / 2 / grid_nm
-    if abs(steps - round(steps)) > 1e-6:
-        raise ValueError(
-            "The landing of %s is %.10g um wide, and half of that is not on the manufacturing "
-            "grid of %g um. Give a width whose half is on the grid."
-            % (method, landing_um, grid_nm / pad_shapes.NM_PER_UM))

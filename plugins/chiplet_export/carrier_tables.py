@@ -154,25 +154,38 @@ def _marks(package, layer_map):
                          "outline and the pad mark")
     marks = (_read(package, "external", "wire_bond", "profiles", profile)["gds_layers"]
              if profile else {})
-    outline = package.outline_layer or marks["boundary"]
-    return tuple(layer_map.get_layer(*name.split(".")) if name else None
-                 for name in (outline, marks.get("pad_mark")))
+    # A profile's names may have a purpose after a dot; the package's outline_layer has none.
+    boundary, pad_mark = (layer_map.get_layer(*name.split(".")) if name else None
+                          for name in (marks.get("boundary"), marks.get("pad_mark")))
+    outline = _stated_outline(package, layer_map) or boundary
+    if outline is None:
+        raise KeyError("boundary")
+    return outline, pad_mark
+
+
+def _stated_outline(package, layer_map):
+    """The layer that the package's outline_layer names; None for a package of 1.x, which
+    states none."""
+    if package.outline_layer is None:
+        return None
+    try:
+        return layer_map.get_layer(package.outline_layer)
+    except KeyError:
+        raise CarrierPackageRefused(
+            "PACKAGE_LAYER_UNKNOWN",
+            "The interposer package %s names %s as its outline_layer, and the layer sheet %s has "
+            "no such layer. Correct outline_layer in the package, or the sheet. Nothing was "
+            "written." % (package.id, package.outline_layer, layer_map.lyp_path)) from None
 
 
 def check_outline(package, layer_map, drawn):
     """Refuse a package of IntM4TM2 whose outline is on another layer than ``drawn``,
     the one the PDK's own fill and seal ring read. A package of 1.x states none."""
-    name = package.outline_layer
-    if name is None:
-        return
-    try:
-        stated = layer_map.get_layer(name)
-    except (KeyError, ValueError) as exc:
-        raise CarrierPackageRefused("PACKAGE_OUTLINE_LAYER", "the outline_layer of the "
-                                    "technology package: %s" % exc.args[0]) from None
-    if stated != drawn:
+    stated = _stated_outline(package, layer_map)
+    if stated not in (None, drawn):
         raise CarrierPackageRefused(
             "PACKAGE_OUTLINE_LAYER",
             "The interposer package %s names %s (%d/%d) as the layer of its outline, but the "
             "cells of the PDK read the outline on %d/%d. They must be the same layer: correct "
-            "the one that is wrong. Nothing was written." % ((package.id, name) + stated + drawn))
+            "the one that is wrong. Nothing was written."
+            % ((package.id, package.outline_layer) + stated + drawn))

@@ -5,9 +5,16 @@ import math
 import klayout.db as db
 import pytest
 
+from chiplet_export import pad_shapes
+from chiplet_export.pad_domains import BOARD_WORDS
 from chiplet_export.pad_shapes import SHAPES, outline, space
+from chiplet_export.vendor.package_rules import technology_package_landings as stated
 
 CORNERS = {"square": 4, "octagon": 8, "circle": 64}
+
+
+def test_every_shape_a_package_can_state_can_be_drawn_checked_and_read_from_a_board():
+    assert set(SHAPES) == set(stated.SHAPES) == set(BOARD_WORDS)
 
 
 def points(polygon):
@@ -56,6 +63,13 @@ def test_an_opening_in_its_pad_keeps_the_margin_the_text_states(opening, pad):
     least = math.floor(margin * math.cos(math.pi / 64) - 2 * 5 / math.sqrt(2))
     assert inner.enclosed_check(outer, least).is_empty()
     assert not inner.enclosed_check(outer, margin).is_empty()
+
+
+def test_a_circle_with_corners_on_one_line_is_still_a_circle():
+    """On a coarse grid some of its corners fall between two others."""
+    drawn = outline("circle", 20, 50)
+    assert drawn.num_points() < 64 and drawn.is_convex()
+    assert drawn.area() / 20000 ** 2 == pytest.approx(pad_shapes.filled("circle"), abs=0.01)
 
 
 @pytest.mark.parametrize("shape", SHAPES)

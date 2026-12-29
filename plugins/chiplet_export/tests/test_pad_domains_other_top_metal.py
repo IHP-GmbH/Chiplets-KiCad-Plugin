@@ -38,16 +38,18 @@ def test_a_record_whose_top_metal_is_not_topmetal2_decodes():
 
 
 def test_the_routed_source_holds_an_intm4tm2_carrier_on_the_top_metal():
-    assert _routed(STACK, document()["carrier"]).validate_pad_domains(
-        {}, load_layer_map=_LayerMap) == {"U1": "attachment"}
+    assert _routed(STACK, document()).validate_pad_domains(
+        {}, load_layer_map=_LayerMap, load_package=lambda: None) == {"U1": "attachment"}
 
 
 def test_a_carrier_below_the_top_metal_is_refused_though_its_layer_exists():
     """TopMetal1 is a metal of the IntM4TM2 stack, so the layer map holds it;
     only the top-metal rule refuses it."""
-    carrier = dict(document()["carrier"], layer="TopMetal1")
+    record = document()
+    record["carrier"]["layer"] = "TopMetal1"
     with pytest.raises(PadDomainError) as caught:
-        _routed(STACK, carrier).validate_pad_domains({}, load_layer_map=_LayerMap)
+        _routed(STACK, record).validate_pad_domains(
+            {}, load_layer_map=_LayerMap, load_package=lambda: None)
     assert str(caught.value) == (
         "U1 carrier layer: carrier.layer is 'TopMetal1', but the top metal of the "
         "routed stack is 'TopMetal2'. The routed path lands carrier pads on the top "

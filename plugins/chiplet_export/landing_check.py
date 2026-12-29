@@ -8,13 +8,16 @@ router has kept its distances from another shape than the layout has.
 import klayout.db as db
 
 try:
+    from . import pad_shapes
+    from .board_snapshot import with_article
     from .layer_map import CarrierPackageRefused
 except ImportError:  # Standalone worker script.
+    import pad_shapes
+    from board_snapshot import with_article
     from layer_map import CarrierPackageRefused
 
-#: The part of its square that a pad of each shape fills. A circle drawn with corners and
-#: an octagon rounded to the grid are both well inside the tolerance, and no two ranges meet.
-AREA = {"square": 1.0, "octagon": 0.828, "circle": 0.785}
+#: Of the part of its square that a pad of each shape fills. A circle drawn with corners and
+#: an octagon rounded to the grid are both well inside it, and no two ranges meet.
 TOLERANCE = 0.02
 
 
@@ -27,7 +30,8 @@ def drawn_shape(polygons):
     if box.empty() or not 0 < box.width() == box.height():
         return None
     part = region.merged().area() / box.area()
-    return next((name for name, full in AREA.items() if abs(part - full) <= TOLERANCE), None)
+    return next((name for name in pad_shapes.SHAPES
+                 if abs(part - pad_shapes.filled(name)) <= TOLERANCE), None)
 
 
 def check(package, method, layout, pad_metal, openings):
@@ -37,7 +41,7 @@ def check(package, method, layout, pad_metal, openings):
 
     ``layout`` holds the pads of ``method`` alone, one at least; ``pad_metal`` is the
     (layer, datatype) of the top metal and ``openings`` those of the anchor's other
-    layers."""
+    layers, which all have the shape the package states for the opening."""
     landing = package.landing(method) if package is not None else None
     if landing is None:
         return
@@ -60,11 +64,9 @@ def check(package, method, layout, pad_metal, openings):
                 raise CarrierPackageRefused(
                     "PACKAGE_LANDINGS",
                     'The interposer package %s states "%s" for the %s of %s, but the pad cell '
-                    "of the PDK draws %s. Correct attach.landings in the package. Nothing was "
-                    "written." % (package.id, shape, what, method, _named(drawn)))
-
-
-def _named(shape):
-    if shape is None:
-        return "another shape"
-    return "%s %s" % ("an" if shape == "octagon" else "a", shape)
+                    "of the PDK draws %s on layer %d/%d.%s Correct attach.landings in the package, "
+                    "or the pad cell. Nothing was written."
+                    % (package.id, shape, what, method,
+                       with_article(drawn) if drawn else "another shape", *pair,
+                       "" if pair == pad_metal else
+                       " The key holds for every layer of the pad but the metal."))

@@ -13,11 +13,13 @@ import re
 import warnings
 
 if __package__:
-    from .board_snapshot import SnapshotError, _properties, _require_simple_pad, pad_shape
+    from .board_snapshot import (
+        SnapshotError, _properties, _require_simple_pad, pad_shape, with_article)
     from .carrier_profile import PAD_PARAMETERS, FabParamsRefused, method_fab_params
     from .vendor.package_rules.technology_package_landings import SHAPES
 else:
-    from board_snapshot import SnapshotError, _properties, _require_simple_pad, pad_shape
+    from board_snapshot import (
+        SnapshotError, _properties, _require_simple_pad, pad_shape, with_article)
     from carrier_profile import PAD_PARAMETERS, FabParamsRefused, method_fab_params
     from vendor.package_rules.technology_package_landings import SHAPES
 
@@ -405,40 +407,46 @@ def check_carrier_layer(carrier, actual_name, layer_map):
 
 
 def check_landing_shape(doc, package):
-    """Refuse a record whose pad has another shape than ``package`` states for its
-    method: the router kept its distances from the one, and the layout draws the other.
-    A package of 1.x states none, and every record written with one says circle."""
+    """Refuse a record of any version whose pad has another shape than ``package`` states
+    for its method: the router kept its distances from the one, and the layout draws the
+    other. A package of 1.x states none, and every record written with one says circle.
+    Without a package (None) there is only version 1, always a circle."""
+    if package is None:
+        return
     drawn = doc["carrier"]["shape"]
     landing = package.landing(doc["interconnect"]["method"])
-    stated = "circle" if landing is None else landing.pad_metal_shape
-    if drawn != stated:
-        article = {"octagon": "an"}
-        raise PadDomainError(
-            "the landing is %s %s in the pad record and %s %s in the interposer package %s. "
-            "Write the footprint again with this package, or give the package the footprint was "
-            "made for. Nothing was written."
-            % (article.get(drawn, "a"), drawn, article.get(stated, "a"), stated, package.id))
+    if drawn == ("circle" if landing is None else landing.pad_metal_shape):
+        return
+    if landing is None:
+        difference = (". The interposer package %s, of schema_version %s, states no shape, "
+                      "and then every landing is a circle"
+                      % (package.id, package.manifest["schema_version"]))
+    else:
+        difference = " and %s in the interposer package %s" % (
+            with_article(landing.pad_metal_shape), package.id)
+    raise PadDomainError(
+        "the landing is %s in the pad record%s. "
+        "Write the footprint again with this package, or give the package the footprint was "
+        "made for. Nothing was written." % (with_article(drawn), difference))
 
 
-def validate_board_pad_domains(board, method_specs, *, load_layer_map=None,
-                               load_package=None):
+def validate_board_pad_domains(board, method_specs, *, load_layer_map, load_package):
     """Validate marked footprints and return their authoritative method map.
 
     An unmarked board remains legacy and is not declared carrier-qualified.
     Detecting wholesale metadata removal requires the upstream export receipt.
     Load the selected worker LYP lazily: unmarked exports do not acquire a new
     dependency, while marked exports cannot skip the physical layer check.
-    A version 2 record names no metal of its own, so its carrier.layer is
-    held to the top metal of the carrier package's stack (``load_package``,
-    loaded at the first such record), compared through the LYP, and its shape
-    to the one the package states; version 1 holds TopMetal2 in
-    decode_domains.
+    The shape of every record is held to the one the carrier package states
+    (``load_package``, called at the first record; None where no package was
+    found). A version 2 record names no metal of its own, so its carrier.layer
+    is held to the top metal of the package's stack, compared through the LYP;
+    version 1 holds TopMetal2 in decode_domains.
     """
-    from .layer_map import LayerMapError
+    from .layer_map import LayerMapError, required
 
     methods = {}
-    layer_map = None
-    package = None
+    layer_map = package = top_metal = None
     for footprint in board.Footprints():
         import pcbnew
         if footprint_pin_list(footprint, pcbnew, method_specs) is not None:
@@ -447,8 +455,6 @@ def validate_board_pad_domains(board, method_specs, *, load_layer_map=None,
                 raise PadDomainError("Duplicate carrier-domain footprint reference %s" % reference)
             try:
                 if layer_map is None:
-                    if load_layer_map is None:
-                        raise PadDomainError("Carrier validation requires the selected worker LYP")
                     layer_map = load_layer_map()
                 domains = decode_domains(
                     _properties(footprint)[PROPERTY], reference,
@@ -457,21 +463,17 @@ def validate_board_pad_domains(board, method_specs, *, load_layer_map=None,
                 check_carrier_layer(
                     domains["carrier"], board.GetLayerName(_copper_layer(token, pcbnew)),
                     layer_map)
+                if package is None:
+                    package = load_package()
                 if domains["version"] == 2:
-                    if package is None:
-                        if load_package is None:
-                            raise PadDomainError(
-                                "A version 2 carrier is checked against the top metal of "
-                                "the carrier technology package, and the caller gave no "
-                                "load_package.")
-                        package = load_package()
-                        top_metal = package.top_metal()
+                    if top_metal is None:
+                        top_metal = required(package).top_metal()
                     layer = domains["carrier"]["layer"]
                     if layer_map.get_layer(layer) != layer_map.get_layer(top_metal):
                         raise PadDomainError(
                             "carrier.layer is '%s', but the top metal of the board is '%s'. "
                             "Carrier pads land on the top metal only." % (layer, top_metal))
-                    check_landing_shape(domains, package)
+                check_landing_shape(domains, package)
             except (LayerMapError, KeyError, AttributeError, TypeError, OSError, RuntimeError,
                     PadDomainError) as exc:
                 raise PadDomainError("%s carrier layer: %s" % (reference, exc)) from exc

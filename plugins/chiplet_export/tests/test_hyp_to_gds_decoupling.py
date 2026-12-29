@@ -1346,7 +1346,7 @@ def test_update_chiplet_missing_outline_warns_loudly(tmp_path, capsys):
     p.write_text(INTERPOSER_ONLY_CHIPLET)
     assert h.update_chiplet_file(str(p), str(gds)) is True
     err = capsys.readouterr().err
-    assert "prBoundary 235/0 outline not found" in err
+    assert "no outline on layer 235/0 in" in err
     assert "can shift" in err
     assert "Edge.Cuts" in err
     assert "legacy" not in err  # nothing on 189/0 -> no migration hint
@@ -1368,7 +1368,7 @@ def test_update_chiplet_missing_outline_flags_legacy_189(tmp_path, capsys):
     p.write_text(INTERPOSER_ONLY_CHIPLET)
     assert h.update_chiplet_file(str(p), str(gds)) is True
     err = capsys.readouterr().err
-    assert "prBoundary 235/0 outline not found" in err
+    assert "no outline on layer 235/0 in" in err
     assert "189/0" in err
     assert "Regenerate" in err
     # dimensions still fall back to the drawn-geometry bbox (235/0 is absent)

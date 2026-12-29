@@ -46,6 +46,7 @@ class LayerMap:
     """Manages PDK layer definitions from KLayout LYP file."""
 
     def __init__(self, lyp_path: str, *, strict: bool = False):
+        self.lyp_path = lyp_path
         self.layers: Dict[str, Tuple[int, int]] = {}
         self._strict = strict
         self._conflicts = set()
@@ -271,6 +272,8 @@ class CarrierPackage(NamedTuple):
     as the stack :meth:`top_metal` reads, are read on each call."""
     root: str
     manifest: dict
+    #: What the user has to know of the read: that the package is newer than the export.
+    notes: tuple = ()
 
     @property
     def id(self) -> str:
@@ -293,6 +296,11 @@ class CarrierPackage(NamedTuple):
         """The layer of the carrier's outline by its name in the layer sheet;
         None for a package of 1.x, which cannot state it."""
         return self.manifest.get("outline_layer")
+
+    @property
+    def states_landings(self) -> bool:
+        """Whether the package states the shapes of its landings, as every one of 2.x."""
+        return isinstance((self.manifest.get("attach") or {}).get("landings"), dict)
 
     def landing(self, method):
         """The shapes of the landing under ``method`` (Landing), or None for a
@@ -383,7 +391,9 @@ def read_carrier_package(root) -> CarrierPackage:
             "PACKAGE_MANIFEST_MISSING",
             "%s under %s leads out of the root through a link" % (where, root))
     try:
-        data, _version = open_manifest(path, path.read_bytes(), obeys=PACKAGE_KEYS)
+        notes = []
+        data, _version = open_manifest(path, path.read_bytes(), obeys=PACKAGE_KEYS,
+                                       on_warn=notes.append)
     except OSError as exc:
         raise CarrierPackageRefused(
             "PACKAGE_MANIFEST_UNREADABLE", "%s: %s" % (path, exc)) from None
@@ -406,7 +416,7 @@ def read_carrier_package(root) -> CarrierPackage:
     if not isinstance(data.get("id"), str) or not data["id"]:
         raise CarrierPackageRefused(
             "PACKAGE_SCHEMA_INVALID", "%s has no id" % path)
-    return CarrierPackage(root, data)
+    return CarrierPackage(root, data, tuple(notes))
 
 
 def find_carrier_package(*, env=None, start=None) -> Optional[CarrierPackage]:
@@ -456,7 +466,11 @@ def find_default_lyp(*, env=None, start=None) -> str:
 
 def require_carrier_package(*, env=None, start=None) -> CarrierPackage:
     """:func:`find_carrier_package`, with no package refused rather than None."""
-    package = find_carrier_package(env=env, start=start)
+    return required(find_carrier_package(env=env, start=start))
+
+
+def required(package: Optional[CarrierPackage]) -> CarrierPackage:
+    """``package``, refused when none was found."""
     if package is None:
         raise CarrierPackageRefused(
             "PACKAGE_MANIFEST_MISSING",

@@ -34,7 +34,8 @@ def top_metal_text(layer, top):
 
 def package(top_metal, landing=None):
     """The carrier package, as far as the board check reads it."""
-    return SimpleNamespace(id="kit", top_metal=lambda: top_metal, landing=lambda _m: landing)
+    return SimpleNamespace(id="kit", manifest={"schema_version": "1.5"},
+                           top_metal=lambda: top_metal, landing=lambda _m: landing)
 
 
 def validate(tmp_path, monkeypatch, doc, board_name, *, load_package, entries=ALIASED):
@@ -134,20 +135,29 @@ def test_the_package_is_read_once_for_every_version_2_record(tmp_path, monkeypat
     load.assert_called_once_with()
 
 
-def test_version_1_does_not_read_the_package(tmp_path, monkeypatch):
-    def forbid():
-        raise AssertionError("version 1 read the carrier package")
-
+def test_version_1_needs_no_package(tmp_path, monkeypatch):
     assert validate(tmp_path, monkeypatch, document(), "TopMetal2",
-                    load_package=forbid) == {"U1": "attachment"}
+                    load_package=lambda: None) == {"U1": "attachment"}
+
+
+@pytest.mark.parametrize("path", ["board", "routed"])
+def test_a_version_1_landing_too_has_the_shape_the_package_states(tmp_path, monkeypatch, path):
+    """Its record is always a circle, and the layout is drawn from the package."""
+    kit = package("TopMetal2", Landing("octagon", "circle"))
+    with pytest.raises(PadDomainError, match="a circle in the pad record and an octagon in the"):
+        if path == "board":
+            validate(tmp_path, monkeypatch, document(), "TopMetal2", load_package=lambda: kit)
+        else:
+            _routed(STACK, document()).validate_pad_domains(
+                {}, load_layer_map=_LayerMap, load_package=lambda: kit)
 
 
 def test_version_2_without_the_package_is_refused(tmp_path, monkeypatch):
     with pytest.raises(PadDomainError) as caught:
-        validate(tmp_path, monkeypatch, version_2(), "TopMetal2", load_package=None)
+        validate(tmp_path, monkeypatch, version_2(), "TopMetal2", load_package=lambda: None)
     assert str(caught.value) == (
-        "U1 carrier layer: A version 2 carrier is checked against the top metal of the "
-        "carrier technology package, and the caller gave no load_package.")
+        "U1 carrier layer: PACKAGE_MANIFEST_MISSING: no carrier technology package was "
+        "found; set INTERPOSER_PDK_ROOT to its root")
 
 
 def test_a_package_refusal_is_a_pad_domain_refusal(tmp_path, monkeypatch):
@@ -222,9 +232,7 @@ def test_the_landing_has_the_shape_the_package_states(tmp_path, monkeypatch, pat
     def check():
         if path == "board":
             return validate(tmp_path, monkeypatch, doc, "TopMetal2", load_package=lambda: kit)
-        source = _routed(STACK, doc["carrier"])
-        source.prepared.document["devices"][0]["pad_domains"] = doc
-        return source.validate_pad_domains(
+        return _routed(STACK, doc).validate_pad_domains(
             {}, load_layer_map=_LayerMap, load_package=lambda: kit)
 
     wanted = stated or "circle"
@@ -234,8 +242,9 @@ def test_the_landing_has_the_shape_the_package_states(tmp_path, monkeypatch, pat
     with pytest.raises(PadDomainError) as refused:
         check()
     assert str(refused.value) == (
-        "U1 carrier layer: the landing is %s %s in the pad record and %s %s in the "
-        "interposer package kit. Write the footprint again with this package, or give the "
-        "package the footprint was made for. Nothing was written."
-        % ("an" if recorded == "octagon" else "a", recorded,
-           "an" if wanted == "octagon" else "a", wanted))
+        "U1 carrier layer: the landing is %s %s in the pad record%s. Write the footprint "
+        "again with this package, or give the package the footprint was made for. Nothing was "
+        "written." % ("an" if recorded == "octagon" else "a", recorded, (
+            " and %s %s in the interposer package kit" % ("an" if stated == "octagon" else "a", stated)
+            if stated else ". The interposer package kit, of schema_version 1.5, states no shape, "
+            "and then every landing is a circle")))

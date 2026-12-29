@@ -92,6 +92,11 @@ def pad_shape(pad, pcbnew):
     return words.get(kind)
 
 
+def with_article(shape):
+    """``shape`` as a text says it: a square, an octagon."""
+    return "%s %s" % ("an" if shape == "octagon" else "a", shape)
+
+
 def observe_board(board):
     """Return raw, JSON-compatible board facts; never change the board.
 

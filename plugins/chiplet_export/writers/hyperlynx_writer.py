@@ -29,6 +29,10 @@ import sys
 import pcbnew
 
 from . import board_stackup
+if "." in __package__:
+    from ..board_snapshot import pad_shape
+else:
+    from board_snapshot import pad_shape
 
 
 # C++ PAD_SHAPE enum -> Hyperlynx shape id (line 159-187 in
@@ -39,9 +43,10 @@ _SHAPE_MAP = {
     pcbnew.PAD_SHAPE_OVAL: 0,
     pcbnew.PAD_SHAPE_ROUNDRECT: 2,
     pcbnew.PAD_SHAPE_RECT: 1,
-    # An octagonal landing. The format has no octagon, and nothing in the export
-    # reads a die pad's shape from this file: the landing is drawn from the package.
-    pcbnew.PAD_SHAPE_CHAMFERED_RECT: 0,
+    # An octagonal landing (board_snapshot.pad_shape). The format has no octagon, and
+    # nothing in the export reads a die pad's shape from this file: the landing is drawn
+    # from the package.
+    "octagon": 0,
 }
 
 
@@ -124,7 +129,8 @@ class _PadStack:
         ps.angle = angle
         ps.layers = pad.GetLayerSet()
         ps.drill = pad.GetDrillSize().x
-        ps.shape = pad.GetShape(pcbnew.F_Cu)
+        ps.shape = ("octagon" if pad_shape(pad, pcbnew) == "octagon"
+                    else pad.GetShape(pcbnew.F_Cu))
         # Hardcoded in C++ (line 234); the exporter treats all pads
         # as through-hole for stack comparison purposes.
         ps.type = pcbnew.PAD_ATTRIB_PTH

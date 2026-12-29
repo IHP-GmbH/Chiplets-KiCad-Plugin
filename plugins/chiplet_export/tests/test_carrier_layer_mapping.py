@@ -19,7 +19,7 @@ from chiplet_export.layer_map import (
     CarrierPackageRefused, LayerMap, LayerMapError, discover_path_var,
     find_interposer_template, resolve_lyp_path,
 )
-from chiplet_export.pad_domains import PadDomainError, validate_board_pad_domains
+from chiplet_export.pad_domains import validate_board_pad_domains
 from chiplet_export.pipeline import orchestrator
 from chiplet_export.writers.connection_stacks import InterconnectManifestSnapshot
 
@@ -154,18 +154,12 @@ def test_supported_slot_and_profile_use_resolved_physical_layer(
     board = board_for(fp, name)
     layer_map = LayerMap(write_lyp(tmp_path / "selected.lyp"), strict=True)
     load = Mock(return_value=layer_map)
-    assert validate_board_pad_domains(board, methods_for(doc), load_layer_map=load) == {"U1": "attachment"}
+    assert validate_board_pad_domains(board, methods_for(doc), load_layer_map=load,
+                                      load_package=lambda: None) == {"U1": "attachment"}
     board.GetLayerName.assert_called_once_with(enum)
     load.assert_called_once_with()
     # This is a lookup/contract control, not new fabrication support for Metal5.
     assert layer_map.get_layer("Metal5") == (67, 0)
-
-
-def test_marked_validation_requires_layer_source(tmp_path, monkeypatch):
-    monkeypatch.setitem(sys.modules, "pcbnew", PCBNEW)
-    fp, _ = footprint()
-    with pytest.raises(PadDomainError, match="selected worker LYP"):
-        validate_board_pad_domains(board_for(fp), methods_for(document()))
 
 
 def test_board_layer_api_failure_refuses_before_writes(setup_export):

@@ -180,13 +180,17 @@ class _LayerMap:
         return ("layer", name)
 
 
-def _routed(stack, *carriers):
+#: A package of 1.x: it states no shape, so every landing is a circle.
+KIT = SimpleNamespace(id="kit", landing=lambda _method: None, manifest={"schema_version": "1.5"})
+
+
+def _routed(stack, *records):
     source = RoutedSource.__new__(RoutedSource)
     source._prepared = SimpleNamespace(
         document={"stack": stack, "devices": [
-            {"ref": "U%d" % i, "pad_domains": {"carrier": carrier}}
-            for i, carrier in enumerate(carriers, 1)]},
-        die_connections={"U%d" % i: "attachment" for i in range(1, len(carriers) + 1)})
+            {"ref": "U%d" % i, "pad_domains": record}
+            for i, record in enumerate(records, 1)]},
+        die_connections={"U%d" % i: "attachment" for i in range(1, len(records) + 1)})
     return source
 
 
@@ -195,20 +199,21 @@ STACK = [{"metal": "Metal1", "cut_above": "Via1"},
          {"metal": "TopMetal2", "cut_above": None}]
 
 
-@pytest.mark.parametrize("carrier", [
-    version_2(kicad_layer=None)["carrier"], version_2()["carrier"], document()["carrier"],
+@pytest.mark.parametrize("record", [
+    version_2(kicad_layer=None), version_2(), document(),
 ], ids=["v2 no kicad view", "v2 F.Cu", "v1"])
-def test_the_routed_source_holds_the_carrier_to_the_top_metal(carrier):
-    source = _routed(STACK, carrier)
-    assert source.validate_pad_domains({}, load_layer_map=_LayerMap) == {"U1": "attachment"}
+def test_the_routed_source_holds_the_carrier_to_the_top_metal(record):
+    source = _routed(STACK, record)
+    assert source.validate_pad_domains({}, load_layer_map=_LayerMap,
+                                       load_package=lambda: KIT) == {"U1": "attachment"}
 
 
 def test_a_carrier_off_the_top_metal_is_refused_naming_both():
     stack = STACK[:-1] + [{"metal": "TopMetal2", "cut_above": "TopVia3"},
                           {"metal": "TopMetal3", "cut_above": None}]
     with pytest.raises(PadDomainError) as exc:
-        _routed(stack, document()["carrier"]).validate_pad_domains(
-            {}, load_layer_map=_LayerMap)
+        _routed(stack, document()).validate_pad_domains(
+            {}, load_layer_map=_LayerMap, load_package=lambda: KIT)
     assert str(exc.value) == (
         "U1 carrier layer: carrier.layer is 'TopMetal2', but the top metal of the "
         "routed stack is 'TopMetal3'. The routed path lands carrier pads on the top "
@@ -222,4 +227,5 @@ def test_a_layer_map_refusal_is_a_pad_domain_refusal():
         raise LayerMapError("Cannot read LYP 'x.lyp': gone")
 
     with pytest.raises(PadDomainError, match=r"^U1 carrier layer: Cannot read LYP"):
-        _routed(STACK, document()["carrier"]).validate_pad_domains({}, load_layer_map=refused)
+        _routed(STACK, document()).validate_pad_domains(
+            {}, load_layer_map=refused, load_package=lambda: KIT)

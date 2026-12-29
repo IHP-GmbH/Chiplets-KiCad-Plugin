@@ -76,8 +76,19 @@ def test_a_package_of_2_names_its_outline_itself(tmp_path, profile, pad_mark):
 
 
 def test_an_outline_layer_the_sheet_does_not_have_is_refused(tmp_path):
-    with pytest.raises(CarrierPackageRefused, match="^PACKAGE_SCHEMA_INVALID: .*Layer 'ABSENT'"):
+    with pytest.raises(CarrierPackageRefused) as refused:
         carrier_tables.read(*_kit(tmp_path, stated={"outline_layer": "ABSENT"}))
+    assert str(refused.value) == (
+        "PACKAGE_LAYER_UNKNOWN: The interposer package made_up names ABSENT as its "
+        "outline_layer, and the layer sheet %s has no such layer. Correct outline_layer in the "
+        "package, or the sheet. Nothing was written." % (tmp_path / "kit.lyp"))
+
+
+def test_an_outline_layer_is_a_name_without_a_purpose_for_every_interposer(tmp_path):
+    for ident, call in (("made_up", carrier_tables.read),
+                        ("intm4tm2", lambda *kit: carrier_tables.check_outline(*kit, (30, 0)))):
+        with pytest.raises(CarrierPackageRefused, match="^PACKAGE_LAYER_UNKNOWN: .*EDGE.drawing"):
+            call(*_kit(tmp_path / ident, ident=ident, stated={"outline_layer": "EDGE.drawing"}))
 
 
 def test_the_outline_of_intm4tm2_is_on_the_layer_its_cells_read(tmp_path):
@@ -240,8 +251,11 @@ def test_a_pad_cell_is_held_to_the_packages_shapes(stated, drawn):
             landing_check.check(kit, "m", layout, metal, openings)
         assert str(refused.value) == (
             'PACKAGE_LANDINGS: The interposer package kit states "%s" for the %s of m, but '
-            "the pad cell of the PDK draws %s %s. Correct attach.landings in the package. "
-            "Nothing was written." % (stated, what, "an" if drawn == "octagon" else "a", drawn))
+            "the pad cell of the PDK draws %s %s on layer %d/%d.%s Correct attach.landings in "
+            "the package, or the pad cell. Nothing was written."
+            % ((stated, what, "an" if drawn == "octagon" else "a", drawn)
+               + ((*metal, "") if what == "pad metal" else (
+                   *openings[0], " The key holds for every layer of the pad but the metal."))))
 
 
 @pytest.mark.parametrize("known", [True, False])
@@ -398,6 +412,50 @@ def test_a_method_the_package_does_not_list_is_refused(tmp_path, kit, capsys):
     done, out = _export(tmp_path, kit[0])
     assert done is False and os.listdir(out) == []
     assert "does not list the attachment method m, so" in capsys.readouterr().err
+
+
+def test_a_package_that_states_its_landings_takes_no_pads_of_somebody_else(tmp_path, kit, capsys):
+    """Nobody would compare the shapes of --cupillar-gds with the stated ones."""
+    pads = tmp_path / "pads.gds"
+    pads.write_bytes(b"")
+    _kit(kit[0], profile=False, stated=STATED)
+    done, out = _export(tmp_path, kit[0], cupillar_gds_path=str(pads))
+    assert done is False and os.listdir(out) == []
+    assert ("--cupillar-gds brings pads of its own, and the interposer package made_up states "
+            "the shape of every landing") in capsys.readouterr().err
+
+
+def test_a_package_newer_than_the_export_is_read_with_a_warning(tmp_path, kit, capsys):
+    _kit(kit[0], profile=False, stated={**STATED, "schema_version": "2.7"})
+    done, _out = _export(tmp_path, kit[0])
+    said = capsys.readouterr().err
+    assert (done, said.count("version '2.7' is newer than the supported '2.0' (same major 2)")) \
+        == (True, 1)
+
+
+def test_the_chiplet_is_sized_by_the_outline_layer_of_the_package(tmp_path, capsys):
+    """Another carrier's 235/0 is not its outline, and its layouts have no older layer."""
+    layout = db.Layout()
+    top = layout.create_cell("TOP")
+    for layer, width in (((30, 0), 1000.0), ((235, 0), 4000.0), ((189, 0), 5000.0)):
+        top.shapes(layout.layer(*layer)).insert(db.DBox(0, 0, width, 1000.0))
+    layout.write(str(tmp_path / "i.gds"))
+    chiplet = tmp_path / "d.chiplet"
+
+    def width(**layers):
+        chiplet.write_text(yaml.safe_dump({
+            "format_version": "1.0", "assembly": {"name": "t"}, "components": [
+                {"id": "interposer", "type": "interposer",
+                 "dimensions": {"width": 1.0, "height": 1.0, "thickness": 100.0},
+                 "position": {"x": 0.0, "y": 0.0, "z": 0.0}}]}, sort_keys=False))
+        assert h.update_chiplet_file(str(chiplet), str(tmp_path / "i.gds"), **layers) is True
+        return yaml.safe_load(chiplet.read_text())["components"][0]["dimensions"]["width"]
+
+    assert (width(), width(outline_layer=(30, 0))) == (4000.0, 1000.0)
+    capsys.readouterr()
+    assert width(outline_layer=(12, 0), legacy_outline_layers=()) == 5000.0
+    said = capsys.readouterr().err
+    assert "no outline on layer 12/0" in said and "189/0" not in said
 
 
 @pytest.mark.parametrize("option, kwargs", [

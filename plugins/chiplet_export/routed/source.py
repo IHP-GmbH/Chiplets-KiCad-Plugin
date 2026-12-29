@@ -178,16 +178,15 @@ class RoutedSource(ExportSource):
 
     # The preflights the body calls, before any output exists.
 
-    def validate_pad_domains(self, methods, *, load_layer_map, load_package=None):
+    def validate_pad_domains(self, methods, *, load_layer_map, load_package):
         """{ref: method} of every device, after its carrier layer check: the
         archive's carrier.layer must be the document's top metal, the one
         every carrier pad lands on, and resolve in the worker LYP. The LYP is
         loaded at the first device, so its refusal is a refusal too. The pad
-        has the shape the carrier package states (``load_package``), as on the
-        board path; an archive of version 1 is of IntM4TM2, whose own pad
-        cell the worker holds to its package."""
+        has the shape the carrier package states (``load_package``, None where
+        no package was found), as on the board path."""
         from ..pad_domains import PadDomainError, check_landing_shape
-        from ..layer_map import LayerMapError
+        from ..layer_map import LayerMapError, required
         prepared = self.prepared
         top = prepared.document["stack"][-1]["metal"]
         layer_map = package = None
@@ -203,9 +202,11 @@ class RoutedSource(ExportSource):
                 if layer_map is None:
                     layer_map = load_layer_map()
                 layer_map.get_layer(top)  # the top metal resolves in the LYP
-                if load_package is not None and device["pad_domains"]["version"] == 2:
-                    package = package or load_package()
-                    check_landing_shape(device["pad_domains"], package)
+                if package is None:
+                    package = load_package()
+                if device["pad_domains"]["version"] == 2:
+                    required(package)
+                check_landing_shape(device["pad_domains"], package)
             except (LayerMapError, KeyError, TypeError, PadDomainError) as exc:
                 raise PadDomainError("%s carrier layer: %s" % (ref, exc)) from exc
         return dict(prepared.die_connections)
