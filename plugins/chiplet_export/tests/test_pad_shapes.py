@@ -8,7 +8,7 @@ import pytest
 from chiplet_export import pad_shapes
 from chiplet_export.pad_domains import BOARD_WORDS
 from chiplet_export.pad_shapes import SHAPES, outline, space
-from chiplet_export.vendor.package_rules import technology_package_landings as stated
+from chiplet_export.vendor.package_rules import technology_package_stated as stated
 
 CORNERS = {"square": 4, "octagon": 8, "circle": 64}
 

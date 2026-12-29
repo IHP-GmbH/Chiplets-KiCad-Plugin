@@ -51,6 +51,8 @@ PACKAGE_MANIFEST = FIXTURE_PDK_ROOT.joinpath("libs.tech", "adk", "technology.jso
 STACK_DESCRIPTOR = FIXTURE_PDK_ROOT / "libs.tech" / "intm4tm2_stack.json"
 RULES_FILE = FIXTURE_PDK_ROOT.joinpath("libs.tech", "klayout", "tech", "drc",
                                        "rule_decks", "interposer_tech_default.json")
+#: The layer sheet the package names; a worker run with this package takes no other.
+LAYER_SHEET = FIXTURE_PDK_ROOT.joinpath("libs.tech", "klayout", "tech", "intm4tm2.lyp")
 #: What a GDSGenerator built by a test draws with.
 VIA_RULES = via_rules.read_via_rules(str(FIXTURE_PDK_ROOT))
 
@@ -59,12 +61,13 @@ def make_pdk_root(base, descriptor=STACK_DESCRIPTOR, manifest=PACKAGE_MANIFEST):
     """An interposer PDK root holding ``manifest`` as its technology package
     manifest, the marker the discovery accepts it by, and ``descriptor`` at
     the stack path that manifest names (the fixture's when there is none),
-    with the fixture's rule values. Either of the first two is left out when
+    with the fixture's rule values and layer sheet. Either of the first two is left out when
     None (no manifest: a root the discovery refuses)."""
     root = Path(base) / "intm4tm2_pdk"
     rules = root / RULES_FILE.relative_to(FIXTURE_PDK_ROOT)
     rules.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(str(RULES_FILE), str(rules))
+    shutil.copyfile(str(LAYER_SHEET), str(root / LAYER_SHEET.relative_to(FIXTURE_PDK_ROOT)))
     stack = json.loads(PACKAGE_MANIFEST.read_text(encoding="utf-8"))
     if manifest is not None:
         (root / "libs.tech" / "adk").mkdir(exist_ok=True)

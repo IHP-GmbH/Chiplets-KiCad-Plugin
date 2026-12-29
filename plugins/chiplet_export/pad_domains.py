@@ -16,12 +16,12 @@ if __package__:
     from .board_snapshot import (
         SnapshotError, _properties, _require_simple_pad, pad_shape, with_article)
     from .carrier_profile import PAD_PARAMETERS, FabParamsRefused, method_fab_params
-    from .vendor.package_rules.technology_package_landings import SHAPES
+    from .vendor.package_rules.technology_package_stated import SHAPES
 else:
     from board_snapshot import (
         SnapshotError, _properties, _require_simple_pad, pad_shape, with_article)
     from carrier_profile import PAD_PARAMETERS, FabParamsRefused, method_fab_params
-    from vendor.package_rules.technology_package_landings import SHAPES
+    from vendor.package_rules.technology_package_stated import SHAPES
 
 
 PROPERTY = "CHIPLET_PAD_DOMAINS"

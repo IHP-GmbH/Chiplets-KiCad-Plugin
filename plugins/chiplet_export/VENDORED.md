@@ -33,7 +33,7 @@ that is kept and never rebased, squashed or deleted; never the head of a branch 
 because a record has to name a commit that survives whatever the merge does.
 
 **`vendor/chiplet_format_io/__init__.py`**
-from `reference/python/chiplet_format_io/__init__.py` at commit `a5f6e98e`,
+from `reference/python/chiplet_format_io/__init__.py` at commit `14686c1b`,
 sha256 `5c5d1c7157add27383f52d0cf1b782cce5f33137eeec3928ab3692ef337c07a6`,
 reader release 1.48.0.
 Gated by `tests/test_vendored_copies.py`. `vendor/chiplet_format_io.SOURCE` states the
@@ -122,7 +122,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 | 2026-09-05 | 1.4.0 to 1.5.0 | Additive: `split_top_level_keys` and `TopLevelKeys`. |
 
 **`tests/fixtures/top_level_blocks_cases.json`**
-from `conformance/fixtures/top_level_blocks_cases.json` at commit `a5f6e98e`,
+from `conformance/fixtures/top_level_blocks_cases.json` at commit `14686c1b`,
 sha256 `45c37f47f142d88c63dfd3056a3dceba07afe6f2035d25243b7f87f2c37bccd0`,
 oracle version 5. Its commit is the reader's pin.
 Gated by `tests/test_top_level_block_grammar.py`
@@ -143,24 +143,22 @@ checkout's working tree, so when the oracle moves upstream this repo goes red an
 decide, which is the whole reason the fixture is consumed here instead of transcribed.
 
 **`vendor/package_rules/`**
-Four files of `reference/python/chiplet_format_io`, from chiplet-spec `a5f6e98e`:
+Five files of `reference/python/chiplet_format_io`, from chiplet-spec `14686c1b`:
 `technology_package_manifest.py` (the one opening of `technology.json`, for every tool),
-`technology_package_version.py` (the versions of a technology package a tool takes, and the
-keys it must obey), `technology_package_landings.py` (what a package of 2.x has to state, and
-the shapes of a landing) and `technology_package_rules_file.py`, of which the export uses only
-the reading that finds a name stated twice; the ADK reads the rules file. Their digests are in `vendor/package_rules.SOURCE`. They are apart
-from the reader because `layer_map` loads in the KiCad process, which has no PyYAML, and the
-reader needs it; `vendor/package_rules/__init__.py` is this plugin's own and gives them the
-four names they take from their package. Gated by `tests/test_vendored_copies.py`, and by
-`tests/test_carrier_package.py`, which holds the refusals of both readers equal, word by word.
-A key that a later package version adds arrives with the next copy; the export then refuses a
-package that states it until the key is used and named in `layer_map.PACKAGE_KEYS`.
-
-**A rule in `layer_map.py`, copied, not a file**
-`_unportable` is chiplet-spec's `technology_package._unportable`, at the commit
-`vendor/chiplet_format_io.SOURCE` records. That module needs jsonschema, so it cannot be copied
-whole. Gated by `tests/test_carrier_package.py`, which runs both on a list of inputs against the
-checkout and requires the same answers; when the copied bytes move, the rule is copied again.
+`technology_package_members.py` (whether the path of a member travels with the package, and
+where it leads), `technology_package_version.py` (the versions of a technology package a tool
+takes, and the keys it must obey), `technology_package_stated.py` (what a package of 2.x has
+to state, and the shapes of a landing) and `technology_package_rules_file.py`, of which the
+export uses only the reading that finds a name stated twice; the ADK reads the rules file.
+Their digests are in `vendor/package_rules.SOURCE`. They are apart from the reader because
+`layer_map` loads in the KiCad process, which has no PyYAML, and the reader needs it;
+`vendor/package_rules/__init__.py` is this plugin's own and gives them the four names they
+take from their package. Their cases, `tests/fixtures/technology_manifest_cases.json`, are
+`conformance/fixtures/technology_manifest_cases.json` of the same commit. Gated by
+`tests/test_vendored_copies.py`, and by `tests/test_carrier_package.py`, which holds the
+refusals of both readers equal, word by word. A key that a later package version adds arrives
+with the next copy; the export then refuses a package that states it until the key is used and
+named in `layer_map.PACKAGE_KEYS`.
 
 ## interposer-pnr
 

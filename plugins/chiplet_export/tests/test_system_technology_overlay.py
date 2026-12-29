@@ -37,6 +37,7 @@ from chiplet_export.pipeline.orchestrator import (  # noqa: E402
     ExportOptions, build_cli_args,
 )
 
+from .conftest import LAYER_SHEET  # noqa: E402
 from .test_die_outline_finalize import (  # noqa: E402
     OUTLINE, _board, _die, _run_worker, _tree_state,
 )
@@ -462,8 +463,7 @@ def test_the_flag_is_reported_ignored_without_a_chiplet(tmp_path, capsys):
     hyp, _unused, out, _chiplet = _board(tmp_path, chiplet=False)
     assert h.convert_hyp_to_gds(
         hyp_path=hyp, output_path=str(out / "layout" / "demo_interposer.gds"),
-        lyp_path=str(Path(__file__).resolve().parent / "fixtures"
-                     / "intm4tm2_reference.lyp"),
+        lyp_path=str(LAYER_SHEET),
         system_chiplet_path=SYSTEM) is True
     err = capsys.readouterr().err
     assert ("Warning: --system-chiplet is ignored without "

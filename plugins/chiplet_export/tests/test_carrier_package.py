@@ -13,18 +13,13 @@ import sys
 import pytest
 
 from .conftest import (
-    FIXTURE_PDK_ROOT, PACKAGE_MANIFEST, RULES_FILE, STACK_DESCRIPTOR, spec_root,
-    write_carrier_package,
+    FIXTURE_PDK_ROOT, LAYER_SHEET, PACKAGE_MANIFEST, RULES_FILE, STACK_DESCRIPTOR,
+    spec_root, write_carrier_package,
 )
 from chiplet_export import layer_map
 from chiplet_export.layer_map import CarrierPackageRefused, read_carrier_package
 from chiplet_export.vendor import package_rules
 
-MEMBER_PATHS = [
-    "libs.tech/x.json", "./libs.tech/x.json", "libs.tech//x.json", "x",
-    "a\0b", "libs.tech\\x.json", "${ROOT}/x", "%ROOT%/x", "~/x", "~x",
-    "C:x", "c:/x", "/abs/x", "../x", "a/../b", "a/..", "a/.../b", "..x",
-]
 VERSIONS = [
     "1.0", "1.1", "1.10", "1.0.0", "1.0.7", "2.0", "0.9", "1", "1.0.0.0",
     " 1.0", "1.0 ", "+1.0", "1.-0", "1._0", "1.\u0661", "", "1..0", 1.0, None,
@@ -59,13 +54,6 @@ def _refusal(exc_info):
 # ---------------------------------------------------------------------------
 # The rules chiplet-spec's validator applies, held equal to it
 # ---------------------------------------------------------------------------
-
-def test_member_paths_are_refused_as_the_package_validator_refuses_them(
-        spec_modules):
-    _cfio, package = spec_modules
-    assert ({raw: layer_map._unportable(raw) for raw in MEMBER_PATHS}
-            == {raw: package._unportable(raw) for raw in MEMBER_PATHS})
-
 
 def test_versions_are_read_as_the_package_validator_reads_them(spec_modules):
     cfio, _package = spec_modules
@@ -168,7 +156,8 @@ def test_a_manifest_that_leaves_through_a_link_is_refused(tmp_path):
     (root / "libs.tech" / "adk" / "technology.json").symlink_to(
         real / "libs.tech" / "adk" / "technology.json")
     with pytest.raises(CarrierPackageRefused,
-                       match=r"^PACKAGE_MANIFEST_MISSING: .* through a link$"):
+                       match=r"^PACKAGE_MANIFEST_MISSING: .* through a link; the "
+                             r"manifest is part of the package it describes$"):
         read_carrier_package(root)
 
 
@@ -283,7 +272,7 @@ def test_a_manifest_every_tool_refuses_is_refused_in_the_same_words(tmp_path, ca
 def test_the_export_uses_every_key_a_tool_must_obey(spec_modules):
     """A key the format adds is refused until it is used here and named."""
     _cfio, package = spec_modules
-    assert {*layer_map.PACKAGE_KEYS, "requires_reader"} == set(package.OBEYED_SINCE)
+    assert set(layer_map.PACKAGE_KEYS) == set(package.OBEYED_KEYS)
 
 
 def test_the_landing_is_the_packages_statement(tmp_path):
@@ -301,25 +290,9 @@ def test_the_landing_is_the_packages_statement(tmp_path):
 
 def test_the_fixture_files_are_the_ones_its_readme_names():
     readme = (FIXTURE_PDK_ROOT / "README.md").read_text(encoding="utf-8")
-    for path in (PACKAGE_MANIFEST, STACK_DESCRIPTOR, RULES_FILE):
+    for path in (PACKAGE_MANIFEST, STACK_DESCRIPTOR, RULES_FILE, LAYER_SHEET):
         rel = path.relative_to(FIXTURE_PDK_ROOT).as_posix()
         named = re.search(r"^- `%s`.*?sha256\s+`([0-9a-f]{64})`" % re.escape(rel),
                           readme, re.S | re.M)
         assert named, rel
         assert hashlib.sha256(path.read_bytes()).hexdigest() == named.group(1)
-
-
-def test_a_member_on_another_drive_is_refused_as_outside(tmp_path,
-                                                          monkeypatch):
-    """commonpath raises ValueError for paths on two Windows drives; that is
-    a member outside the package, not a crash past the refusal handlers."""
-    root = _package(tmp_path, stack={"path": "libs.tech/s.json"})
-    (root / "libs.tech" / "s.json").write_text("{}", encoding="utf-8")
-    package = read_carrier_package(root)
-
-    def two_drives(paths):
-        raise ValueError("Paths don't have the same drive")
-    monkeypatch.setattr(layer_map.os.path, "commonpath", two_drives)
-    with pytest.raises(CarrierPackageRefused,
-                       match=r"^PACKAGE_MEMBER_PATH: .* through a link$"):
-        package.member("stack", "path")

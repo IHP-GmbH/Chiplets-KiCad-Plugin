@@ -187,6 +187,14 @@ def test_spec_carries_the_package_rule_bytes(name):
     check_spec_carries(RULES_COMMIT, "%s/%s" % (RULES_DIR, name), sha256=RULES_DIGESTS[name])
 
 
+@pytest.mark.needs_sibling_sources
+def test_the_package_cases_are_of_the_rules_commit():
+    """What the rules refuse and in which words: cases and rules move together."""
+    name = "technology_manifest_cases.json"
+    check_spec_carries(RULES_COMMIT, "conformance/fixtures/" + name,
+                       sha256=_sha256(Path(HERE, "fixtures", name).read_bytes()))
+
+
 #: interposer-pnr's round_trip reader, pinned in its own SOURCE file (the
 #: format gds_to_kicad's copy of this file uses): line one names the
 #: revision and upstream path, line two the sha256 of the copy. The sha256 is

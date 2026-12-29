@@ -17,7 +17,7 @@ from chiplet_export.pad_domains import (  # noqa: E402
     PROPERTY, PadDomainError, archive_pin_list, decode_domains, footprint_pin_list,
     archived_die_dimensions, validate_export_pad_sources,
 )
-from .conftest import settings_with_stackup  # noqa: E402
+from .conftest import settings_with_stackup, write_carrier_package  # noqa: E402
 
 
 PCBNEW = SimpleNamespace(
@@ -387,14 +387,16 @@ def test_valid_domains_cannot_be_bypassed_by_export_options(tmp_path, monkeypatc
                             GetProject=lambda: None, GetProperties=dict,
                             GetDesignSettings=settings_with_stackup,
                             GetLayerName=lambda _: "TopMetal2")
-    lyp = tmp_path / "carrier.lyp"
+    write_carrier_package(tmp_path / "pdk")
+    lyp = tmp_path / "pdk" / "libs.tech" / "klayout" / "tech" / "carrier.lyp"
+    lyp.parent.mkdir(parents=True)
     lyp.write_text("<layer-properties><properties><name>TopMetal2.drawing</name>"
                    "<source>134/0</source></properties></layer-properties>")
     out = tmp_path / "new-output"
     accepted = tmp_path / "accepted.gds"
     accepted.write_bytes(b"unchanged-evidence")
     result = orchestrator.run_export(board, orchestrator.ExportOptions(
-        output_dir=str(out), lyp_override=str(lyp), **override), "/unused/plugin")
+        output_dir=str(out), interposer_pdk_root=str(tmp_path / "pdk"), **override), "/unused/plugin")
     assert "Carrier pad domains refused" in result.error
     assert "regenerate" in result.error
     assert not out.exists()

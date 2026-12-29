@@ -28,10 +28,11 @@ from chiplet_export.pipeline.orchestrator import ExportOptions, build_cli_args  
 
 from .carrier_design import add_carrier_devices  # noqa: E402
 from .routed_t03_stage import CHIPLET, stage  # noqa: E402
+from .conftest import LAYER_SHEET  # noqa: E402
 from .test_routed_export import _board, _cli, _routed_argv, no_kicad  # noqa: E402,F401
 from .test_seal_ring import fake_ring  # noqa: E402,F401
 
-LYP = str(Path(__file__).parent / "fixtures" / "intm4tm2_reference.lyp")
+LYP = str(LAYER_SHEET)
 PACKAGE = Path(__file__).parent / "fixtures" / "device_package"
 LIBRARY = {"module": "python/test_devices/__init__.py", "path": ["python/helpers"]}
 MANIFEST = "libs.tech/adk/technology.json"

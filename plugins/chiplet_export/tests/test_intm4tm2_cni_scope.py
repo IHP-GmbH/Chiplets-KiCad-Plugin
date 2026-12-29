@@ -32,8 +32,9 @@ if str(PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT))
 
 import hyp_to_gds as h  # noqa: E402
+from .conftest import LAYER_SHEET  # noqa: E402
 
-LYP = PLUGIN_ROOT / "tests" / "fixtures" / "intm4tm2_reference.lyp"
+LYP = LAYER_SHEET
 
 
 def _roots():

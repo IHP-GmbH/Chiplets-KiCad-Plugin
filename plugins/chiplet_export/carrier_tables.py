@@ -20,11 +20,11 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 
 try:
     from .layer_map import CarrierPackageRefused, is_other_carrier
-    from .vendor.package_rules.technology_package_landings import Landing
+    from .vendor.package_rules.technology_package_stated import Landing
     from .via_rules import ViaRule, ViaRules
 except ImportError:  # Standalone worker script.
     from layer_map import CarrierPackageRefused, is_other_carrier
-    from vendor.package_rules.technology_package_landings import Landing
+    from vendor.package_rules.technology_package_stated import Landing
     from via_rules import ViaRule, ViaRules
 
 

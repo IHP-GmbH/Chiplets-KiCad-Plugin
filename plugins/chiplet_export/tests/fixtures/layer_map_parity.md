@@ -6,8 +6,8 @@
 imports added.
 It is a frozen test oracle, never a production reader.
 
-`intm4tm2_reference.lyp` is the original byte sequence of OpenIntM4TM2's
-`libs.tech/klayout/tech/intm4tm2.lyp` as the ADK image pinned it. SHA-256:
+`intm4tm2_pdk/libs.tech/klayout/tech/intm4tm2.lyp` is the original byte sequence of
+OpenIntM4TM2's file of that path as the ADK image pinned it. SHA-256:
 `96fe744ba8ed4817a7e79800d68027d4782b649c208d9996b5de4a6fd6c823d8`.
 The ADK image copies that pinned submodule to
 `/opt/adk-tools/OpenIntM4TM2` and sets `INTERPOSER_PDK_ROOT` to that location.

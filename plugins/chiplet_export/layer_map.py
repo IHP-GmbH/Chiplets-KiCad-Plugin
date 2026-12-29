@@ -8,19 +8,23 @@ legacy callers retain the historical last-definition behavior.
 
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 from typing import Dict, NamedTuple, Optional, Tuple
 import xml.etree.ElementTree as ET
 
 try:
-    from .vendor.package_rules.technology_package_landings import read_landing
-    from .vendor.package_rules.technology_package_manifest import open_manifest
+    from .vendor.package_rules.technology_package_stated import read_landing
+    from .vendor.package_rules.technology_package_manifest import (
+        check_own_manifest, open_manifest)
+    from .vendor.package_rules.technology_package_members import resolve_member
     from .vendor.package_rules.technology_package_version import (
         ADK_RULES, TechnologyPackageError, major_of)
 except ImportError:  # Standalone worker script.
-    from vendor.package_rules.technology_package_landings import read_landing
-    from vendor.package_rules.technology_package_manifest import open_manifest
+    from vendor.package_rules.technology_package_stated import read_landing
+    from vendor.package_rules.technology_package_manifest import (
+        check_own_manifest, open_manifest)
+    from vendor.package_rules.technology_package_members import resolve_member
     from vendor.package_rules.technology_package_version import (
         ADK_RULES, TechnologyPackageError, major_of)
 
@@ -238,34 +242,6 @@ def expand_path_vars(path: Optional[str], *, env=None, start=None,
     return result
 
 
-# The member path rule below is chiplet-spec's
-# (reference/python/chiplet_format_io: technology_package._unportable), copied
-# so this reader refuses what the package validator refuses and nothing else;
-# tests/test_carrier_package.py holds them equal when a chiplet-spec checkout
-# is at hand.
-_DRIVE = re.compile(r"^[A-Za-z]:")
-
-
-def _unportable(raw: str) -> Optional[str]:
-    """Why a member path would not travel with the package, as written, or None."""
-    if "\0" in raw:
-        return "carries a NUL byte, which no file system takes"
-    if "\\" in raw:
-        return "uses a backslash; member paths use forward slashes"
-    if "$" in raw or "%" in raw:
-        return "carries a variable; member paths are literal"
-    if raw.startswith("~"):
-        return "starts at a home folder; member paths are relative to the package root"
-    if _DRIVE.match(raw):
-        return "names a drive; member paths are relative to the package root"
-    path = PurePosixPath(raw)
-    if path.is_absolute():
-        return "is absolute; member paths are relative to the package root"
-    if ".." in path.parts:
-        return "climbs out of the package root"
-    return None
-
-
 class CarrierPackage(NamedTuple):
     """A carrier technology package the export draws: its root and its
     manifest, read once by :func:`read_carrier_package`. Member files, such
@@ -325,8 +301,9 @@ class CarrierPackage(NamedTuple):
 
     def member(self, *keys) -> str:
         """The file the manifest names at ``keys`` (``"stack", "path"``);
-        CarrierPackageRefused if the member is absent, its path would not
-        travel with the package, or it names no file.
+        CarrierPackageRefused if the member is absent, or by chiplet-spec's
+        own rule if its path would not travel with the package or leads to no
+        file.
         """
         value = self.manifest
         for key in keys:
@@ -336,21 +313,11 @@ class CarrierPackage(NamedTuple):
         if not isinstance(value, str) or not value:
             raise CarrierPackageRefused("PACKAGE_MEMBER_ABSENT",
                                         "no %s" % where)
-        reason = _unportable(value)
-        if reason:
+        path, (message_id, reason) = resolve_member(Path(self.root), value, "file")
+        if path is None:
             raise CarrierPackageRefused(
-                "PACKAGE_MEMBER_PATH", "%s is %r, which %s"
-                % (where, value, reason))
-        path = os.path.join(self.root, *PurePosixPath(value).parts)
-        if not _inside(self.root, path):
-            raise CarrierPackageRefused(
-                "PACKAGE_MEMBER_PATH", "%s is %r, which leads out of the "
-                "package root through a link" % (where, value))
-        if not os.path.isfile(path):
-            raise CarrierPackageRefused(
-                "PACKAGE_MEMBER_MISSING", "%s is %r, which names no file"
-                % (where, value))
-        return path
+                message_id, "%s is %r, which %s" % (where, value, reason))
+        return str(path)
 
     def layer_sheet(self) -> str:
         """The package's own layer-properties file; CarrierPackageRefused as :meth:`member`."""
@@ -416,11 +383,8 @@ def read_carrier_package(root) -> CarrierPackage:
     if not path.is_file():
         raise CarrierPackageRefused(
             "PACKAGE_MANIFEST_MISSING", "%s has no %s" % (root, where))
-    if not _inside(root, path):
-        raise CarrierPackageRefused(
-            "PACKAGE_MANIFEST_MISSING",
-            "%s under %s leads out of the root through a link" % (where, root))
     try:
+        check_own_manifest(Path(root), path)
         notes = []
         data, _version = open_manifest(path, path.read_bytes(), obeys=PACKAGE_KEYS,
                                        on_warn=notes.append)
@@ -468,15 +432,6 @@ def find_carrier_package(*, env=None, start=None) -> Optional[CarrierPackage]:
             "sibling checkout." % (selected, "/".join(PACKAGE_MANIFEST)))
     root = _discover_root("INTERPOSER_PDK_ROOT", env=env, start=start)
     return None if root is None else read_carrier_package(root)
-
-
-def _inside(root, path) -> bool:
-    real_root = os.path.realpath(root)
-    try:
-        return os.path.commonpath([real_root,
-                                   os.path.realpath(path)]) == real_root
-    except ValueError:  # Windows: the two are on different drives.
-        return False
 
 
 def find_default_lyp(*, env=None, start=None) -> str:

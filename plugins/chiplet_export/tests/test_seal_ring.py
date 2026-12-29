@@ -35,13 +35,12 @@ for entry in (PLUGIN_ROOT, PLUGIN_ROOT.parent):
         sys.path.insert(0, str(entry))
 
 import hyp_to_gds as h  # noqa: E402
-from .conftest import VIA_RULES  # noqa: E402
+from .conftest import LAYER_SHEET, VIA_RULES  # noqa: E402
 from chiplet_export.pipeline.orchestrator import (  # noqa: E402
     ExportOptions, build_cli_args,
 )
 
-LYP = str(Path(__file__).resolve().parent / "fixtures"
-          / "intm4tm2_reference.lyp")
+LYP = str(LAYER_SHEET)
 
 # --------------------------------------------------------------------------
 # a fake sealring PCell library

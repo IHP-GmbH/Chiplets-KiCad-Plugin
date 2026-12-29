@@ -7,14 +7,38 @@ the tools that draw and route have none.
 
 from __future__ import annotations
 
+import errno
+import os
 from pathlib import Path
 from typing import Any, Callable, Collection, Dict, Optional, Tuple
 
 from . import _parse_contract_version
-from .technology_package_landings import check_stated
+from .technology_package_stated import check_stated
 from .technology_package_rules_file import loads_once, stated_twice
 from .technology_package_version import (PackageVersion, TechnologyPackageError, check_obeyed,
                                          check_package_version)
+
+
+def is_inside(root: Path, path: Path) -> bool:
+    """Whether ``path`` is in the package at ``root`` once every link in it is followed. A
+    file outside is not the package's own, and does not travel with it. OSError for a link
+    that leads to itself."""
+    try:
+        path.resolve().relative_to(root.resolve())
+    except ValueError:
+        return False
+    except RuntimeError as exc:  # what Python before 3.13 raises for such a link
+        raise OSError(errno.ELOOP, os.strerror(errno.ELOOP), str(path)) from exc
+    return True
+
+
+def check_own_manifest(root: Path, path: Path) -> None:
+    """Refuse the manifest at ``path`` when a link in it leads out of the package at ``root``."""
+    if not is_inside(root, path):
+        raise TechnologyPackageError(
+            "PACKAGE_MANIFEST_MISSING",
+            f"{path} leads out of the package root through a link; the manifest "
+            "is part of the package it describes")
 
 
 def open_manifest(path: Path, raw: bytes, *, obeys: Optional[Collection[str]],
@@ -47,4 +71,5 @@ def _check_stated_once(path: Path, manifest: Dict[str, Any], repeated: Collectio
     last value, unless it is the version itself: then it is not known which package it is."""
     stated = _parse_contract_version(manifest.get("schema_version"))
     if repeated and ("schema_version" in repeated or (stated is not None and stated[0] >= 2)):
-        raise TechnologyPackageError("PACKAGE_SCHEMA_INVALID", stated_twice(path, repeated[0]))
+        name = "schema_version" if "schema_version" in repeated else repeated[0]
+        raise TechnologyPackageError("PACKAGE_SCHEMA_INVALID", stated_twice(path, name))

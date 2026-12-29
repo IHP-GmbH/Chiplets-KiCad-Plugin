@@ -11,8 +11,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from chiplet_export import layer_map as shared
 
+from .conftest import LAYER_SHEET
+
 FIXTURES = Path(__file__).parent / "fixtures"
-REFERENCE_LYP = FIXTURES / "intm4tm2_reference.lyp"
+REFERENCE_LYP = LAYER_SHEET
 REFERENCE_SHA256 = "96fe744ba8ed4817a7e79800d68027d4782b649c208d9996b5de4a6fd6c823d8"
 
 

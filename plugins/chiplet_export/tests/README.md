@@ -22,9 +22,9 @@ needs, so "just run pytest" only covers part of the suite.
   `test_cmim_devices.py`, `test_pillar_manifest.py` (the last two also need
   the sibling PDK checkouts), `test_die_outline_read.py`,
   `test_die_outline_finalize.py`, `test_die_layouts.py` and
-  `test_attach_frame.py` (their worker runs use the vendored
-  `fixtures/intm4tm2_reference.lyp` and read the mount plane from the
-  fixture PDK root `fixtures/intm4tm2_pdk`, so they need no PDK).
+  `test_attach_frame.py` (their worker runs take the
+  layer sheet and the mount plane from the fixture PDK root
+  `fixtures/intm4tm2_pdk`, so they need no PDK).
 - **Stdlib + pytest only**: run anywhere. Files: `test_discovery.py`,
   `test_runner.py`, `test_orchestrator.py`, `test_connection_stacks.py`,
   `test_layer_guard.py`, `test_hyp_to_gds_decoupling.py`,

@@ -22,7 +22,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1].parent))
 
 from .conftest import settings_with_stackup  # noqa: E402
-from .test_carrier_layer_mapping import methods_for, write_lyp  # noqa: E402
+from .test_carrier_layer_mapping import methods_for, package_with_sheet  # noqa: E402
 from .test_orchestrator import (  # noqa: E402
     _STAGED_CHIPLET, _install_run_export_fakes, _install_staged_finalize_fakes,
 )
@@ -745,7 +745,8 @@ def test_the_argv_carries_the_preflights_map_and_exempt_list(
     options = ExportOptions(
         output_dir=str(tmp_path / "out"), emit_chiplet=False,
         emit_complete_gds=True, emit_assembly_drc=False,
-        lyp_override=str(write_lyp(tmp_path / "selected.lyp")),
+        interposer_pdk_root=str(tmp_path / "pdk"),
+        lyp_override=str(package_with_sheet(tmp_path / "pdk")),
         die_outline_exempt=["U9"])
     logs = []
     result = orchestrator.run_export(board, options, "/unused/plugin",

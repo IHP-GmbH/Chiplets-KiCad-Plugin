@@ -19,7 +19,7 @@ if str(PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT))
 
 import hyp_to_gds as h  # noqa: E402
-from vendor.package_rules.technology_package_landings import Landing  # noqa: E402
+from vendor.package_rules.technology_package_stated import Landing  # noqa: E402
 
 from .conftest import (  # noqa: E402
     FIXTURE_PDK_ROOT, sibling_workspace, use_sibling_checkouts,

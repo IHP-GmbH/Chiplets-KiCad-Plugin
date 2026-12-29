@@ -16,7 +16,7 @@ import pytest
 
 from chiplet_export.layer_map import CarrierPackageRefused, LayerMap, read_carrier_package
 from chiplet_export.pad_domains import PadDomainError, validate_board_pad_domains
-from chiplet_export.vendor.package_rules.technology_package_landings import SHAPES, Landing
+from chiplet_export.vendor.package_rules.technology_package_stated import SHAPES, Landing
 
 from .conftest import FIXTURE_PDK_ROOT, write_carrier_package
 from .test_carrier_layer_mapping import board_for, methods_for, write_lyp
@@ -203,6 +203,7 @@ def test_the_export_reads_the_top_metal_of_the_selected_package(tmp_path, export
     write_carrier_package(root, stack="libs.tech/s.json")
     (root / "libs.tech" / "s.json").write_text(json.dumps(
         {"beol": {"metals": [{"name": "TopMetal2"}, {"name": "TopMetal1"}]}}), encoding="utf-8")
+    write_lyp(root / "libs.tech/klayout/tech/carrier.lyp", ALIASED)
     options.interposer_pdk_root = str(root)
     result = run(tmp_path / "plugin")
     assert top_metal_text("TopMetal2", "TopMetal1") in result.error

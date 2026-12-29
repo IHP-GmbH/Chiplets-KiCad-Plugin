@@ -34,7 +34,7 @@ if str(PLUGIN_ROOT) not in sys.path:
 import hyp_to_gds as h  # noqa: E402
 
 from .conftest import (  # noqa: E402
-    FIXTURE_PDK_ROOT, make_pdk_root, write_carrier_package, write_io_pads,
+    FIXTURE_PDK_ROOT, LAYER_SHEET, make_pdk_root, write_carrier_package, write_io_pads,
 )
 
 
@@ -462,8 +462,7 @@ def test_gds_top_cell_is_never_a_silent_none(tmp_path, capsys):
 
 # The vendored IntM4TM2 layer table (test_layer_map_parity.py pins it to the
 # PDK's), so the worker runs below need no PDK checkout.
-_LYP = str(Path(__file__).resolve().parent / "fixtures"
-           / "intm4tm2_reference.lyp")
+_LYP = str(LAYER_SHEET)
 
 _HYP = """\
 {{VERSION=2.14}}
@@ -683,8 +682,9 @@ def test_a_second_carrier_is_refused_without_a_system(tmp_path, monkeypatch):
     is written. The control is test_declared_run_does_write, the same run on
     the IntM4TM2 root."""
     hyp, _unused, out, chiplet = _board(tmp_path)
-    root = tmp_path / "interposer_x"
-    write_carrier_package(root, ident="interposer_x")
+    root = make_pdk_root(tmp_path / "interposer_x")
+    write_carrier_package(root, ident="interposer_x",
+                          lyp=str(LAYER_SHEET.relative_to(FIXTURE_PDK_ROOT)))
     monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(root))
     before = _tree_state(str(tmp_path))
     result = _run_worker(tmp_path, hyp, out, chiplet,
@@ -704,7 +704,8 @@ def test_a_second_carrier_is_refused_without_a_chiplet(tmp_path, monkeypatch,
     control."""
     hyp, _unused, out, _chiplet = _board(tmp_path)
     root = make_pdk_root(tmp_path / ident)
-    write_carrier_package(root, ident=ident)
+    write_carrier_package(root, ident=ident,
+                          lyp=str(LAYER_SHEET.relative_to(FIXTURE_PDK_ROOT)))
     monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(root))
     before = _tree_state(str(tmp_path))
     result = subprocess.run(

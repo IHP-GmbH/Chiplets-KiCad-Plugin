@@ -33,7 +33,7 @@ if str(PLUGIN_ROOT) not in sys.path:
 import hyp_to_gds as h  # noqa: E402
 
 from .conftest import (  # noqa: E402
-    STACK_DESCRIPTOR, make_pdk_root, write_carrier_package)
+    LAYER_SHEET, STACK_DESCRIPTOR, make_pdk_root, write_carrier_package)
 from .test_die_outline_finalize import (  # noqa: E402
     OUTLINE, _board, _chiplet, _die, _die_gds, _run_worker, _tree_state,
     _update,
@@ -135,8 +135,8 @@ def test_a_package_whose_stack_file_is_missing_refuses(tmp_path, monkeypatch):
                              r"technology package names at stack\.path: "
                              r"PACKAGE_MEMBER_MISSING: stack\.path in "
                              r"libs\.tech/adk/technology\.json under %s is "
-                             r"'libs\.tech/intm4tm2_stack\.json', which names "
-                             r"no file$" % re.escape(str(root))):
+                             r"'libs\.tech/intm4tm2_stack\.json', which does "
+                             r"not exist under the package root$" % re.escape(str(root))):
         h.read_attach_frame()
 
 
@@ -297,5 +297,4 @@ def test_the_worker_without_a_chiplet_reads_no_plane(tmp_path, monkeypatch):
         str(root) if name == "INTERPOSER_PDK_ROOT" else None))
     assert h.convert_hyp_to_gds(
         hyp_path=hyp, output_path=str(out / "layout" / "demo_interposer.gds"),
-        lyp_path=str(PLUGIN_ROOT / "tests" / "fixtures"
-                     / "intm4tm2_reference.lyp")) is True
+        lyp_path=str(LAYER_SHEET)) is True

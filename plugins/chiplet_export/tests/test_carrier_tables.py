@@ -13,7 +13,7 @@ from chiplet_export import carrier_pads, carrier_tables, landing_check
 from chiplet_export import hyp_to_gds as h
 from chiplet_export.carrier_profile import FabParamsRefused
 from chiplet_export.layer_map import CarrierPackageRefused, LayerMap, read_carrier_package
-from chiplet_export.vendor.package_rules.technology_package_landings import Landing
+from chiplet_export.vendor.package_rules.technology_package_stated import Landing
 
 from .conftest import write_carrier_package
 

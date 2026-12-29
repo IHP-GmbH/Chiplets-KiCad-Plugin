@@ -35,6 +35,13 @@ def write_lyp(path, entries=None):
     return path
 
 
+def package_with_sheet(root, entries=None):
+    """The layer sheet of a new interposer package at ``root``, the only one an export with
+    that package takes."""
+    write_carrier_package(root)
+    return write_lyp(root / "libs.tech/klayout/tech/carrier.lyp", entries)
+
+
 def methods_for(doc):
     ixn = doc["interconnect"]
     return {ixn["method"]: {
@@ -55,9 +62,10 @@ def setup_export(tmp_path, monkeypatch):
     calls, seams = _install_run_export_fakes(monkeypatch, die_connections={"U1": "attachment"})
     snapshot = InterconnectManifestSnapshot({"methods": methods_for(document())})
     monkeypatch.setattr(orchestrator, "_preflight_interconnect_manifest", lambda *a, **kw: snapshot)
+    sheet = package_with_sheet(tmp_path / "pdk")
     options = orchestrator.ExportOptions(
         output_dir=str(tmp_path / "out"), emit_chiplet=False, emit_assembly_drc=False,
-        lyp_override=str(write_lyp(tmp_path / "selected.lyp")))
+        interposer_pdk_root=str(tmp_path / "pdk"), lyp_override=str(sheet))
     return board_for(fp), props, options, calls, seams
 
 
@@ -101,7 +109,8 @@ def test_unusable_selected_lyp_refuses_without_output(setup_export, malformation
         write_lyp(lyp, [("TopMetal2.drawing", "134/0"),
                        ("TopMetal2.drawing", "bad" if malformation == "source" else "50/0")])
     result = orchestrator.run_export(board, options, "/unused/plugin")
-    assert "Carrier pad domains refused: U1 carrier layer" in result.error
+    assert ("PACKAGE_MEMBER_MISSING" if malformation == "missing" else
+            "Carrier pad domains refused: U1 carrier layer") in result.error
     assert not Path(options.output_dir).exists()
     assert calls == [] and seams["writer_manifests"] == []
 
@@ -183,8 +192,6 @@ def test_preflight_sends_exact_selected_lyp_to_worker(setup_export, tmp_path, mo
                             if explicit else "")
     original_option = options.lyp_override
     monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(tmp_path / "wrong-env"))
-    # Picker-only preference must not silently replace the worker's selection.
-    monkeypatch.setenv("INTERPOSER_LYP", str(tmp_path / "wrong-picker.lyp"))
     result = orchestrator.run_export(board, options, "/unused/plugin")
     assert result.error == ""
     assert len(calls) == 1
@@ -210,7 +217,7 @@ def test_lyp_variables_use_the_same_pinned_manifest_root_as_worker(
     board, props, options, calls, seams = setup_export
     selected = tmp_path / "board-selected-interconnect"
     (selected / "manifest").mkdir(parents=True)
-    lyp = write_lyp(selected / "carrier.lyp")
+    lyp = write_lyp(selected / "carrier.lyp")  # the content of the package's own
     # A different discoverable sibling would win if preflight forgot the
     # manifest root already selected by the board's project settings.
     sibling = tmp_path / "interconnect_pdk"
@@ -278,7 +285,7 @@ def test_a_sheet_the_package_names_and_lacks_is_refused(tmp_path):
                        match=r"^PACKAGE_MEMBER_MISSING: layer_properties\.lyp "
                              r"in libs\.tech/adk/technology\.json under .* is "
                              r"'libs\.tech/klayout/tech/carrier\.lyp', which "
-                             r"names no file$"):
+                             r"does not exist under the package root$"):
         resolve_lyp_path(env={"INTERPOSER_PDK_ROOT": str(root)}, start=worker)
 
 
