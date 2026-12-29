@@ -3,12 +3,14 @@
 
 The documentation builds its table of the export's refusal ids from the catalog,
 so the catalog has to hold exactly the ids the code can put in front of a
-reader. The source is read, not imported. An id is found three ways:
+reader. The source is read, not imported. An id is found four ways:
 
 * the message id given to a ``...Refused(...)`` call, as its first argument or
   as ``message_id=``, spelled there or held by a module-level name;
 * the id ``"%s: ..." % (id, ...)`` puts at the front of a message;
-* an id followed by ``": "`` anywhere in a string, f-string pieces included.
+* an id followed by ``": "`` anywhere in a string, f-string pieces included;
+* the pair ``(id, reason)`` a function returns, as the format library's copied
+  rules do.
 
 Docstrings do not count. An id built by concatenation (``"PACKAGE_X" + ": "``)
 is not seen; write it as one of the forms above. A raised id with no row fails
@@ -95,6 +97,10 @@ def ids_in_source(text):
             first = as_id(node.right.elts[0])
             if first:
                 found.add(first)
+        elif isinstance(node, ast.Return) and node.value is not None:
+            found |= {i for pair in ast.walk(node.value)
+                      if isinstance(pair, ast.Tuple) and len(pair.elts) == 2
+                      for i in [as_id(pair.elts[0])] if i}
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) \
                 and id(node) not in docs:
             found |= set(IN_TEXT.findall(node.value))
@@ -183,6 +189,8 @@ def test_rows_without_meaning_are_worded_by_chiplet_spec_at_the_pin():
     ('raise FabParamsRefused("PACKAGE_X: method m")', {"PACKAGE_X"}),
     ('raise E(f"{where}: PACKAGE_X: the file")', {"PACKAGE_X"}),
     ('offenders.append((i, "CARRIER_X: the " + t))', {"CARRIER_X"}),
+    ('def f():\n    return None, ("PACKAGE_X", "t")', {"PACKAGE_X"}),
+    ('def f():\n    return "INTERPOSER_PDK_ROOT"', set()),
     ('def f():\n    """DIE_OUTLINE_LAYER: a field."""', set()),
     ('os.environ.get("INTERPOSER_PDK_ROOT")', set()),
     ('raise CarrierPackageRefused(name, "t")', set()),
