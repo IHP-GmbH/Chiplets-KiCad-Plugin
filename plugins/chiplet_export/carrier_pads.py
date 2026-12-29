@@ -14,6 +14,11 @@ from typing import NamedTuple
 
 import klayout.db as db
 
+try:
+    from .carrier_profile import FabParamsRefused, method_fab_params
+except ImportError:  # Standalone worker script.
+    from carrier_profile import FabParamsRefused, method_fab_params
+
 OPENING = "passiv"  # the anchor layer that is the opening
 
 
@@ -124,16 +129,27 @@ class MethodPads:
         """What _Generator takes for ``method``. ValueError when the method
         leaves out a number: without both pitch rules the pad check would pass
         whatever the pads are."""
+        manifest = self.interconnect.load_manifest()
         entry = self.interconnect.get_method(method)
         rules = entry.get("pitch_rules") or {}
         for rule in ("IXN_pitch", "IXN_spacing"):
             if rules.get(rule) is None:
                 raise ValueError("the method gives no pitch_rules.%s" % rule)
-        fab_params = self.interconnect.fab_params(method)
+        try:
+            fab_params = method_fab_params(method, manifest["methods"],
+                                           reader=self.interconnect)
+        except FabParamsRefused as exc:
+            raise ValueError(str(exc)) from exc
         for name in self.fab_anchor_openings(entry["fab_anchor"]):
-            if name != OPENING and _enclosure_key(name) not in fab_params:
+            if name == OPENING:
+                continue
+            key = _enclosure_key(name)
+            if key not in fab_params:
                 raise ValueError("the method gives no fab_params.%s for the %s layer "
-                                 "of its fab anchor" % (_enclosure_key(name), name))
+                                 "of its fab anchor" % (key, name))
+            reach = fab_params[key]
+            if type(reach) not in (int, float) or not math.isfinite(reach) or reach < 0:
+                raise ValueError("fab_params.%s is %r, not a length" % (key, reach))
         return {"fab_params": fab_params}
 
     @staticmethod
@@ -143,7 +159,7 @@ class MethodPads:
             ref, path = item.split("=", 1)
             with open(path, encoding="utf-8") as handle:
                 data = json.load(handle)
-            dbu = data["dbu_um"]
+            dbu = data.get("dbu_um", 0.001)  # gds_to_kicad's own lists are in nm
             lists[ref] = [_Pin(pin["name"], pin["center_x_dbu"] * dbu,
                                pin["center_y_dbu"] * dbu) for pin in data["pins"]]
         return lists

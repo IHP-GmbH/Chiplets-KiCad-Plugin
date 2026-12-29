@@ -35,6 +35,7 @@ class CarrierTables(NamedTuple):
     outline: Tuple[int, int]
     pad_mark: Tuple[int, int]
     pad_metal: Tuple[int, int]                # under every landing pad
+    grid_nm: int                              # every vertex drawn is on it
 
 
 def _read(package, *keys):
@@ -78,12 +79,31 @@ def _length(entry, key, where, least_open=True):
     return float(value)
 
 
+def _names(entries, what):
+    """The layer names of ``entries``, each once."""
+    names = [entry["emitter_name"] for entry in entries]
+    if len(set(names)) != len(names):
+        raise ValueError("its routing file names a %s layer twice (%s)"
+                         % (what, ", ".join(names)))
+    return names
+
+
+def _grid_nm(identity):
+    """The manufacturing grid in nm, the unit the export draws in."""
+    grid = 1000 * _length(identity, "manufacturing_grid_um", "identity")
+    if round(grid) < 1 or not math.isclose(grid, round(grid), rel_tol=1e-9):
+        raise ValueError("identity.manufacturing_grid_um is %r, not a whole number "
+                         "of nm" % identity["manufacturing_grid_um"])
+    return round(grid)
+
+
 def _tables(package, layer_map) -> CarrierTables:
     variant = package.manifest["routing"]["default_variant"]
     routing = _read(package, "routing", "variants", variant, "path")
     name = {metal["abstract_name"]: metal["emitter_name"]
             for metal in routing["routing_layers"]}
-    metals = list(name.values())
+    metals = _names(routing["routing_layers"], "metal")
+    _names(routing["vias"], "via")
     via_layers, vias, enclosures = {}, {}, {}
     for via in routing["vias"]:
         cut = via["emitter_name"]
@@ -103,6 +123,9 @@ def _tables(package, layer_map) -> CarrierTables:
                or "none"))
     for layer in metals + list(vias):
         layer_map.get_layer(layer)
+    if package.top_metal() != metals[-1]:
+        raise ValueError("the top metal is %s in its stack file and %s in its routing file"
+                         % (package.top_metal(), metals[-1]))
 
     external = package.manifest.get("external") or {}
     if not external.get("default_profile"):
@@ -119,4 +142,5 @@ def _tables(package, layer_map) -> CarrierTables:
             metal["emitter_name"]: _length(metal, "min_spacing_um", metal["emitter_name"])
             for metal in routing["routing_layers"]}),
         outline=outline, pad_mark=pad_mark,
-        pad_metal=layer_map.get_layer(package.top_metal()))
+        pad_metal=layer_map.get_layer(metals[-1]),
+        grid_nm=_grid_nm(routing["identity"]))

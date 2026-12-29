@@ -460,7 +460,9 @@ of them is refused. So are a package without a routing file, and a
 `--system-chiplet` or `.chiplet` whose interposer technology is not the
 package's, or whose `interposer.adapter` is `intm4tm2`: the board writer puts
 that one there unless the board's text variable `INTERPOSER_ADAPTER` names
-another. All these refusals start with `CARRIER_UNSUPPORTED_TECHNOLOGY`.
+another, and names IntM4TM2 as the technology when the board has the text
+variable `INTERPOSER_LYP`. So is copper on a layer that is none of the
+carrier's metals. Every vertex is on the grid of the routing file. All these refusals start with `CARRIER_UNSUPPORTED_TECHNOLOGY`.
 
 ### Pipeline options
 

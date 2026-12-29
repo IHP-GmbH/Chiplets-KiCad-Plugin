@@ -6550,7 +6550,31 @@ def _other_carrier_refusal(technology, asked, chiplet, system) -> Optional[str]:
             return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the .chiplet says the carrier's "
                     "technology is %r, but INTERPOSER_PDK_ROOT holds the package %r. "
                     "Give the system file with --system-chiplet, which names the "
-                    "technologies." % (named, technology))
+                    "technologies. In a board export without one, take the text "
+                    "variable INTERPOSER_LYP out of the board: the board writer names "
+                    "IntM4TM2 for it." % (named, technology))
+    return None
+
+
+def _other_carrier_layer_refusal(tables, parser, layer_map, marked) -> Optional[str]:
+    """Why the design's layers do not fit the carrier with ``tables``, or None.
+
+    Copper on a layer that is none of the carrier's metals would lose its vias.
+    ``marked`` is the layer --annotate-boundaries paints on, None without it."""
+    padstacks = [parser.padstacks[via.padstack_index] for via in parser.vias
+                 if via.padstack_index in parser.padstacks]
+    used = {trace.layer for trace in parser.segments + parser.arcs}.union(
+        layer for padstack in padstacks
+        for layer in padstack.layers if layer in parser.stackup_layers)
+    unknown = sorted(used - set(tables.metals))
+    if unknown:
+        return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the design has copper on %s, and the "
+                "routing file of %r has the metals %s. Name the board's copper layers "
+                "after them." % (", ".join(unknown), tables.technology,
+                                 ", ".join(tables.metals)))
+    if marked in set(layer_map.layers.values()):
+        return ("--boundary-viz-layer %d/%d is a layer of %r. Choose one its layer "
+                "sheet does not have." % (*marked, tables.technology))
     return None
 
 
@@ -6639,7 +6663,7 @@ def convert_hyp_to_gds(
     boundary_viz_layer: Tuple[int, int] = (1000, 0),
     die_connections: Optional[Dict[str, str]] = None,
     die_thicknesses: Optional[Dict[str, float]] = None,
-    grid_nm: int = MANUFACTURING_GRID_NM,
+    grid_nm: Optional[int] = None,
     nofill_regions_json: Optional[str] = None,
     insert_metal_fill: bool = False,
     fill_mode: str = "single-pass",
@@ -6761,6 +6785,12 @@ def convert_hyp_to_gds(
     except (ViaRulesRefused, _layer_map.CarrierPackageRefused) as exc:
         _report_via_refusal(exc)
         return False
+    if tables is not None and tech_json_path:
+        _report_via_refusal("the via rules of %r are read from its technology "
+                            "package. Export without --tech-json." % tables.technology)
+        return False
+    if grid_nm is None:
+        grid_nm = MANUFACTURING_GRID_NM if tables is None else tables.grid_nm
     print(f"Loaded {layer_map}")
 
     # Parse the HYP file, or read the routed geometry into the same model.
@@ -7006,7 +7036,9 @@ def convert_hyp_to_gds(
             ("--io-pads", head_io_pads), ("--cmim-devices", cmim_devices),
             ("--nofill-regions", nofill_regions_json
              and load_nofill_regions(nofill_regions_json) != []),
-        ), head_chiplet, system_chiplet)
+        ), head_chiplet, system_chiplet) or _other_carrier_layer_refusal(
+            tables, parser, layer_map,
+            tuple(boundary_viz_layer) if annotate_boundaries else None)
         if refusal:
             _report_via_refusal(refusal)
             return False
@@ -7767,7 +7799,7 @@ Examples:
         type=str,
         metavar="JSON_FILE",
         help="Read the via rules from this file instead of the interposer "
-             "PDK's own interposer_tech_default.json."
+             "PDK's own interposer_tech_default.json. IntM4TM2 only."
     )
     parser.add_argument(
         "--with-chiplets",
@@ -7985,10 +8017,11 @@ Examples:
     parser.add_argument(
         "--grid-nm",
         type=int,
-        default=MANUFACTURING_GRID_NM,
+        default=None,
         help=f"Manufacturing grid in nanometers for the drawn geometry "
-             f"(default {MANUFACTURING_GRID_NM}, the value the interposer "
-             f"PDK's own offgrid deck enforces). 0 disables snapping and "
+             f"(default {MANUFACTURING_GRID_NM}, the value IntM4TM2's own "
+             f"offgrid deck enforces; for another carrier the grid of its "
+             f"routing file). 0 disables snapping and "
              f"keeps traces as paths; that output will not pass the carrier "
              f"DRC and is for debugging the raw conversion only."
     )
