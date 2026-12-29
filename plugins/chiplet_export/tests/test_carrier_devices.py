@@ -259,7 +259,10 @@ def test_the_way_a_hole_is_cut_does_not_move_a_hash(draw, monkeypatch, tmp_path)
     other.write_text(source.replace("polygon.delaunay().each()", "polygon.decompose_convex()")
                      .replace("piece.each_point_hull()", "getattr(piece, 'each_point_hull', "
                               "lambda: piece.each_point())()"), encoding="utf-8")
-    shutil.copy(Path(carrier_devices.__file__).with_name("layer_map.py"), tmp_path)
+    plugin = Path(carrier_devices.__file__).parent
+    shutil.copy(plugin / "layer_map.py", tmp_path)
+    shutil.copytree(plugin / "vendor", tmp_path / "vendor",
+                    ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setattr(carrier_devices, "__file__", str(other))
     turned = draw(entry("L1", "coil"), name="b.gds")
     first, second = (by_id(r)["L1"]["layers"]["Mb.drawing"] for r in (plain, turned))
