@@ -202,7 +202,7 @@ def die(ref, orientation="flip_chip"):
 def test_the_chiplet_names_the_method_each_die_was_given(tmp_path):
     facts = ChipletFacts(
         board_name="b", interposer_adapter="intm4tm2", interconnect_adapter="",
-        tech_map={}, frame=FrameFacts(width_iu=1, height_iu=1), thickness_iu=1,
+        interposer_technology="intm4tm2", tech_map={}, frame=FrameFacts(width_iu=1, height_iu=1), thickness_iu=1,
         carriers=(), dies=(die("U1"), die("U2"), die("U3"), die("U4", "face_up")))
     out = tmp_path / "b.chiplet"
     emit_intermediate_chiplet(facts, str(out), "connection_stacks: {}\n",

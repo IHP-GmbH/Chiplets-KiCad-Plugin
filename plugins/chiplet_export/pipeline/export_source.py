@@ -19,6 +19,7 @@ import importlib
 import json
 from pathlib import Path
 
+from .. import carrier_names
 from ..board_file import NO_BOARD_FILE
 
 
@@ -41,6 +42,9 @@ class ExportSource:
     file_check = NO_BOARD_FILE
     #: What the log says about where the layer stack comes from, "" for nothing.
     stackup_note = ""
+    #: What the log says about an adapter the board and the package state
+    #: differently, "" for nothing.
+    adapter_note = ""
 
     def preflight(self, interconnect_manifest, *, worker_python, on_warn=None,
                   cancel_event=None):
@@ -121,12 +125,17 @@ class BoardSource(ExportSource):
     def preflight_carriers(self, export_report):
         return _chiplet_writer().preflight_carriers(self.board, export_report)
 
-    def preflight_adapters(self, interconnect_manifest):
-        """Refuse (ValueError) an adapter in the board's text variables that
-        the .chiplet writer would refuse, before any output exists. Returns
-        the interposer adapter the .chiplet will name."""
+    def preflight_adapters(self, interconnect_manifest, *, package, env):
+        """Refuse (ValueError), before any output exists, an adapter in the
+        board's text variables that the .chiplet writer would refuse, and a
+        layer sheet of another interposer than ``package``, in the board or in
+        the environment ``env`` (None: this process's). Returns the interposer adapter the .chiplet
+        will name."""
         _interconnect, interposer = _chiplet_writer().read_adapters(
-            self.board, interconnect_manifest)
+            self.board, interconnect_manifest, package)
+        self.adapter_note = carrier_names.adapter_note(interposer, package)
+        carrier_names.check_layer_sheet(
+            package, _chiplet_writer().read_layer_sheet(self.board), env)
         return interposer
 
     # The intermediates the worker reads.
@@ -135,11 +144,12 @@ class BoardSource(ExportSource):
         return _module("writers.hyperlynx_writer").write_hyperlynx(self.board, path)
 
     def write_chiplet(self, path, *, interconnect_manifest, export_report,
-                      die_methods):
+                      die_methods, package):
         return _chiplet_writer().write_chiplet(
             self.board, path,
             interconnect_manifest=interconnect_manifest,
-            export_report=export_report, die_methods=die_methods)
+            export_report=export_report, die_methods=die_methods,
+            package=package)
 
     def write_io_pads_json(self, path, *, export_report):
         return _chiplet_writer().write_io_pads_json(

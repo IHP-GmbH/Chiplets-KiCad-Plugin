@@ -514,7 +514,10 @@ def test_a_pin_list_without_a_unit_is_in_nm(tmp_path):
 
 @pytest.mark.parametrize("technology, adapter, refusal", [
     ("made_up", "made_up", None),
-    ("intm4tm2", "made_up", "the .chiplet says the carrier's technology is 'intm4tm2'"),
+    ("intm4tm2", "made_up", "the .chiplet says the carrier's technology is 'intm4tm2', "
+     "but INTERPOSER_PDK_ROOT holds the package 'made_up'. Give the system file with "
+     "--system-chiplet, which names the technologies. Without one, export the .chiplet again "
+     "with this package, or correct the technology of its component interposer."),
     ("made_up", "intm4tm2", "the .chiplet names the assembly check of IntM4TM2"),
 ])
 def test_the_chiplet_must_name_the_carrier_in_use(tmp_path, kit, capsys, technology,

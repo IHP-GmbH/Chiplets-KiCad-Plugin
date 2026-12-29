@@ -227,15 +227,15 @@ class RoutedSource(ExportSource):
         the preflight read and checked it."""
         self.prepared
 
-    def preflight_adapters(self, interconnect_manifest):
+    def preflight_adapters(self, interconnect_manifest, *, package, env):
         """The interposer adapter; both adapters are given explicitly, and
-        preflight checked them."""
+        preflight checked them. The routed documents name no layer sheet."""
         return self._interposer_adapter
 
     # The intermediates the worker reads.
 
     def write_chiplet(self, path, *, interconnect_manifest, export_report,
-                      die_methods):
+                      die_methods, package):
         from ..writers.intermediate_chiplet import emit_intermediate_chiplet
         prepared = self.prepared
         emit_intermediate_chiplet(prepared.facts, path, prepared.stacks, die_methods)

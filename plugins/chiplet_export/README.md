@@ -466,11 +466,18 @@ IntM4TM2 only are the wire-bond pads (`--io-pads`), the seal ring, the metal
 fill with its no-fill regions, and the MIM capacitors: on another carrier each
 of them is refused. So are a package without a routing file, and a
 `--system-chiplet` or `.chiplet` whose interposer technology is not the
-package's, or whose `interposer.adapter` is `intm4tm2`: the board writer puts
-that one there unless the board's text variable `INTERPOSER_ADAPTER` names
-another, and names IntM4TM2 as the technology when the board has the text
-variable `INTERPOSER_LYP`. So is copper on a layer that is none of the
-carrier's metals. Every vertex is on the grid of the routing file. All these refusals start with `CARRIER_UNSUPPORTED_TECHNOLOGY`.
+package's, or whose `interposer.adapter` is `intm4tm2`. So is copper on a layer
+that is none of the carrier's metals. Every vertex is on the grid of the routing file. All these refusals start with `CARRIER_UNSUPPORTED_TECHNOLOGY`.
+
+The interposer's names in the `.chiplet` come from the package too: its id as
+the technology, and the adapter of the assembly check it states
+(`adapters.interposer`). A board needs no text variable for them. When the board
+has `INTERPOSER_ADAPTER` all the same, and a package of 2.0 or later states
+another adapter, the export is refused; with a package of 1.x the board's value
+is used and the log says so. Without a package, or with one that states no
+adapter, a board without the variable gets `intm4tm2`. `INTERPOSER_LYP`, in the
+board or in the environment, must have the content of the package's own layer
+file, unless the interposer is IntM4TM2; any other file is refused.
 
 IntM4TM2 is drawn with the cells of its own PDK. When its package is of version
 2.x, the shapes of the drawn landings and the layer of the outline are compared
@@ -509,7 +516,8 @@ with what the package states, and another shape or layer is refused.
   default via `discover_interposer_lyp()`, which follows the
   `INTERPOSER_LYP` env var, then the `INTERPOSER_LYP` project text
   variable, then the `layer_properties.lyp` that the PDK's technology
-  package names. The `.lyp` belongs to the
+  package names; for another interposer than IntM4TM2 it is always the
+  package's file. The `.lyp` belongs to the
   interposer PDK, not the plugin, so there is no bundled copy: when none
   resolves the field is left blank and the export errors asking you to set
   `INTERPOSER_PDK_ROOT` or pick a file. Replace it only when the interposer

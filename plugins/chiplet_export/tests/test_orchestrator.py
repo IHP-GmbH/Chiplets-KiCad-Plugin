@@ -1453,7 +1453,7 @@ def _install_run_export_fakes(monkeypatch, writer_probe=None,
     writer = types.ModuleType("chiplet_export.writers.chiplet_writer")
 
     def write_chiplet(_board, path, interconnect_manifest=None, export_report=None,
-                      die_methods=None):
+                      die_methods=None, package=None):
         seams["writer_manifests"].append(interconnect_manifest)
         seams["writer_die_methods"].append(die_methods)
         if writer_probe is not None:
@@ -1469,6 +1469,7 @@ def _install_run_export_fakes(monkeypatch, writer_probe=None,
     writer.write_cmim_devices_json = lambda *_a, **_kw: 0
     writer.write_nofill_regions_json = lambda *_a, **_kw: 0
     writer.read_adapters = lambda *_a, **_kw: ("", "intm4tm2")
+    writer.read_layer_sheet = lambda _board: ""
     writer.write_die_pin_lists = lambda *_a, **_kw: {}
     writer.read_die_connections = lambda *_a, **_kw: dict(
         die_connections or {})
@@ -2933,7 +2934,7 @@ def test_an_adapter_text_variable_typo_is_refused_before_any_output(
     value, but by then the run would tell the person to report a bug."""
     calls, _seams = _install_staged_finalize_fakes(monkeypatch)
 
-    def refuse(_board, _manifest=None):
+    def refuse(_board, _manifest=None, _package=None):
         raise ValueError("unknown interconnect adapter 'ihp_cupilar' "
                          "(INTERCONNECT_ADAPTER text variable)")
 
@@ -2946,6 +2947,32 @@ def test_an_adapter_text_variable_typo_is_refused_before_any_output(
         "Correct the variable in the board, then export again.")
     assert not Path(options.output_dir).exists()
     assert calls == []
+
+
+def test_a_name_against_the_package_is_refused_in_its_own_words(tmp_path, monkeypatch):
+    """The board's variables, the package and the worker's environment reach the check, and
+    its message is the whole error."""
+    from chiplet_export import carrier_names
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+    writer = sys.modules["chiplet_export.writers.chiplet_writer"]
+    writer.read_adapters = lambda _board, _manifest, package: (
+        "", carrier_names.adapter("intm4tm2" if package.major == 2 else "", package))
+    options = _staged_finalize_options(tmp_path)
+
+    def error():
+        result = orchestrator.run_export(_RunExportBoard(), options, "/unused/plugin")
+        assert calls == [] and not Path(options.output_dir).exists()
+        return result.error
+
+    root = _kit(tmp_path, monkeypatch)
+    said = error()
+    assert said.startswith("A text variable of the board cannot be used: INTERPOSER_ADAPTER is "
+                           "intm4tm2, and the interposer package my_kit (%s)" % root)
+    assert said.endswith("package of that one instead.\nThen export again.")
+    _kit(tmp_path, monkeypatch, states=None)
+    writer.read_layer_sheet = lambda _board: "/pdk/other.lyp"
+    # The kit of this test has no layer sheet file: the package is refused, not the board.
+    assert error().startswith("PACKAGE_MEMBER_MISSING: layer_properties.lyp in ")
 
 
 # ---------------------------------------------------------------------------

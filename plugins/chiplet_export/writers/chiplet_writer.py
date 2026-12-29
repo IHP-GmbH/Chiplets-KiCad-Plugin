@@ -27,7 +27,7 @@ from ._technology import technology_id
 from ._units import _size_um, parse_thickness_um
 # IO_CLASSES and IO_PAD_LAYER stay importable from here for existing callers.
 from .intermediate_chiplet import (  # noqa: F401
-    DEFAULT_INTERPOSER_ADAPTER, INTERPOSER_TECH_ID, IO_CLASSES, IO_PAD_LAYER,
+    IO_CLASSES, IO_PAD_LAYER,
     CarrierFacts, ChipletFacts, DieFacts, FrameFacts, emit_intermediate_chiplet,
 )
 
@@ -39,6 +39,7 @@ if "." in (__package__ or ""):
         ARCHIVED_DIE, CMIM, CMIM_MODEL, FIELD as DIE_OUTLINE_LAYER_FIELD, IO_PAD,
         NOT_EMITTED, OUTLINE_DIE, die_role, is_cmim,
     )
+    from .. import carrier_names
     from ..draft_net_names import BoardCarrier, planner_net, read_board_carriers
     from .. import io_pads_manifest as _io_pads_manifest
 else:
@@ -46,6 +47,7 @@ else:
         ARCHIVED_DIE, CMIM, CMIM_MODEL, FIELD as DIE_OUTLINE_LAYER_FIELD, IO_PAD,
         NOT_EMITTED, OUTLINE_DIE, die_role, is_cmim,
     )
+    import carrier_names
     from draft_net_names import BoardCarrier, planner_net, read_board_carriers
     import io_pads_manifest as _io_pads_manifest
 
@@ -854,11 +856,14 @@ def write_die_outline_layers(board, mapping):
     return changed
 
 
-def read_adapters(board, interconnect_manifest=None):
+def read_adapters(board, interconnect_manifest=None, package=None):
     """The board's (interconnect, interposer) adapter ids, from its text
-    variables. Refuses (ValueError naming the variable) a malformed id, and an
-    interconnect adapter the manifest does not know. The export runs this
-    before any output exists, and read_board_facts runs it again.
+    variables; the interposer's from ``package``, the interposer package in
+    use, when the board names none (carrier_names). Refuses (ValueError naming
+    the variable) a malformed id, an interconnect adapter the manifest does
+    not know, and an interposer adapter that contradicts the package. The
+    export runs this before any output exists, and read_board_facts runs it
+    again.
     """
     # Interconnect adapter (optional second axis), read from text var
     # INTERCONNECT_ADAPTER. Validated against the interconnect PDK manifest
@@ -880,15 +885,18 @@ def read_adapters(board, interconnect_manifest=None):
     # data gathering, not at the emit site: the emit site runs inside the
     # open output file, so failing there would leave a partial .chiplet.
     # Text-vars only, mirroring export_chiplet.cpp (GetTextVars()).
-    interposer_adapter = (
-        _lookup_text_var(board, "INTERPOSER_ADAPTER")
-        or DEFAULT_INTERPOSER_ADAPTER
-    )
-    validate_adapter_id(interposer_adapter, "INTERPOSER_ADAPTER text variable")
+    interposer_adapter = carrier_names.adapter(
+        _lookup_text_var(board, carrier_names.ADAPTER_VAR), package)
     return interconnect_adapter, interposer_adapter
 
 
-def read_board_facts(board, interconnect_manifest=None, export_report=None):
+def read_layer_sheet(board):
+    """The interposer layer sheet the board names, as written there, or ""."""
+    return _lookup_property(board, carrier_names.LAYER_SHEET_VAR)
+
+
+def read_board_facts(board, interconnect_manifest=None, export_report=None,
+                     package=None):
     """Everything write_chiplet takes from `board`, as plain ChipletFacts.
 
     Every pcbnew call of the intermediate .chiplet is here; the emitter
@@ -903,8 +911,8 @@ def read_board_facts(board, interconnect_manifest=None, export_report=None):
     else:
         from pad_domains import archived_die_dimensions
 
-    interposer_lyp = _lookup_property(board, "INTERPOSER_LYP")
-    interposer_tech_id = INTERPOSER_TECH_ID
+    interposer_lyp = read_layer_sheet(board)
+    interposer_tech_id = carrier_names.technology(package)
     tech_map = {}
     if interposer_lyp:
         tech_map[interposer_tech_id] = interposer_lyp
@@ -915,7 +923,7 @@ def read_board_facts(board, interconnect_manifest=None, export_report=None):
         )
 
     interconnect_adapter, interposer_adapter = read_adapters(
-        board, interconnect_manifest)
+        board, interconnect_manifest, package)
 
     component_techs = {}
     # Which die last named each technology id, for the two-sheets warning.
@@ -957,8 +965,8 @@ def read_board_facts(board, interconnect_manifest=None, export_report=None):
 
         if lyp_file:
             tech_id = technology_id(lyp_file)
-            # A die LYP whose id collides with the interposer's hardcoded
-            # technology id ('intm4tm2') but points at a different file would
+            # A die LYP whose id collides with the interposer's
+            # technology id but points at a different file would
             # silently clobber the interposer entry. Disambiguate the die with
             # its reference so the interposer keeps its own layer_properties.
             if (tech_id == interposer_tech_id
@@ -1059,6 +1067,7 @@ def read_board_facts(board, interconnect_manifest=None, export_report=None):
     return ChipletFacts(
         board_name=board_name,
         interposer_adapter=interposer_adapter,
+        interposer_technology=interposer_tech_id,
         interconnect_adapter=interconnect_adapter,
         tech_map=tech_map,
         frame=FrameFacts(width_iu=board_bbox.GetWidth(),
@@ -1069,7 +1078,7 @@ def read_board_facts(board, interconnect_manifest=None, export_report=None):
 
 
 def write_chiplet(board, output_path, interconnect_manifest=None, export_report=None,
-                  die_methods=None):
+                  die_methods=None, package=None):
     """Write `board` to `output_path` as an intermediate .chiplet file.
 
     Args:
@@ -1085,6 +1094,9 @@ def write_chiplet(board, output_path, interconnect_manifest=None, export_report=
             them; None takes the board's CONNECTION fields. A flip-chip
             die without one is written without a connection; run_export
             refuses it before it comes here.
+        package: The interposer package in use (layer_map.CarrierPackage),
+            which names the interposer's technology and adapter; None names
+            IntM4TM2, as the C++ exporter does.
 
     Returns:
         True on success.
@@ -1093,7 +1105,7 @@ def write_chiplet(board, output_path, interconnect_manifest=None, export_report=
         OSError if the output path is not writable; ValueError for a board
         it refuses (a carrier read_io_pads refuses, before the output opens).
     """
-    facts = read_board_facts(board, interconnect_manifest, export_report)
+    facts = read_board_facts(board, interconnect_manifest, export_report, package)
     return emit_intermediate_chiplet(
         facts, output_path, emit_connection_stacks_block(interconnect_manifest),
         read_die_connections(board) if die_methods is None else die_methods)

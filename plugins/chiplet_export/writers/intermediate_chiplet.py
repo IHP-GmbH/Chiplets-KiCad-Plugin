@@ -22,10 +22,10 @@ from ._yaml import escape_yaml_dq, yaml_scalar
 #: Internal units per micrometer, pcbnew.PCB_IU_PER_MM / 1000.
 IU_PER_UM = 1000.0
 
-#: The interposer's technology id, fixed by the C++ exporter.
+#: The interposer's technology id when no package says it, as in the C++ exporter.
 INTERPOSER_TECH_ID = "intm4tm2"
 
-#: The interposer adapter when the project names none.
+#: The interposer adapter when neither the project nor a package names one.
 DEFAULT_INTERPOSER_ADAPTER = "intm4tm2"
 
 #: The PDK layer the worker draws every io_pad on, as both files name it.
@@ -82,6 +82,8 @@ class ChipletFacts:
     """Everything the intermediate .chiplet says, in emission order."""
     board_name: str
     interposer_adapter: str
+    #: The id the interposer has in ``tech_map``, when that names its layer sheet.
+    interposer_technology: str
     interconnect_adapter: str
     tech_map: Mapping[str, str]
     frame: FrameFacts
@@ -173,8 +175,8 @@ def emit_intermediate_chiplet(facts, output_path, connection_stacks,
         f.write("    type: interposer\n")
         # See coord_frame_contract.md section 2.
         f.write("    anchor: bbox_center\n")
-        if INTERPOSER_TECH_ID in facts.tech_map:
-            f.write("    technology: %s\n" % yaml_scalar(INTERPOSER_TECH_ID))
+        if facts.interposer_technology in facts.tech_map:
+            f.write("    technology: %s\n" % yaml_scalar(facts.interposer_technology))
 
         gds_name = "%s.gds" % board_name
         f.write('    layout: "%s"\n' % escape_yaml_dq(gds_name))

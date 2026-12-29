@@ -121,7 +121,7 @@ REAL_SIGNATURES = {{
 }}
 
 def _fake_write_chiplet(board, output_path, interconnect_manifest=None, export_report=None,
-                        die_methods=None):
+                        die_methods=None, package=None):
     with open(output_path, "w", encoding="utf-8") as fh:
         fh.write({staged!r})
     return True
@@ -150,7 +150,7 @@ options = orc.ExportOptions(output_dir=OUT, emit_chiplet=True,
                             worker_python_override=sys.executable)
 # No project: the text variables read as unset, as on a board without any.
 board = types.SimpleNamespace(GetFileName=lambda: "", Footprints=lambda: [],
-    GetProject=lambda: None,
+    GetProject=lambda: None, GetProperties=dict,
     GetDesignSettings=lambda: types.SimpleNamespace(
         GetStackupDescriptor=lambda: types.SimpleNamespace(GetList=list)),
                               GetDrawings=lambda: [], Zones=lambda: [])

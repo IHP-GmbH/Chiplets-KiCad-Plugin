@@ -149,7 +149,8 @@ def _frame(document):
 def facts_from_documents(document, chiplet, io_pads, *, board_name,
                          interconnect_manifest=None,
                          interposer_adapter=DEFAULT_INTERPOSER_ADAPTER,
-                         interconnect_adapter="", interposer_lyp=""):
+                         interconnect_adapter="", interposer_lyp="",
+                         interposer_technology=INTERPOSER_TECH_ID):
     """The ChipletFacts read_board_facts returns for the board these
     documents describe.
 
@@ -208,7 +209,8 @@ def facts_from_documents(document, chiplet, io_pads, *, board_name,
         board_name=board_name,
         interposer_adapter=interposer_adapter,
         interconnect_adapter=interconnect_adapter,
-        tech_map={INTERPOSER_TECH_ID: interposer_lyp} if interposer_lyp else {},
+        interposer_technology=interposer_technology,
+        tech_map={interposer_technology: interposer_lyp} if interposer_lyp else {},
         frame=FrameFacts(width_iu=width, height_iu=height),
         thickness_iu=_iu(document["interposer"]["body_thickness_um"]),
         carriers=tuple(carriers),

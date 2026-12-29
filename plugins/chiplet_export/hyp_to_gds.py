@@ -6545,7 +6545,8 @@ def _other_carrier_refusal(technology, asked, chiplet, system) -> Optional[str]:
 
     ``asked`` is (option, given) for each thing the export draws with
     IntM4TM2's own cells and layers. ``chiplet`` is the .chiplet to update: the
-    board writer names IntM4TM2 and its adapter there, whatever the carrier.
+    board writer names the package's technology and adapter there, but one written
+    without a package, or for a package that states no adapter, names IntM4TM2's.
     With a ``system`` file the technologies are that file's."""
     options = [option for option, given in asked if given]
     if options:
@@ -6564,9 +6565,9 @@ def _other_carrier_refusal(technology, asked, chiplet, system) -> Optional[str]:
             return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the .chiplet says the carrier's "
                     "technology is %r, but INTERPOSER_PDK_ROOT holds the package %r. "
                     "Give the system file with --system-chiplet, which names the "
-                    "technologies. In a board export without one, take the text "
-                    "variable INTERPOSER_LYP out of the board: the board writer names "
-                    "IntM4TM2 for it." % (named, technology))
+                    "technologies. Without one, export the .chiplet again with this "
+                    "package, or correct the technology of its component interposer."
+                    % (named, technology))
     return None
 
 

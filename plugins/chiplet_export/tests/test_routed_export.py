@@ -328,4 +328,4 @@ def test_the_given_interposer_adapter_is_the_one_the_run_is_held_to():
     from chiplet_export.routed.source import RoutedSource
     source = RoutedSource("d.json", "c.chiplet", "p.json", name="x",
                           interposer_adapter="my_kit", interconnect_adapter="")
-    assert source.preflight_adapters(None) == "my_kit"
+    assert source.preflight_adapters(None, package=None, env={}) == "my_kit"

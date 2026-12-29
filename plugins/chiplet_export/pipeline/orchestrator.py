@@ -32,7 +32,7 @@ from ..carrier_profile import FabParamsRefused, method_fab_params
 from ..connection_methods import (
     no_method_refusal, refused_landings, resolve_die_methods)
 from ..layer_map import (
-    PATH_VAR_MARKERS, CarrierPackageRefused, read_carrier_package,
+    CARRIER_TECHNOLOGY, PATH_VAR_MARKERS, CarrierPackageRefused, read_carrier_package,
 )
 
 
@@ -150,7 +150,9 @@ def discover_interposer_lyp(board=None, start: Optional[str] = None) -> str:
 
     Chain (first existing file wins): INTERPOSER_LYP environment variable
     -> INTERPOSER_LYP project text variable -> the ``layer_properties.lyp``
-    that the discovered interposer PDK root's technology package names.
+    that the discovered interposer PDK root's technology package names. The
+    package of another interposer than IntM4TM2 always names it: the export
+    refuses a variable that says otherwise (carrier_names).
     The .lyp belongs to the interposer PDK, not the plugin, so there is no
     bundled fallback: when nothing resolves, or the package cannot name it,
     this returns "" (the dialog leaves the picker empty for the user, and
@@ -167,20 +169,19 @@ def discover_interposer_lyp(board=None, start: Optional[str] = None) -> str:
             pass
         return ""
 
-    found = _existing(os.environ.get("INTERPOSER_LYP", ""))
-    if found:
-        return found
-    found = _existing(_lookup_text_var(board, "INTERPOSER_LYP") or "")
-    if found:
-        return found
+    package, own = None, ""
     root = discover_dependency_root("INTERPOSER_PDK_ROOT", board, start)
     if root:
         try:
-            return _existing(read_carrier_package(root).member(
-                "layer_properties", "lyp"))
+            package = read_carrier_package(root)
+            own = _existing(package.member("layer_properties", "lyp"))
         except CarrierPackageRefused:
             pass
-    return ""
+    if package is not None and package.id != CARRIER_TECHNOLOGY:
+        return own
+    return (_existing(os.environ.get("INTERPOSER_LYP", ""))
+            or _existing(_lookup_text_var(board, "INTERPOSER_LYP") or "")
+            or own)
 
 
 @dataclass
@@ -2000,6 +2001,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
     from ..pad_domains import PadDomainError, validate_export_pad_sources
     from ..layer_map import (
         CarrierPackageRefused, LayerMap, find_carrier_package, resolve_lyp_path)
+    from ..carrier_names import NamesRefused
     from .assembly_rules import AssemblyRulesRefused, assembly_rules_file
     import dataclasses
 
@@ -2105,7 +2107,10 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
     except ValueError as exc:
         return ExportResult(error="IO pad carriers refused: %s" % exc)
     try:
-        stated_adapter = source.preflight_adapters(interconnect_manifest)
+        stated_adapter = source.preflight_adapters(
+            interconnect_manifest, package=carrier_package(), env=carrier_env())
+    except (CarrierPackageRefused, NamesRefused) as exc:
+        return ExportResult(error=str(exc))
     except ValueError as exc:
         return ExportResult(
             error="A text variable of the board cannot be used: %s\n"
@@ -2220,6 +2225,8 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
             _log(source.file_check.warning)
         if source.stackup_note:
             _log(source.stackup_note)
+        if source.adapter_note:
+            _log(source.adapter_note)
         # The worker composes from a .hyp the source writes, or, for a source
         # that writes none, from its routed-geometry document.
         hyp_path = ""
@@ -2247,6 +2254,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
                 interconnect_manifest=interconnect_manifest,
                 export_report=export_report,
                 die_methods=die_methods,
+                package=carrier_package(),
             )
         except Exception as exc:
             return _stopped_while_writing(

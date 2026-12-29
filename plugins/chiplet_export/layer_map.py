@@ -17,12 +17,12 @@ try:
     from .vendor.package_rules.technology_package_landings import read_landing
     from .vendor.package_rules.technology_package_manifest import open_manifest
     from .vendor.package_rules.technology_package_version import (
-        ADK_RULES, TechnologyPackageError)
+        ADK_RULES, TechnologyPackageError, major_of)
 except ImportError:  # Standalone worker script.
     from vendor.package_rules.technology_package_landings import read_landing
     from vendor.package_rules.technology_package_manifest import open_manifest
     from vendor.package_rules.technology_package_version import (
-        ADK_RULES, TechnologyPackageError)
+        ADK_RULES, TechnologyPackageError, major_of)
 
 
 class LayerMapError(ValueError):
@@ -278,6 +278,11 @@ class CarrierPackage(NamedTuple):
     @property
     def id(self) -> str:
         return self.manifest["id"]
+
+    @property
+    def major(self) -> int:
+        """The major of the package format the manifest states."""
+        return major_of(self.manifest)
 
     @property
     def states_assembly_rules(self) -> bool:
