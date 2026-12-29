@@ -41,8 +41,12 @@ def names(refs):
     # The default itself cannot be drawn on this interposer.
     (MANIFEST, {"pillar": "no pad cell"}, "The interconnect PDK offers: bump, tall."),
     ({"methods": {"x": {}}}, {}, "The interconnect PDK offers: x."),
-    (MANIFEST, dict.fromkeys(MANIFEST["methods"], "no pad cell"),
-     "The interconnect PDK offers no method whose pads can be drawn on this interposer."),
+    # The cause of the default method stands for all.
+    (MANIFEST, {"bump": "no bump cell.", "pillar": "Set INTERPOSER_PDK_ROOT.",
+                "tall": "no tall cell."},
+     "The interconnect PDK offers no method whose pads can be drawn now. "
+     "Set INTERPOSER_PDK_ROOT."),
+    ({"methods": {}}, {}, "The interconnect PDK declares no method."),
     (None, {}, "The interconnect PDK was not found, so its methods cannot be listed; "
                "set INTERCONNECT_PDK_ROOT."),
 ])
@@ -109,6 +113,11 @@ def test_an_entry_that_says_none_is_not_the_method_for_all_dies(tmp_path, monkey
             names("U1") + NO_PADS + SET_IT + OFFER)
 
 
+def test_a_blank_method_for_all_dies_is_none(tmp_path, monkeypatch):
+    refused(tmp_path, export(tmp_path, monkeypatch, connection_type=" "),
+            names("U1, U2") + NO_PADS + SET_IT + OFFER)
+
+
 def test_a_given_pillar_layout_names_no_method_either(tmp_path, monkeypatch):
     # Its pads are drawn already, so what the worker can draw is not asked.
     outcome = export(tmp_path, monkeypatch, cupillar_gds="/given/pillars.gds",
@@ -135,10 +144,12 @@ def test_a_worker_that_gives_no_answer_leaves_every_method_in_the_list(
         names("U1, U2") + NO_PADS + SET_IT + OFFER)
 
 
-def test_a_cancel_while_the_worker_is_asked_is_no_refusal(tmp_path, monkeypatch):
+@pytest.mark.parametrize("answer", [
+    None, orchestrator.ConnectionAvailabilityError("cancelled")])
+def test_a_cancel_while_the_worker_is_asked_is_no_refusal(tmp_path, monkeypatch, answer):
     result, calls, _seams, _queries = export(
         tmp_path, monkeypatch, cancel_event=types.SimpleNamespace(is_set=lambda: True),
-        answer=orchestrator.ConnectionAvailabilityError("cancelled"))
+        answer=answer)
     assert result.cancelled and not result.error and calls == []
 
 

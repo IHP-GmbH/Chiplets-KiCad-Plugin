@@ -1185,8 +1185,9 @@ def _refuse_unnamed_dies(refs, interconnect_manifest, ask_availability, *,
         try:
             availability, _query = ask_availability()
         except (ConnectionAvailabilityError, WorkerPythonNotFoundError):
-            if cancel_event is not None and cancel_event.is_set():
-                return ExportResult(cancelled=True)
+            pass
+    if cancel_event is not None and cancel_event.is_set():
+        return ExportResult(cancelled=True)
     return ExportResult(error=no_method_refusal(
         refs, interconnect_manifest.manifest, availability,
         cupillar_gds=cupillar_gds))

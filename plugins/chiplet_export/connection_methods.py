@@ -29,13 +29,13 @@ def resolve_die_methods(die_refs, die_connections, default_method):
     """``{ref: method}`` for the dies that use a method.
 
     A die's own entry wins, else the assembly-wide default; a die whose entry
-    or default is empty uses none and is left out. The worker's pad loop and
+    or default is empty or blank uses none and is left out. The worker's pad loop and
     every check made before it resolve dies with this.
     """
     resolved = {}
     for ref in die_refs:
         method = (die_connections or {}).get(ref, default_method)
-        if method:
+        if method and method.strip():
             resolved[ref] = method
     return resolved
 
@@ -45,7 +45,8 @@ def no_method_refusal(refs, manifest, availability, *, cupillar_gds=False):
 
     ``manifest`` is the interconnect PDK's, None when none was found;
     ``availability`` the worker's report on its methods, whose refused ones
-    are not offered. ``cupillar_gds``: the pads come from a given layout, so
+    are not offered. When it refuses every one, its reason is shown, because
+    the cause can be a missing interposer PDK and no fault of the methods. ``cupillar_gds``: the pads come from a given layout, so
     what is missing is the name in the .chiplet.
     """
     text = "No interconnect method for these flip-chip dies: %s. %s " % (
@@ -58,13 +59,15 @@ def no_method_refusal(refs, manifest, availability, *, cupillar_gds=False):
     if manifest is None:
         return text + ("The interconnect PDK was not found, so its methods "
                        "cannot be listed; set INTERCONNECT_PDK_ROOT.")
-    offered = [m for m in manifest.get("methods") or {}
-               if not availability.get(m)]
+    default = manifest.get("default_method")
+    declared = sorted(manifest.get("methods") or {},
+                      key=lambda method: method != default)
+    if not declared:
+        return text + "The interconnect PDK declares no method."
+    offered = [method for method in declared if not availability.get(method)]
     if not offered:
         return text + ("The interconnect PDK offers no method whose pads can "
-                       "be drawn on this interposer.")
-    default = manifest.get("default_method")
-    offered.sort(key=lambda method: method != default)
+                       "be drawn now. %s" % availability[declared[0]])
     return text + "The interconnect PDK offers: %s." % ", ".join(
         method + (" (its default)" if method == default else "")
         for method in offered)
