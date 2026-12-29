@@ -2961,7 +2961,7 @@ def _kit(tmp_path, monkeypatch, *, states=True, content='{"rules": {}}\n'):
     root = tmp_path / "kit"
     manifest = write_carrier_package(root, ident="my_kit")
     data = json.loads(manifest.read_text(encoding="utf-8"))
-    data.update(schema_version="2.0",
+    data.update(schema_version="2.0", outline_layer="Outline", assembly_rules="adk",
                 adapters={"interposer": "my_kit", "interconnect": "my_bumps"})
     if states:
         data["assembly_rules"] = {"path": OWN_RULES}
@@ -2998,9 +2998,10 @@ def test_the_interposers_own_distances_reach_the_check(tmp_path, monkeypatch):
 
 def test_without_own_distances_the_check_runs_as_before(tmp_path, monkeypatch):
     _kit(tmp_path, monkeypatch, states=False)
-    assert _export_with_rules(tmp_path, monkeypatch, board="intm4tm2")[1] is None
-    monkeypatch.delenv("INTERPOSER_PDK_ROOT")
-    assert _export_with_rules(tmp_path, monkeypatch, board="intm4tm2")[1] is None
+    for _package in ("in use", "none"):
+        result, used = _export_with_rules(tmp_path, monkeypatch, board="intm4tm2")
+        assert (result.error, used) == ("", None)
+        monkeypatch.delenv("INTERPOSER_PDK_ROOT", raising=False)
 
 
 @pytest.mark.parametrize("states", [True, False])

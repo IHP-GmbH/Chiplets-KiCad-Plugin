@@ -9,17 +9,19 @@ at stack.path. Version 1 keeps its TopMetal2 check in decode_domains.
 
 import json
 import sys
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from chiplet_export.layer_map import CarrierPackageRefused, LayerMap, read_carrier_package
 from chiplet_export.pad_domains import PadDomainError, validate_board_pad_domains
+from chiplet_export.vendor.package_rules.technology_package_landings import SHAPES, Landing
 
 from .conftest import FIXTURE_PDK_ROOT, write_carrier_package
 from .test_carrier_layer_mapping import board_for, methods_for, write_lyp
 from .test_pad_domains import PCBNEW, document, footprint
-from .test_pad_domains_v2 import version_2
+from .test_pad_domains_v2 import _LayerMap, _routed, STACK, version_2
 
 ALIASED = [("TopMetal2.drawing", "134/0"), ("AlTop.drawing", "134/0"),
            ("TopMetal1.drawing", "126/0"), ("Metal5.drawing", "67/0")]
@@ -30,13 +32,18 @@ def top_metal_text(layer, top):
             "'%s'. Carrier pads land on the top metal only." % (layer, top))
 
 
-def validate(tmp_path, monkeypatch, doc, board_name, *, load_top_metal, entries=ALIASED):
+def package(top_metal, landing=None):
+    """The carrier package, as far as the board check reads it."""
+    return SimpleNamespace(id="kit", top_metal=lambda: top_metal, landing=lambda _m: landing)
+
+
+def validate(tmp_path, monkeypatch, doc, board_name, *, load_package, entries=ALIASED):
     monkeypatch.setitem(sys.modules, "pcbnew", PCBNEW)
     fp, _ = footprint(doc)
     layer_map = LayerMap(write_lyp(tmp_path / "selected.lyp", entries), strict=True)
     return validate_board_pad_domains(
         board_for(fp, board_name), methods_for(document()),
-        load_layer_map=lambda: layer_map, load_top_metal=load_top_metal)
+        load_layer_map=lambda: layer_map, load_package=load_package)
 
 
 def test_the_fixture_packages_top_metal_is_the_last_metal_of_its_stack():
@@ -81,16 +88,16 @@ def test_a_stack_that_is_not_json_is_refused(tmp_path):
 
 
 def test_a_version_2_carrier_on_the_top_metal_passes(tmp_path, monkeypatch):
-    load = Mock(return_value="TopMetal2")
+    load = Mock(return_value=package("TopMetal2"))
     assert validate(tmp_path, monkeypatch, version_2(), "TopMetal2",
-                    load_top_metal=load) == {"U1": "attachment"}
+                    load_package=load) == {"U1": "attachment"}
     load.assert_called_once_with()
 
 
 def test_a_version_2_carrier_on_an_alias_of_the_top_metal_passes(tmp_path, monkeypatch):
     """The comparison is by layer, through the LYP, as the board-name check."""
     assert validate(tmp_path, monkeypatch, version_2(layer="AlTop"), "AlTop",
-                    load_top_metal=lambda: "TopMetal2") == {"U1": "attachment"}
+                    load_package=lambda: package("TopMetal2")) == {"U1": "attachment"}
 
 
 @pytest.mark.parametrize("layer", ["TopMetal1", "Metal5"])
@@ -99,14 +106,14 @@ def test_a_version_2_carrier_below_the_top_metal_is_refused(tmp_path, monkeypatc
     rule refuses it."""
     with pytest.raises(PadDomainError) as caught:
         validate(tmp_path, monkeypatch, version_2(layer=layer), layer,
-                 load_top_metal=lambda: "TopMetal2")
+                 load_package=lambda: package("TopMetal2"))
     assert str(caught.value) == top_metal_text(layer, "TopMetal2")
 
 
 def test_the_top_metal_is_the_packages_not_topmetal2(tmp_path, monkeypatch):
     with pytest.raises(PadDomainError) as caught:
         validate(tmp_path, monkeypatch, version_2(), "TopMetal2",
-                 load_top_metal=lambda: "TopMetal1")
+                 load_package=lambda: package("TopMetal1"))
     assert str(caught.value) == top_metal_text("TopMetal2", "TopMetal1")
 
 
@@ -120,10 +127,10 @@ def test_the_package_is_read_once_for_every_version_2_record(tmp_path, monkeypat
     board = board_for(first)
     board.Footprints = lambda: [first, second]
     layer_map = LayerMap(write_lyp(tmp_path / "selected.lyp", ALIASED), strict=True)
-    load = Mock(return_value="TopMetal2")
+    load = Mock(return_value=package("TopMetal2"))
     assert validate_board_pad_domains(
         board, methods_for(document()), load_layer_map=lambda: layer_map,
-        load_top_metal=load) == {"U1": "attachment", "U2": "attachment"}
+        load_package=load) == {"U1": "attachment", "U2": "attachment"}
     load.assert_called_once_with()
 
 
@@ -132,15 +139,15 @@ def test_version_1_does_not_read_the_package(tmp_path, monkeypatch):
         raise AssertionError("version 1 read the carrier package")
 
     assert validate(tmp_path, monkeypatch, document(), "TopMetal2",
-                    load_top_metal=forbid) == {"U1": "attachment"}
+                    load_package=forbid) == {"U1": "attachment"}
 
 
 def test_version_2_without_the_package_is_refused(tmp_path, monkeypatch):
     with pytest.raises(PadDomainError) as caught:
-        validate(tmp_path, monkeypatch, version_2(), "TopMetal2", load_top_metal=None)
+        validate(tmp_path, monkeypatch, version_2(), "TopMetal2", load_package=None)
     assert str(caught.value) == (
         "U1 carrier layer: A version 2 carrier is checked against the top metal of the "
-        "carrier technology package, and the caller gave no load_top_metal.")
+        "carrier technology package, and the caller gave no load_package.")
 
 
 def test_a_package_refusal_is_a_pad_domain_refusal(tmp_path, monkeypatch):
@@ -150,7 +157,7 @@ def test_a_package_refusal_is_a_pad_domain_refusal(tmp_path, monkeypatch):
             "the stack file s.json names no top metal; the last entry of beol.metals needs a name")
 
     with pytest.raises(PadDomainError) as caught:
-        validate(tmp_path, monkeypatch, version_2(), "TopMetal2", load_top_metal=refused)
+        validate(tmp_path, monkeypatch, version_2(), "TopMetal2", load_package=refused)
     assert str(caught.value) == (
         "U1 carrier layer: PACKAGE_STACK_KEY: the stack file s.json names no top metal; "
         "the last entry of beol.metals needs a name")
@@ -200,3 +207,34 @@ def test_the_export_without_a_carrier_package_is_refused(tmp_path, export_v2):
     assert ("U1 carrier layer: PACKAGE_MANIFEST_MISSING: no carrier technology package was "
             "found; set INTERPOSER_PDK_ROOT to its root") in result.error
     assert calls == [] and not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("path", ["board", "routed"])
+@pytest.mark.parametrize("stated", (None,) + SHAPES)
+@pytest.mark.parametrize("recorded", SHAPES)
+def test_the_landing_has_the_shape_the_package_states(tmp_path, monkeypatch, path, recorded,
+                                                      stated):
+    """A package of 1.x (None) states no shape; its records say circle."""
+    doc = version_2()
+    doc["carrier"]["shape"] = recorded
+    kit = package("TopMetal2", stated and Landing(stated, "circle"))
+
+    def check():
+        if path == "board":
+            return validate(tmp_path, monkeypatch, doc, "TopMetal2", load_package=lambda: kit)
+        source = _routed(STACK, doc["carrier"])
+        source.prepared.document["devices"][0]["pad_domains"] = doc
+        return source.validate_pad_domains(
+            {}, load_layer_map=_LayerMap, load_package=lambda: kit)
+
+    wanted = stated or "circle"
+    if recorded == wanted:
+        assert check() == {"U1": "attachment"}
+        return
+    with pytest.raises(PadDomainError) as refused:
+        check()
+    assert str(refused.value) == (
+        "U1 carrier layer: the landing is %s %s in the pad record and %s %s in the "
+        "interposer package kit. Write the footprint again with this package."
+        % ("an" if recorded == "octagon" else "a", recorded,
+           "an" if wanted == "octagon" else "a", wanted))

@@ -451,9 +451,17 @@ are no built-in values. The export is refused when a rule is missing, and when
 the SG13G2 `via_stack` cell draws cuts that do not follow these rules.
 
 A carrier other than IntM4TM2 is drawn from its own technology package: the
-metals, the vias and their rules from its routing file, the outline and pad
-mark layers from its default wire-bond profile, and the landing pads as squares
-on its top metal, with the sizes and spaces of the bump method. Still made for
+metals, the vias and their rules from its routing file, the outline on the layer
+its manifest names, and the landing pads on its top metal, with the shapes the
+manifest states for the bump method (`attach.landings`) and the sizes and spaces
+of that method. A package of version 1.x states neither: its outline layer comes
+from its default wire-bond profile, and its landing pads are squares. The size of
+a landing is its width across, for an octagon across its flats, and half of it
+must be on the manufacturing grid. A circle is drawn with 64 corners on the grid,
+so a round opening in a round pad has up to 0.12 % and one grid step less metal
+around it than half the difference of the two widths: a rule that asks for all of
+it needs a wider pad. The pad mark comes from the wire-bond profile, when the
+package has one. Still made for
 IntM4TM2 only are the wire-bond pads (`--io-pads`), the seal ring, the metal
 fill with its no-fill regions, and the MIM capacitors: on another carrier each
 of them is refused. So are a package without a routing file, and a
@@ -463,6 +471,10 @@ that one there unless the board's text variable `INTERPOSER_ADAPTER` names
 another, and names IntM4TM2 as the technology when the board has the text
 variable `INTERPOSER_LYP`. So is copper on a layer that is none of the
 carrier's metals. Every vertex is on the grid of the routing file. All these refusals start with `CARRIER_UNSUPPORTED_TECHNOLOGY`.
+
+IntM4TM2 is drawn with the cells of its own PDK. When its package is of version
+2.x, the shapes of the drawn landings and the layer of the outline are compared
+with what the package states, and another shape or layer is refused.
 
 ### Pipeline options
 
@@ -863,7 +875,10 @@ plugins/chiplet_export/
 ├── carrier_tables.py          Metals, vias and layers of a carrier other than
 │                              IntM4TM2, read from its technology package
 ├── carrier_pads.py            Landing pads of such a carrier, drawn from the
-│                              numbers of the bump method (klayout.db)
+│                              numbers of the bump method and the shapes its
+│                              package states (klayout.db)
+├── landing_check.py           The landings drawn, held to the shapes the
+│                              package states (klayout.db)
 ├── pad_shapes.py              Outline of a pad by the name of its shape:
 │                              square, octagon or circle (klayout.db)
 ├── carrier_devices.py         Cells of the carrier's devices, drawn by the
@@ -1012,8 +1027,11 @@ the two pad parameters `passivation_opening_um` and `pad_metal_enclosure_um`
 both), and has no `carrier.kicad_layer` when the technology package has no
 KiCad view; the board path refuses such a record by name, since it has no
 KiCad layer to put the landing on. On IntM4TM2 the plugin draws circular
-landings on TopMetal2, whatever the version; on another carrier, squares on the
-top metal of its package. Their electrical
+landings on TopMetal2, whatever the version; on another carrier, the shape its
+package states, on its top metal. The record names that shape (`carrier.shape`:
+`square`, `octagon` or `circle`), and the export refuses a record whose shape is
+not the package's. KiCad has no octagonal pad: it is a rectangle with its four
+corners cut. Their electrical
 KiCad pads represent **carrier landings**, sized by the selected interconnect
 manifest's passivation opening plus twice its metal enclosure. Die pin openings
 are separate, non-electrical F.Fab artwork. Equal layer names in different dies

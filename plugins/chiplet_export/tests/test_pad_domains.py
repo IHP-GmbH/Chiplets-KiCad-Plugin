@@ -23,8 +23,11 @@ from .conftest import settings_with_stackup  # noqa: E402
 PCBNEW = SimpleNamespace(
     PCB_IU_PER_MM=1_000_000, F_Cu=0, In1_Cu=2, B_Cu=31, PAD_ATTRIB_SMD=1,
     FP_EXCLUDE_FROM_BOM=2, F_CrtYd=45, B_CrtYd=46,
-    PADSTACK=SimpleNamespace(MODE_NORMAL=0), PAD_SHAPE_CIRCLE=0,
+    PADSTACK=SimpleNamespace(MODE_NORMAL=0), PAD_SHAPE_CIRCLE=0, PAD_SHAPE_RECT=1,
+    PAD_SHAPE_OVAL=2, PAD_SHAPE_CHAMFERED_RECT=5,
 )
+#: The KiCad pad each landing is in a footprint; any word outside them is a circle.
+PAD_OF = {"square": PCBNEW.PAD_SHAPE_RECT, "octagon": PCBNEW.PAD_SHAPE_CHAMFERED_RECT}
 
 
 def document(dbu=0.001, opening=35, enclosure=7.5):
@@ -76,7 +79,11 @@ def footprint(doc=None, orientation="flip_chip"):
                 mx * pin["center_x_dbu"] * dbu * 1000,
                 -pin["center_y_dbu"] * dbu * 1000)),
             GetSizeX=Mock(return_value=diameter), GetSizeY=Mock(return_value=diameter),
-            GetShape=Mock(return_value=PCBNEW.PAD_SHAPE_CIRCLE),
+            GetShape=Mock(return_value=PAD_OF.get(doc["carrier"].get("shape"),
+                                                 PCBNEW.PAD_SHAPE_CIRCLE)),
+            GetRoundRectRadiusRatio=Mock(return_value=0.0),
+            GetChamferRectRatio=Mock(return_value=0.2928932188),
+            GetChamferPositions=Mock(return_value=15),
             GetLayerSet=Mock(return_value=SimpleNamespace(Seq=lambda: [0])),
             GetAttribute=Mock(return_value=PCBNEW.PAD_ATTRIB_SMD),
             Padstack=Mock(return_value=SimpleNamespace(Mode=lambda: 0)),

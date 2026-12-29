@@ -23,8 +23,9 @@ default. The two flags are mutually exclusive.
 
 Headless: an export from the board must run under a Python that can ``import
 pcbnew`` (the KiCad fork's interpreter); the worker python for hyp_to_gds.py is
-resolved separately via the pipeline discovery chain. ``--help`` and usage
-errors need no KiCad: pcbnew is imported once the arguments are parsed.
+resolved separately via the pipeline discovery chain. ``--help``,
+``--package-keys`` and usage errors need no KiCad: pcbnew is imported once the
+arguments are parsed.
 
 With ``--routed-geometry`` the export composes from the routed-geometry
 document instead, with ``--name`` naming the outputs, ``--io-pads`` the routed
@@ -37,6 +38,7 @@ examples) is CLI.md next to this file.
 """
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -54,10 +56,20 @@ from chiplet_export.pipeline.export_exit import (  # noqa: E402
     EXIT_BOARD, EXIT_TABLE_HELP, export_exit,
 )
 from chiplet_export.carrier_entries import FINALIZER  # noqa: E402
+from chiplet_export.layer_map import PACKAGE_KEYS  # noqa: E402
 
 
 #: The full CLI reference; the epilog names it.
 REFERENCE = PLUGIN_ROOT / "CLI.md"
+
+
+class _PackageKeys(argparse.Action):
+    """Answers before a board is asked for: a flow reads this to know whether it may run
+    a package of a newer version with this export."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        print(json.dumps({"obeys": list(PACKAGE_KEYS)}))
+        parser.exit(0)
 
 
 def _build_parser():
@@ -68,6 +80,9 @@ def _build_parser():
         epilog="%s\n\nreference: %s" % (EXIT_TABLE_HELP, REFERENCE),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    parser.add_argument(
+        "--package-keys", action=_PackageKeys, nargs=0,
+        help="print, as JSON, the keys of an interposer package this version obeys, and exit")
     parser.add_argument(
         "--board", required=True,
         help="Path to the assembly .kicad_pcb to export. With "

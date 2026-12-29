@@ -44,7 +44,7 @@ def kicad(monkeypatch):
         UNDEFINED_LAYER=-1, F_Mask=1, B_Mask=3,
         IsCopperLayer=lambda layer: layer in NAMES,
         SHAPE_POLY_SET=lambda: DRAWN, PAD_SHAPE_CIRCLE=0, PAD_SHAPE_OVAL=1,
-        PAD_SHAPE_ROUNDRECT=2, PAD_SHAPE_RECT=3))
+        PAD_SHAPE_ROUNDRECT=2, PAD_SHAPE_RECT=3, PAD_SHAPE_CHAMFERED_RECT=4))
     names = ("board_stackup", "hyperlynx_writer")
     for name in names:
         # Set, so that monkeypatch puts back what was there, and then taken out

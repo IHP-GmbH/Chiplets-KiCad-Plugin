@@ -15,7 +15,7 @@ from board_snapshot import SnapshotError, _finite, observe_board
 PCBNEW = SimpleNamespace(
     PCB_IU_PER_MM=1_000_000,
     PAD_ATTRIB_SMD=1, PADSTACK=SimpleNamespace(MODE_NORMAL=0),
-    PAD_SHAPE_CIRCLE=0, PAD_SHAPE_RECT=1, PAD_SHAPE_OVAL=2,
+    PAD_SHAPE_CIRCLE=0, PAD_SHAPE_RECT=1, PAD_SHAPE_OVAL=2, PAD_SHAPE_CHAMFERED_RECT=5,
     SHAPE_T_SEGMENT=0, SHAPE_T_RECT=1, SHAPE_T_ARC=2, SHAPE_T_CIRCLE=3,
     Edge_Cuts=44,
 )

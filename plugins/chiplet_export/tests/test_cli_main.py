@@ -2,6 +2,8 @@
 """Exercise main() output with board loading and pipeline outcome isolated."""
 
 import importlib.util
+import os
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -49,3 +51,16 @@ def test_cli_says_that_the_board_was_just_loaded(tmp_path, monkeypatch):
     board.touch()
     cli.main(["--board", str(board), "--output-dir", str(tmp_path / "out")])
     assert seen[0].board is loaded and seen[0].just_loaded is True
+
+
+def test_the_package_keys_are_told_without_a_board_or_kicad():
+    """The bare script, as a flow starts it: one line of JSON, and nothing else."""
+    script = Path(__file__).resolve().parents[1] / "chiplet_export_cli.py"
+    proc = subprocess.run(
+        [sys.executable, "-B", "-c", "import runpy, sys; sys.modules['pcbnew'] = None; "
+         "sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')",
+         str(script), "--package-keys"],
+        capture_output=True, text=True, timeout=60, env={"PATH": os.environ["PATH"]})
+    assert (proc.returncode, proc.stderr) == (0, "")
+    assert proc.stdout == (
+        '{"obeys": ["assembly_rules", "attach.landings", "outline_layer"]}\n')

@@ -39,6 +39,9 @@ _SHAPE_MAP = {
     pcbnew.PAD_SHAPE_OVAL: 0,
     pcbnew.PAD_SHAPE_ROUNDRECT: 2,
     pcbnew.PAD_SHAPE_RECT: 1,
+    # An octagonal landing. The format has no octagon, and nothing in the export
+    # reads a die pad's shape from this file: the landing is drawn from the package.
+    pcbnew.PAD_SHAPE_CHAMFERED_RECT: 0,
 }
 
 

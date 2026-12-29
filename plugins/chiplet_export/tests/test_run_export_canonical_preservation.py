@@ -96,7 +96,7 @@ for _i, _name in enumerate([
         "F_Cu", "B_Cu", "F_Fab", "F_CrtYd", "B_CrtYd",
         "PAD_ATTRIB_NPTH", "PAD_ATTRIB_PTH",
         "PAD_SHAPE_CIRCLE", "PAD_SHAPE_OVAL", "PAD_SHAPE_RECT",
-        "PAD_SHAPE_ROUNDRECT",
+        "PAD_SHAPE_ROUNDRECT", "PAD_SHAPE_CHAMFERED_RECT",
         "PCB_ARC_T", "PCB_PAD_T", "PCB_TRACE_T", "PCB_VIA_T", "PCB_ZONE_T",
         "SHAPE_T_POLY", "SHAPE_T_RECT", "FP_EXCLUDE_FROM_BOM"]):
     setattr(_pcb, _name, 9000 + _i)

@@ -52,6 +52,48 @@ def test_a_version_2_archive_decodes(kicad_layer):
     assert decode(doc) == doc
 
 
+@pytest.mark.parametrize("shape", ["square", "octagon", "circle"])
+def test_the_pads_on_the_board_have_the_records_shape(shape):
+    doc = version_2()
+    doc["carrier"]["shape"] = shape
+    assert len(footprint_pin_list(footprint(doc)[0], PCBNEW)["pins"]) == 2
+    for other in ("square", "octagon", "circle"):
+        if other != shape:
+            drawn = copy.deepcopy(doc)
+            drawn["carrier"]["shape"] = other
+            fp, props = footprint(drawn)
+            props["CHIPLET_PAD_DOMAINS"] = json.dumps(doc)
+            with pytest.raises(PadDomainError, match="no longer has its carrier landing"):
+                footprint_pin_list(fp, PCBNEW)
+
+
+@pytest.mark.parametrize("method, value", [
+    ("GetRoundRectRadiusRatio", 0.1), ("GetChamferRectRatio", 0.25), ("GetChamferPositions", 7)])
+def test_another_cut_rectangle_is_no_octagon(method, value):
+    doc = version_2()
+    doc["carrier"]["shape"] = "octagon"
+    fp, _ = footprint(doc)
+    getattr(fp.Pads()[0], method).return_value = value
+    with pytest.raises(PadDomainError, match="no longer has its carrier landing"):
+        footprint_pin_list(fp, PCBNEW)
+
+
+def test_a_shape_that_is_not_known_is_refused_in_the_routers_words():
+    doc = version_2()
+    doc["carrier"]["shape"] = "rect"
+    with pytest.raises(PadDomainError) as refused:
+        decode(doc)
+    assert str(refused.value) == (
+        "U1: carrier.shape is 'rect'; it has to be one of square, octagon, circle")
+
+
+def test_version_1_is_a_circle():
+    doc = document()
+    doc["carrier"]["shape"] = "square"
+    with pytest.raises(PadDomainError, match="Unsupported carrier shape/layer profile"):
+        decode(doc)
+
+
 def test_version_2_names_no_metal_of_its_own():
     """The TopMetal2 literal holds version 1 only: a second carrier's top metal
     has its own name."""

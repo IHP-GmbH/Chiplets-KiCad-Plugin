@@ -26,6 +26,7 @@ chiplet-export --board BOARD --output-dir DIR --system-chiplet CHIPLET
                --routed-geometry JSON --name NAME --io-pads JSON
                [--carrier-devices RECORD --carrier-cells GDS]
                [--bumps FILE] [...]
+chiplet-export --package-keys
 ```
 
 `chiplet-export` is `chiplet_export_cli.py` (next to this file) run under a
@@ -74,6 +75,7 @@ written: the worker reads the document.
 | `--carrier-devices` | path | none | With `--routed-geometry`: the record `packaging-flow device-geometry` wrote for the carrier devices of the `--system-chiplet` file. Needs `--carrier-cells`. The record must be of these devices, with the same values, positions and turns, and drawn with the carrier package this export uses (the hash of its manifest is compared, so a change of the cell code inside one revision is not noticed); each device's corners must lie on the manufacturing grid. Anything else is refused with exit 1 and no output written. Without it, a file with carrier devices is refused. The exported `.chiplet` lists the dies and pads, not the carrier devices; the `--system-chiplet` file has them. |
 | `--carrier-cells` | path | none | The cells that `device-geometry` wrote with `--cells-out`, together with that record. They are placed as they are, before the seal ring: neither the grid snap nor the notch filling changes them. A usage error without `--carrier-devices`. For a file with no carrier device `device-geometry` writes no cells; leave both options out. |
 | `--bumps` | path | none | With `--routed-geometry`: the bumps file `interposer-pnr bumps` wrote for the run. It must be the file the routed geometry binds by its hash. Needed when a carrier device has a terminal on a net; without it such a file is refused. The layout then gets the design's net names as texts, on every bump and I/O pad on a net and on every device terminal on a net, so that an LVS of the carrier can tell the nets apart. The names come from the design files, not from the wires. The wires and vias are also held against the metal of the devices: a wire or via of another net on a terminal, or any on the rest of a device's metal, is refused, and so is a via closer to such metal than the minimum space. Refusals exit 1 with no output written. When no device is on a net, the option only checks the bumps file; the layout stays the same. |
+| `--package-keys` | flag | | Print the keys of an interposer package that a tool must obey and that this version does, as one line of JSON (`{"obeys": [...]}`), then exit 0. A tool that runs the export asks this before it uses a package of version 2.x. Needs no board and no KiCad. |
 | `-h`, `--help` | flag | | Print the usage, the flags and the exit table, then exit 0. Needs no KiCad. |
 
 ## Inputs

@@ -20,7 +20,9 @@ try:
 except ImportError:  # run as a script beside its modules
     from carrier_entries import carrier_components
 
-BUMPS_FORMAT, BUMPS_VERSION = "interposer_pnr.bumps", 1
+BUMPS_FORMAT = "interposer_pnr.bumps"
+#: Version 2 says the shape of a landing that is no circle, which gives no name.
+BUMPS_VERSIONS = (1, 2)
 
 #: <board>_net_names.json, written only with an export that wrote names.
 REPORT_SCHEMA = "adk-net-names"
@@ -137,9 +139,9 @@ def read_bumps(path, bound_sha256) -> List[Dict[str, Any]]:
         raise unreadable("it is not JSON") from None
     if not isinstance(document, dict) or document.get("format") != BUMPS_FORMAT:
         raise unreadable("its format is not %s" % BUMPS_FORMAT)
-    if document.get("version") != BUMPS_VERSION:
-        raise unreadable("it has version %s, and this export reads version %d"
-                         % (document.get("version"), BUMPS_VERSION))
+    if document.get("version") not in BUMPS_VERSIONS:
+        raise unreadable("it has version %s, and this export reads versions %s"
+                         % (document.get("version"), " and ".join(map(str, BUMPS_VERSIONS))))
     bumps, seen = document.get("bumps"), set()
     if not isinstance(bumps, list):
         raise unreadable("it has no list of bumps")

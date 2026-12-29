@@ -2020,14 +2020,14 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
             options.lyp_override or None, env=carrier_env(), start=worker_start)
         return LayerMap(effective_lyp, strict=True)
 
-    def load_carrier_top_metal():
+    def load_carrier_package():
         # The package the worker discovers, with the worker's environment.
-        return require_carrier_package(env=carrier_env(), start=worker_start).top_metal()
+        return require_carrier_package(env=carrier_env(), start=worker_start)
 
     try:
         domain_methods = source.validate_pad_domains(
             interconnect_manifest.methods, load_layer_map=load_carrier_layer_map,
-            load_top_metal=load_carrier_top_metal)
+            load_package=load_carrier_package)
         validate_export_pad_sources(
             domain_methods, method_overrides=options.die_connections,
             default_method=options.connection_type,

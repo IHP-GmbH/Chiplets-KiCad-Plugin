@@ -73,6 +73,25 @@ def _require_simple_pad(pad, reference, number, pcbnew):
         raise SnapshotError("%s: copper offset is unsupported" % context)
 
 
+#: What an octagon cuts from each corner of its square, of the square's side. KiCad has
+#: no octagon; a rectangle with its four corners cut by this much is one.
+OCTAGON_CUT = (1.0 - math.tan(math.pi / 8.0)) / 2.0
+_ALL_CORNERS = 15  # KiCad's RECT_CHAMFER_ALL, which pcbnew does not name
+
+
+def pad_shape(pad, pcbnew):
+    """The word for the shape of ``pad`` on the front metal: "circle", "rect", "oval" or
+    "octagon"; None for any other."""
+    kind = pad.GetShape()
+    words = {pcbnew.PAD_SHAPE_CIRCLE: "circle", pcbnew.PAD_SHAPE_RECT: "rect",
+             pcbnew.PAD_SHAPE_OVAL: "oval"}
+    if (kind == pcbnew.PAD_SHAPE_CHAMFERED_RECT and pad.GetRoundRectRadiusRatio() == 0
+            and pad.GetChamferPositions() == _ALL_CORNERS
+            and abs(pad.GetChamferRectRatio() - OCTAGON_CUT) < 1e-6):
+        return "octagon"
+    return words.get(kind)
+
+
 def observe_board(board):
     """Return raw, JSON-compatible board facts; never change the board.
 
@@ -103,13 +122,10 @@ def observe_board(board):
     def pad_record(pad, reference):
         number = str(pad.GetNumber())
         _require_simple_pad(pad, reference, number, pcbnew)
-        shapes = {pcbnew.PAD_SHAPE_CIRCLE: "circle",
-                  pcbnew.PAD_SHAPE_RECT: "rect",
-                  pcbnew.PAD_SHAPE_OVAL: "oval"}
-        kind = pad.GetShape()
-        if kind not in shapes:
+        shape = pad_shape(pad, pcbnew)
+        if shape is None:
             raise SnapshotError("Unsupported pad shape %s on pad %r" %
-                                (kind, pad.GetNumber()))
+                                (pad.GetShape(), pad.GetNumber()))
         code, name = int(pad.GetNetCode()), str(pad.GetNetname())
         if code not in net_names or net_names[code] != name:
             raise SnapshotError("Pad %r has inconsistent net code/name" %
@@ -123,7 +139,7 @@ def observe_board(board):
             "at_mm": point(pad.GetPosition()),
             "size_mm": point(pad.GetSize()),
             "rotation_deg": _finite(pad.GetOrientation().AsDegrees()),
-            "shape": shapes[kind],
+            "shape": shape,
             "layers": sorted(layer(lid) for lid in pad.GetLayerSet().Seq()),
             "net_code": code,
             "net_name": name,

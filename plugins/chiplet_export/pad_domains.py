@@ -13,11 +13,13 @@ import re
 import warnings
 
 if __package__:
-    from .board_snapshot import SnapshotError, _properties, _require_simple_pad
+    from .board_snapshot import SnapshotError, _properties, _require_simple_pad, pad_shape
     from .carrier_profile import PAD_PARAMETERS, FabParamsRefused, method_fab_params
+    from .vendor.package_rules.technology_package_landings import SHAPES
 else:
-    from board_snapshot import SnapshotError, _properties, _require_simple_pad
+    from board_snapshot import SnapshotError, _properties, _require_simple_pad, pad_shape
     from carrier_profile import PAD_PARAMETERS, FabParamsRefused, method_fab_params
+    from vendor.package_rules.technology_package_landings import SHAPES
 
 
 PROPERTY = "CHIPLET_PAD_DOMAINS"
@@ -31,6 +33,8 @@ PAD_PARAMETER_KEYS = {1: tuple(old for _new, old, _words in PAD_PARAMETERS),
 NO_KICAD_VIEW = ("%s: this technology package has no KiCad view (carrier.kicad_layer "
                  "is not set), so the KiCad board cannot be written. Add kicad_template "
                  "and a kicad_copper_layer for every routing layer.")
+#: What a board calls a landing of each shape (board_snapshot.pad_shape).
+BOARD_WORDS = {"square": "rect", "octagon": "octagon", "circle": "circle"}
 _KICAD_COPPER = re.compile(r"(?:F|B|In[1-9][0-9]*)\.Cu")
 POSITION_TOL_UM = 0.002  # 1 nm export/API quantization; not a design tolerance.
 _NEWEST_PIN_LIST_MINOR = 2  # the newest PinList minor this reader knows
@@ -150,17 +154,22 @@ def decode_domains(text, reference, method):
     expected = attachment[opening] + 2 * attachment[enclosure]
     if not math.isfinite(expected) or not math.isclose(diameter, expected, rel_tol=0, abs_tol=1e-9):
         raise PadDomainError("Carrier diameter differs from the explicit fabrication profile")
+    if carrier.get("shape") not in SHAPES:
+        # interposer-pnr's text, word for word (its pad_domains.py).
+        raise PadDomainError("%s: carrier.shape is %r; it has to be one of %s"
+                             % (reference, carrier.get("shape"), ", ".join(SHAPES)))
     if version == 1:
-        # Version 1 lands on TopMetal2 only and always names its KiCad layer:
-        # a declared supported profile, not a generic layer translation.
-        layer_ok = carrier.get("layer") == "TopMetal2" and "kicad_layer" in carrier
+        # Version 1 is a circle on TopMetal2 only and always names its KiCad
+        # layer: a declared supported profile, not a generic layer translation.
+        layer_ok = (carrier["shape"] == "circle" and carrier.get("layer") == "TopMetal2"
+                    and "kicad_layer" in carrier)
     else:
         # Version 2 names the technology's own metal, held by the physical
         # check (check_carrier_layer); without a KiCad view it has no
         # kicad_layer, which only the board path needs (carrier_kicad_layer).
         layer_ok = isinstance(carrier.get("layer"), str) and bool(carrier["layer"])
     kicad_layer = carrier.get("kicad_layer")
-    if (carrier.get("shape") != "circle" or not layer_ok
+    if (not layer_ok
             or ("kicad_layer" in carrier and (not isinstance(kicad_layer, str)
                                               or _KICAD_COPPER.fullmatch(kicad_layer) is None))):
         raise PadDomainError("Unsupported carrier shape/layer profile")
@@ -361,7 +370,7 @@ def footprint_pin_list(footprint, pcbnew, method_specs=None):
             pad = matched[0][0]
             _require_simple_pad(pad, ref, pin["name"], pcbnew)
             diameter_iu = doc["carrier"]["diameter_um"] * (pcbnew.PCB_IU_PER_MM / 1000.0)
-            if (pad.GetShape() != pcbnew.PAD_SHAPE_CIRCLE
+            if (pad_shape(pad, pcbnew) != BOARD_WORDS[doc["carrier"]["shape"]]
                     or set(pad.GetLayerSet().Seq()) != {copper_layer}
                     or abs(pad.GetSizeX() - diameter_iu) > 1.0
                     or abs(pad.GetSizeY() - diameter_iu) > 1.0):
@@ -395,8 +404,23 @@ def check_carrier_layer(carrier, actual_name, layer_map):
             % (token, actual_name, actual, carrier["layer"], expected))
 
 
+def check_landing_shape(doc, package):
+    """Refuse a record whose pad has another shape than ``package`` states for its
+    method: the router kept its distances from the one, and the layout draws the other.
+    A package of 1.x states none, and every record written with one says circle."""
+    drawn = doc["carrier"]["shape"]
+    landing = package.landing(doc["interconnect"]["method"])
+    stated = "circle" if landing is None else landing.pad_metal_shape
+    if drawn != stated:
+        article = {"octagon": "an"}
+        raise PadDomainError(
+            "the landing is %s %s in the pad record and %s %s in the interposer package %s. "
+            "Write the footprint again with this package."
+            % (article.get(drawn, "a"), drawn, article.get(stated, "a"), stated, package.id))
+
+
 def validate_board_pad_domains(board, method_specs, *, load_layer_map=None,
-                               load_top_metal=None):
+                               load_package=None):
     """Validate marked footprints and return their authoritative method map.
 
     An unmarked board remains legacy and is not declared carrier-qualified.
@@ -404,15 +428,16 @@ def validate_board_pad_domains(board, method_specs, *, load_layer_map=None,
     Load the selected worker LYP lazily: unmarked exports do not acquire a new
     dependency, while marked exports cannot skip the physical layer check.
     A version 2 record names no metal of its own, so its carrier.layer is
-    held to the top metal of the carrier package's stack (``load_top_metal``,
-    loaded at the first such record), compared through the LYP; version 1
-    holds TopMetal2 in decode_domains.
+    held to the top metal of the carrier package's stack (``load_package``,
+    loaded at the first such record), compared through the LYP, and its shape
+    to the one the package states; version 1 holds TopMetal2 in
+    decode_domains.
     """
     from .layer_map import LayerMapError
 
     methods = {}
     layer_map = None
-    top_metal = None
+    package = None
     for footprint in board.Footprints():
         import pcbnew
         if footprint_pin_list(footprint, pcbnew, method_specs) is not None:
@@ -432,18 +457,20 @@ def validate_board_pad_domains(board, method_specs, *, load_layer_map=None,
                     domains["carrier"], board.GetLayerName(_copper_layer(token, pcbnew)),
                     layer_map)
                 if domains["version"] == 2:
-                    if top_metal is None:
-                        if load_top_metal is None:
+                    if package is None:
+                        if load_package is None:
                             raise PadDomainError(
                                 "A version 2 carrier is checked against the top metal of "
                                 "the carrier technology package, and the caller gave no "
-                                "load_top_metal.")
-                        top_metal = load_top_metal()
+                                "load_package.")
+                        package = load_package()
+                        top_metal = package.top_metal()
                     layer = domains["carrier"]["layer"]
                     if layer_map.get_layer(layer) != layer_map.get_layer(top_metal):
                         raise PadDomainError(
                             "carrier.layer is '%s', but the top metal of the board is '%s'. "
                             "Carrier pads land on the top metal only." % (layer, top_metal))
+                    check_landing_shape(domains, package)
             except (LayerMapError, KeyError, AttributeError, TypeError, OSError, RuntimeError,
                     PadDomainError) as exc:
                 raise PadDomainError("%s carrier layer: %s" % (reference, exc)) from exc

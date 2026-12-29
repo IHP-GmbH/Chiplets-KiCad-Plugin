@@ -1,6 +1,7 @@
-usage: chiplet-export [-h] --board BOARD [--routed-geometry ROUTED_GEOMETRY]
-                      [--name NAME] [--io-pads IO_PADS] --output-dir
-                      OUTPUT_DIR [--require-drc | --allow-drc-fail]
+usage: chiplet-export [-h] [--package-keys] --board BOARD
+                      [--routed-geometry ROUTED_GEOMETRY] [--name NAME]
+                      [--io-pads IO_PADS] --output-dir OUTPUT_DIR
+                      [--require-drc | --allow-drc-fail]
                       [--interposer-adapter INTERPOSER_ADAPTER]
                       [--interconnect-adapter INTERCONNECT_ADAPTER]
                       [--assembly-rules FILE] [--connection CONNECTION]
@@ -16,6 +17,8 @@ Export a chiplet assembly headless (board -> .chiplet + .hyp + GDS + assembly DR
 
 options:
   -h, --help            show this help message and exit
+  --package-keys        print, as JSON, the keys of an interposer package this
+                        version obeys, and exit
   --board BOARD         Path to the assembly .kicad_pcb to export. With
                         --routed-geometry it must exist, but is not opened.
   --routed-geometry ROUTED_GEOMETRY

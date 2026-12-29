@@ -250,6 +250,16 @@ def test_the_order_of_the_bumps_changes_nothing(attach_frame_pdk, tmp_path, caps
     assert layouts[0] == layouts[1] != []
 
 
+def test_a_bumps_file_with_shapes_gives_the_same_names(wired, capsys):
+    """Version 2 says the shape of a landing that is no circle."""
+    made = wired()
+    made.bumps_data["version"] = 2
+    for bump in made.bumps_data["bumps"]:
+        bump.update(landing_um=80.0, landing_shape="square")
+    assert made.run(), capsys.readouterr().err
+    assert made.names() == made.expected()
+
+
 def test_a_design_with_no_device_on_a_net_gets_no_name(wired, capsys):
     made, layouts = wired(ends=()), []
     for given in (False, True):
@@ -498,7 +508,7 @@ def test_a_wired_design_without_the_bumps_is_refused(wired, capsys):
     lambda data: data["bumps"][0].update(net="VDD")])
 def test_another_bumps_file_is_refused(wired, capsys, monkeypatch, change):
     made = wired()
-    monkeypatch.setattr(h, "GDSGenerator", lambda *_a, **_k: pytest.fail("drawn"))
+    monkeypatch.setattr(h.GDSGenerator, "__init__", lambda *_a, **_k: pytest.fail("drawn"))
 
     def edit(document):
         made.edit(document)
@@ -510,7 +520,8 @@ def test_another_bumps_file_is_refused(wired, capsys, monkeypatch, change):
 
 @pytest.mark.parametrize("data, reason", [
     ("{", "it is not JSON"), ("[]", "its format is not interposer_pnr.bumps"),
-    ({"format": "interposer_pnr.bumps", "version": 2}, "it has version 2"),
+    ({"format": "interposer_pnr.bumps", "version": 3},
+     "it has version 3, and this export reads versions 1 and 2"),
     ({"format": "interposer_pnr.bumps", "version": 1}, "it has no list of bumps"),
     ({"format": "interposer_pnr.bumps", "version": 1, "bumps": [{"net": "VDD"}]},
      "a bump has no net, component or place"),
