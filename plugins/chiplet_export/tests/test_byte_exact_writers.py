@@ -43,7 +43,7 @@ if not hasattr(pcbnew, "ExportBoardToChipletFile") or \
     )
 
 from chiplet_export.writers.chiplet_writer import (  # noqa: E402
-    write_chiplet,
+    list_flip_chip_refs, write_chiplet as _write_chiplet,
 )
 from chiplet_export.writers.hyperlynx_writer import (  # noqa: E402
     board_outlines,
@@ -146,6 +146,13 @@ def _assert_byte_exact(label, baseline_path, candidate_path):
         "%s: Python writer output is not byte-identical to the C++ "
         "exporter baseline.\n\n%s" % (label, diff)
     )
+
+
+def write_chiplet(board, path):
+    """The writer with the C++ exporter's rule for the method of a die, which
+    writes one fixed name for every flip chip."""
+    return _write_chiplet(board, path, die_methods=dict.fromkeys(
+        list_flip_chip_refs(board), "cupillar_opt2"))
 
 
 def _build_courtyards(board):
