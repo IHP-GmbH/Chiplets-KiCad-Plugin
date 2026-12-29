@@ -860,6 +860,8 @@ plugins/chiplet_export/
 │                              IntM4TM2, read from its technology package
 ├── carrier_pads.py            Landing pads of such a carrier, drawn from the
 │                              numbers of the bump method (klayout.db)
+├── pad_shapes.py              Outline of a pad by the name of its shape:
+│                              square, octagon or circle (klayout.db)
 ├── carrier_devices.py         Cells of the carrier's devices, drawn by the
 │                              package's own library, and their geometry
 │                              (starts a child of its own, klayout.db)
