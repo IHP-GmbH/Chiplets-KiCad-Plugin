@@ -43,6 +43,7 @@ options:
   --tech-json JSON_FILE
                         Read the via rules from this file instead of the
                         interposer PDK's own interposer_tech_default.json.
+                        IntM4TM2 only.
   --with-chiplets       Generate complete GDS with chiplet instances from
                         GDS_FILE entries
   --complete-output PATH
@@ -176,11 +177,11 @@ options:
                         the assembly contract stays in the
                         <gds>.boundaries.json manifest. Off by default.
   --grid-nm GRID_NM     Manufacturing grid in nanometers for the drawn
-                        geometry (default 5, the value the interposer PDK's
-                        own offgrid deck enforces). 0 disables snapping and
-                        keeps traces as paths; that output will not pass the
-                        carrier DRC and is for debugging the raw conversion
-                        only.
+                        geometry (default 5, the value IntM4TM2's own offgrid
+                        deck enforces; for another carrier the grid of its
+                        routing file). 0 disables snapping and keeps traces as
+                        paths; that output will not pass the carrier DRC and
+                        is for debugging the raw conversion only.
   --boundary-viz-layer LAYER/DATATYPE
                         GDS layer for --annotate-boundaries (default: 1000/0,
                         outside IHP SG13G2's fab range). Ignored unless
