@@ -6546,30 +6546,16 @@ def _report_via_refusal(exc: Exception) -> None:
           file=sys.stderr)
 
 
-def _other_carrier_refusal(package, asked, chiplet, system) -> Optional[str]:
+def _other_carrier_refusal(package, asked) -> Optional[str]:
     """Why a carrier other than IntM4TM2 cannot be exported as asked, or None.
 
     ``asked`` is (option, given) for each thing the export draws with
-    IntM4TM2's own cells and layers. ``chiplet`` is the .chiplet to update: the
-    board writer names the package's technology there, but one written without a
-    package names IntM4TM2's. With a ``system`` file the technologies are that
-    file's."""
-    technology = package.id
+    IntM4TM2's own cells and layers."""
     options = [option for option, given in asked if given]
     if options:
         return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the export draws what %s asks for "
                 "with IntM4TM2's cells and layers, and the interposer PDK in use "
-                "is %r. Export without it." % (", ".join(options), technology))
-    chiplet = chiplet or {}
-    for component in () if system else chiplet.get("components") or ():
-        named = component.get("technology")
-        if component.get("type") == "interposer" and named not in (None, technology):
-            return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the .chiplet says the carrier's "
-                    "technology is %r, but INTERPOSER_PDK_ROOT holds the package %r. "
-                    "Give the system file with --system-chiplet, which names the "
-                    "technologies. Without one, export the .chiplet again with this "
-                    "package, or correct the technology of its component interposer."
-                    % (named, technology))
+                "is %r. Export without it." % (", ".join(options), package.id))
     return None
 
 
@@ -6906,9 +6892,10 @@ def convert_hyp_to_gds(
                       "was written.", file=sys.stderr)
                 return False
             try:
-                _carrier_names.check_adapter(
-                    _carrier_names.ADAPTER_OF_CHIPLET,
-                    (head_chiplet.get("interposer") or {}).get("adapter"), package)
+                _carrier_names.check_chiplet(
+                    head_chiplet, package,
+                    folder=os.path.dirname(chiplet_file_path),
+                    with_system=bool(system_chiplet_path))
             except (_layer_map.CarrierPackageRefused,
                     _carrier_names.NamesRefused) as exc:
                 _report_via_refusal(exc)
@@ -7074,7 +7061,7 @@ def convert_hyp_to_gds(
             ("--io-pads", head_io_pads), ("--cmim-devices", cmim_devices),
             ("--nofill-regions", nofill_regions_json
              and load_nofill_regions(nofill_regions_json) != []),
-        ), head_chiplet, system_chiplet) or _other_carrier_layer_refusal(
+        )) or _other_carrier_layer_refusal(
             tables, parser, layer_map,
             tuple(boundary_viz_layer) if annotate_boundaries else None)
         if refusal:

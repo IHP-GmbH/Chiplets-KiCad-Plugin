@@ -553,24 +553,28 @@ def test_a_pin_list_without_a_unit_is_in_nm(tmp_path):
     assert tuple(pins["U1"][0]) == ("p", 1.0, -2.0)
 
 
-@pytest.mark.parametrize("technology, adapter, refusal", [
-    ("made_up", "made_up", None),
-    ("intm4tm2", "made_up", "the .chiplet says the carrier's technology is 'intm4tm2', "
+@pytest.mark.parametrize("technology, adapter, sheet, refusal", [
+    ("made_up", "made_up", "kit/kit.lyp", None),
+    ("made_up", "made_up", "../other.lyp", "The .chiplet names the layer file "),
+    ("intm4tm2", "made_up", "", "the .chiplet says the carrier's technology is 'intm4tm2', "
      "but INTERPOSER_PDK_ROOT holds the package 'made_up'. Give the system file with "
      "--system-chiplet, which names the technologies. Without one, export the .chiplet again "
      "with this package, or correct the technology of its component interposer."),
-    ("made_up", "intm4tm2", "The .chiplet names the adapter intm4tm2, and the interposer "
+    ("made_up", "intm4tm2", "", "The .chiplet names the adapter intm4tm2, and the interposer "
      "package made_up (%s) states the adapter made_up. The assembly check takes its layers "
      "from the adapter, so it would check for another interposer. Write the .chiplet again "
      "with this package. If the design is for another interposer, set INTERPOSER_PDK_ROOT to "
      "the package of that one instead.\nThen export again."),
 ])
 def test_the_chiplet_must_name_the_carrier_in_use(tmp_path, kit, capsys, technology,
-                                                  adapter, refusal):
+                                                  adapter, sheet, refusal):
     chiplet = tmp_path / "b.chiplet"
     chiplet.write_text(yaml.safe_dump({
         "format_version": "1.0", "assembly": {"name": "t"},
-        "interposer": {"adapter": adapter}, "components": [
+        "interposer": {"adapter": adapter},
+        "technologies": {technology: {"layer_properties": os.path.join(
+            os.path.relpath(kit[0], tmp_path), os.path.basename(sheet))
+            if sheet.startswith("kit") else sheet}}, "components": [
         {"id": "interposer", "type": "interposer", "technology": technology,
          "dimensions": {"width": 1000.0, "height": 1000.0, "thickness": 100.0},
          "position": {"x": 0.0, "y": 0.0, "z": 0.0}}]}, sort_keys=False))
@@ -579,6 +583,6 @@ def test_the_chiplet_must_name_the_carrier_in_use(tmp_path, kit, capsys, technol
     error = capsys.readouterr().err
     assert done is (refusal is None), error
     if refusal:
-        assert (refusal % kit[0] if "%s" in refusal
+        assert (refusal % kit[0] if "%s" in refusal else refusal if refusal.startswith("The")
                 else "CARRIER_UNSUPPORTED_TECHNOLOGY: " + refusal) in error
         assert os.listdir(out) == [] and chiplet.read_bytes() == before

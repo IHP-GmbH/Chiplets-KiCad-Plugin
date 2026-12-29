@@ -11,8 +11,8 @@ every component, so the finalizer takes them from there by component id:
 - ``technologies`` becomes the System's entries for exactly the ids bound,
   copied as written. Only the layer sheet of the interposer's entry follows
   the package in use (carrier_names.sheet_of_system): another file is
-  refused, and an entry that names none, or a System without the entry, is
-  written as an export without a System file writes it.
+  refused, and where the package decides the names an entry that names none,
+  or a System without the entry, gets the package's file.
 
 Nothing is inferred for a die. No LYP is looked up, and an id the System does
 not declare is refused rather than invented. A System component the exported
@@ -101,7 +101,9 @@ def plan(document, system, pads=(), folder=""):
                                      "technology"))
             continue
         is_carrier = source.get("type") == "interposer"
-        if tech not in catalog and not (is_carrier and tech == carrier):
+        if tech not in catalog and not (
+                is_carrier and tech == carrier
+                and carrier_names.package_decides(package)):
             offenders.append((ident, "technology %r is not declared in the "
                                      "System's technologies" % tech))
             continue

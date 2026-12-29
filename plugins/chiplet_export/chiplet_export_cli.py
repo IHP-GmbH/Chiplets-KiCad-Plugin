@@ -121,10 +121,11 @@ def _build_parser():
     )
     parser.add_argument(
         "--interposer-adapter", default=None,
-        help="Interposer adapter override. Empty = read interposer.adapter from "
-             "the .chiplet (final fallback intm4tm2). Required, not empty, "
-             "with --routed-geometry. An interposer package of 2.0 or later "
-             "states the adapter, and any other is refused.",
+        help="The interposer adapter the assembly DRC runs with. Without it, "
+             "the one this export writes in the .chiplet. Required, not empty, "
+             "with --routed-geometry. Another than the interposer package "
+             "states is refused; only a 1.x package of IntM4TM2 lets this "
+             "option name another.",
     )
     parser.add_argument(
         "--interconnect-adapter", default=None,

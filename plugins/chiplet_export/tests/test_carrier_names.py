@@ -128,6 +128,15 @@ def test_intm4tm2_is_written_as_without_a_package(tmp_path, source, variables):
         assert written(source(**variables), own, tmp_path / "with") == without
 
 
+@pytest.mark.parametrize("ident", ["my_kit", "intm4tm2"])
+@pytest.mark.parametrize("variables", [{}, OWN_SHEET])
+def test_a_package_of_2_0_names_its_layer_sheet(tmp_path, source, ident, variables):
+    """IntM4TM2's too: its exception ends with its packages of 1.x."""
+    kit = package(tmp_path / "kit", ident)
+    assert names(written(source(**variables), kit, tmp_path / "a")) == (
+        "my_adapter", ident, {ident: "${INTERPOSER_PDK_ROOT}/" + SHEET})
+
+
 def test_intm4tm2s_package_without_an_adapter_leaves_the_boards(tmp_path, source):
     own = package(tmp_path / "i", "intm4tm2", version="1.0", adapter=None)
     assert resolved(source(), own).adapter == "intm4tm2"
@@ -211,6 +220,12 @@ SAID = {
         "my_kit under technologies, or remove layer_properties from it. If the design is for "
         "another interposer, set INTERPOSER_PDK_ROOT to the package of that one instead.\n"
         "Then export again."),
+    "chiplet": (
+        "The .chiplet names the layer file {given} for its interposer, and the interposer "
+        "package my_kit ({root}) has its own, {own}. A viewer could show this interposer with "
+        "the layers of another. Write the .chiplet again with this package. If the design is "
+        "for another interposer, set INTERPOSER_PDK_ROOT to the package of that one instead.\n"
+        "Then export again."),
 }
 
 
@@ -220,6 +235,14 @@ def with_sheet(source, monkeypatch):
     def make(way, path, in_use, *, folder=""):
         env = {"INTERPOSER_PDK_ROOT": str(in_use.root),
                **({"INTERPOSER_LYP": path} if way == "environment" else {})}
+        if way == "chiplet":
+            monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(in_use.root))
+            handed = {"technologies": {in_use.id: {"layer_properties": path}}}
+            carrier_names.check_chiplet(handed, in_use, folder=folder)
+            # With a system file the entry comes from there, and this one is not used.
+            carrier_names.check_chiplet({"technologies": {in_use.id: {
+                "layer_properties": "/no/such.lyp"}}}, in_use, with_system=True)
+            return resolved(source(), in_use, env=env)
         if way == "system":
             monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(in_use.root))
             sheet = carrier_names.sheet_of_system(path, in_use, folder=folder)
@@ -272,6 +295,25 @@ def test_the_sheet_a_system_file_names_for_intm4tm2_is_written_as_there(
         assert with_sheet("system", value, own, folder=str(tmp_path)).layer_sheet == wanted
 
 
+@pytest.mark.parametrize("ident, version", [("my_kit", "2.0"), ("intm4tm2", "1.5")])
+def test_a_handed_chiplet_names_the_technology_in_use(tmp_path, ident, version):
+    """Or none, as the exporter in C++ writes a board without a layer sheet."""
+    kit = package(tmp_path / "kit", ident, version=version)
+
+    def check(technology, **given):
+        carrier_names.check_chiplet({"components": [
+            {"id": "U1", "type": "die", "technology": "sg13g2"},
+            {"id": "interposer", "type": "interposer", "technology": technology}]}, kit, **given)
+
+    for technology in (None, ident):
+        check(technology)
+    check("other", with_system=True)
+    with pytest.raises(carrier_names.NamesRefused, match=(
+            "^CARRIER_UNSUPPORTED_TECHNOLOGY: the .chiplet says the carrier's technology is "
+            "'other', but INTERPOSER_PDK_ROOT holds the package '%s'" % ident)):
+        check("other")
+
+
 @pytest.mark.parametrize("way", SAID)
 def test_a_copy_of_the_packages_sheet_and_a_path_with_its_root_are_taken(tmp_path, with_sheet, way):
     kit = package(tmp_path / "kit")
@@ -284,11 +326,12 @@ def test_a_copy_of_the_packages_sheet_and_a_path_with_its_root_are_taken(tmp_pat
         with_sheet(way, "${NO_SUCH_ROOT}/a.lyp", kit)
 
 
-@pytest.mark.parametrize("way", ["board", "system"])
+@pytest.mark.parametrize("way", ["board", "system", "chiplet"])
 @pytest.mark.parametrize("written", ["carrier.lyp", "../carrier.lyp"])
 def test_a_relative_path_starts_at_the_folder_of_its_file(
         tmp_path, with_sheet, monkeypatch, way, written):
-    """Of the .chiplet for the board, which need not exist yet, and of the system file."""
+    """Of the .chiplet for the board, which need not exist yet, of the system file, and of a
+    .chiplet handed to the worker."""
     kit = package(tmp_path / "kit")
     monkeypatch.chdir(tmp_path)
     copy = (tmp_path / "work/out" / written).resolve()

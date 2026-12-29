@@ -16,6 +16,7 @@ entries for exactly the ids bound. Every refusal names the id and leaves the
 .chiplet untouched; in a worker run it comes before anything is written.
 """
 import copy
+import json
 import re
 import shutil
 import sys
@@ -333,11 +334,26 @@ def test_another_carrier_without_a_package_says_what_is_missing(tmp_path, monkey
         "the package of gf180mcu."]
 
 
-def test_a_system_without_a_catalog_refuses_every_die(tmp_path):
+@pytest.mark.parametrize("version, refused", [
+    ("1.5", ["interposer", "U1", "U2"]), ("2.0", ["U1", "U2"])])
+def test_a_system_without_a_catalog_refuses_every_die(tmp_path, monkeypatch, version, refused):
+    """And the interposer of IntM4TM2's packages of 1.x, which do not decide the layer sheet
+    the .chiplet names: an empty entry would lose the board's without a word."""
+    manifest = write_carrier_package(tmp_path / "kit", ident="intm4tm2")
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data.update(schema_version=version, adapters={"interposer": "intm4tm2",
+                                                  "interconnect": "my_bumps"})
+    if version == "2.0":
+        data.update(outline_layer="Outline", assembly_rules="adk")
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    sheet = tmp_path / "kit" / KIT_SHEET
+    sheet.parent.mkdir(parents=True)
+    sheet.write_text("<layer-properties/>", encoding="utf-8")
+    monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(tmp_path / "kit"))
     system = _system()
     del system["technologies"]
-    refusal = _refused(tmp_path, system, r"^U1: technology 'sg13g2' is not declared")
-    assert [ident for ident, _cause in refusal.offenders] == ["U1", "U2"]
+    refusal = _refused(tmp_path, system, r"^%s: technology '\w+' is not declared" % refused[0])
+    assert [ident for ident, _cause in refusal.offenders] == refused
 
 
 @pytest.mark.parametrize("field,value", [

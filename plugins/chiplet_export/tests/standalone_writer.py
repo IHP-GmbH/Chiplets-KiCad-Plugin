@@ -7,10 +7,9 @@ without an export around it."""
 def names_of(board, interconnect_manifest=None):
     """What ``board`` calls its interposer (carrier_names.Names)."""
     from chiplet_export import carrier_names
-    from chiplet_export.writers import chiplet_writer
-    _interconnect, adapter = chiplet_writer.read_adapters(board, interconnect_manifest)
+    from chiplet_export.pipeline.export_source import BoardSource
     return carrier_names.resolve(
-        None, carrier_names.Stated(adapter, chiplet_writer.read_layer_sheet(board)))
+        None, BoardSource(board).read_stated_names(interconnect_manifest))
 
 
 def write_chiplet(board, path, interconnect_manifest=None, **given):
