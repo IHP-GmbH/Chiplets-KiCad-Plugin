@@ -121,7 +121,7 @@ REAL_SIGNATURES = {{
 }}
 
 def _fake_write_chiplet(board, output_path, interconnect_manifest=None, export_report=None,
-                        die_methods=None, package=None):
+                        die_methods=None, names=None):
     with open(output_path, "w", encoding="utf-8") as fh:
         fh.write({staged!r})
     return True

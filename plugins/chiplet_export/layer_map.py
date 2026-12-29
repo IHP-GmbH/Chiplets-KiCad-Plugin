@@ -352,6 +352,16 @@ class CarrierPackage(NamedTuple):
                 % (where, value))
         return path
 
+    def layer_sheet(self) -> str:
+        """The package's own layer-properties file; CarrierPackageRefused as :meth:`member`."""
+        return self.member("layer_properties", "lyp")
+
+    def layer_sheet_reference(self) -> str:
+        """The layer sheet as a .chiplet names it, from the root variable, so the file holds
+        no path of this machine; CarrierPackageRefused where the package has no such file."""
+        self.layer_sheet()
+        return "${INTERPOSER_PDK_ROOT}/" + self.manifest["layer_properties"]["lyp"]
+
     def top_metal(self) -> str:
         """The name of the top metal of the package's stack: the last of
         ``beol.metals`` in the file at ``stack.path``, which lists the routing
@@ -372,6 +382,21 @@ class CarrierPackage(NamedTuple):
                 "PACKAGE_STACK_KEY", "the stack file %s names no top metal; the last "
                 "entry of beol.metals needs a name" % path)
         return name
+
+
+def is_other_carrier(package: Optional[CarrierPackage]) -> bool:
+    """Whether ``package`` is of another carrier than IntM4TM2, whose layers, cells and names
+    all come from its package. No package means IntM4TM2."""
+    return package is not None and package.id != CARRIER_TECHNOLOGY
+
+
+def given_pads_refusal(package: Optional[CarrierPackage]) -> Optional[str]:
+    """Why pads drawn elsewhere (--cupillar-gds) cannot be used with ``package``, or None."""
+    if package is None or not package.states_landings:
+        return None
+    return ("--cupillar-gds brings pads of its own, and the interposer package %s states the "
+            "shape of every landing, so nobody would compare the two. Export without "
+            "--cupillar-gds: the pads are then drawn as the package states." % package.id)
 
 
 def read_carrier_package(root) -> CarrierPackage:
@@ -466,7 +491,7 @@ def find_default_lyp(*, env=None, start=None) -> str:
     package = find_carrier_package(env=env, start=start)
     if package is None:
         return "${INTERPOSER_PDK_ROOT}/" + "/".join(PACKAGE_MANIFEST)
-    return package.member("layer_properties", "lyp")
+    return package.layer_sheet()
 
 
 def require_carrier_package(*, env=None, start=None) -> CarrierPackage:

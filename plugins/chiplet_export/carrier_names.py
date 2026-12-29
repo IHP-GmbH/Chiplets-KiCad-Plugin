@@ -2,122 +2,171 @@
 """What the .chiplet calls its interposer: the technology id, the adapter of the
 assembly check, and the layer sheet.
 
-The interposer package in use says all three. A board may repeat them in its text
-variables INTERPOSER_ADAPTER and INTERPOSER_LYP, and a command line in the option
---interposer-adapter; what they say against the package is refused here, before the export
-writes anything. Without a package the names are
-IntM4TM2's, as in the exporter in C++, which knows no package.
+The interposer package in use says all three, and ``resolve`` is where they are decided. A
+user can give the adapter in the board's text variable INTERPOSER_ADAPTER or the option
+--interposer-adapter, and the layer sheet in the board's INTERPOSER_LYP, in the environment,
+in the export dialog or in the worker's --lyp. What they say against the package is refused
+before the export writes anything. Without a package the names are IntM4TM2's, as in the
+exporter in C++, which knows no package.
 """
 
 import os
 from pathlib import Path
+from typing import NamedTuple
 
 if __package__:
-    from .layer_map import (
-        CARRIER_TECHNOLOGY, CarrierPackageRefused, LayerMapError, expand_path_vars)
+    from .layer_map import CARRIER_TECHNOLOGY, CarrierPackageRefused, LayerMapError
+    from .layer_map import expand_path_vars, is_other_carrier
     from .writers.connection_stacks import validate_adapter_id
-    from .writers.intermediate_chiplet import DEFAULT_INTERPOSER_ADAPTER, INTERPOSER_TECH_ID
+    from .writers.intermediate_chiplet import DEFAULT_INTERPOSER_ADAPTER
 else:
-    from layer_map import (
-        CARRIER_TECHNOLOGY, CarrierPackageRefused, LayerMapError, expand_path_vars)
+    from layer_map import CARRIER_TECHNOLOGY, CarrierPackageRefused, LayerMapError
+    from layer_map import expand_path_vars, is_other_carrier
     from writers.connection_stacks import validate_adapter_id
-    from writers.intermediate_chiplet import DEFAULT_INTERPOSER_ADAPTER, INTERPOSER_TECH_ID
+    from writers.intermediate_chiplet import DEFAULT_INTERPOSER_ADAPTER
 
 ADAPTER_VAR = "INTERPOSER_ADAPTER"
 ADAPTER_OPTION = "--interposer-adapter"
 LAYER_SHEET_VAR = "INTERPOSER_LYP"
 
+#: The ways a user can give a layer sheet: the text variable of the board, the variable of
+#: the environment, and the file for the export itself (the dialog's field, --lyp).
+SHEET_OF_BOARD, SHEET_OF_ENVIRONMENT, SHEET_OF_EXPORT = "board", "environment", "export"
+
 _OF_THE_BOARD = "A text variable of the board cannot be used: "
 _OTHER_INTERPOSER = ("If the %s is for another interposer, set INTERPOSER_PDK_ROOT to the "
                      "package of that one instead.\nThen export again.")
 
+#: For each way to give an adapter: its name, what to correct, and what holds the design.
+#: The routed export needs the option, so its words do not say to leave it out.
+_ADAPTER_WORDS = {
+    ADAPTER_VAR: (_OF_THE_BOARD + ADAPTER_VAR, "Remove the variable, or set it to %s.", "board"),
+    ADAPTER_OPTION: (ADAPTER_OPTION, "Set the option to %s.", "design"),
+}
+
+_SHEET_VARIABLE = (
+    "%s names the layer file %%s, and the interposer package %%s (%%s) has its own, %%s. %s "
+    "Remove the variable: the export then uses the package's file. "
+    + _OTHER_INTERPOSER % "board")
+
+#: For each way to give a layer sheet, the refusal of another than the package's.
+_SHEET_REFUSALS = {
+    SHEET_OF_BOARD: _SHEET_VARIABLE % (
+        _OF_THE_BOARD + LAYER_SHEET_VAR,
+        "The .chiplet would show this interposer with the layers of another."),
+    SHEET_OF_ENVIRONMENT: _SHEET_VARIABLE % (
+        LAYER_SHEET_VAR + " of the environment",
+        "The layers of another interposer do not fit this one."),
+    SHEET_OF_EXPORT: (
+        "The layer file %s is not the one of the interposer package %s (%s), %s. The layout "
+        "takes its layer numbers from this file, so pads and wires could be drawn on other "
+        "layers. Use the file of the package. " + _OTHER_INTERPOSER % "design"),
+}
+
 
 class NamesRefused(ValueError):
-    """A variable or an option names another interposer than the package in use. The message
-    is whole: it says what to correct."""
+    """A variable, an option or a file names another interposer than the package in use. The
+    message is whole: it says what to correct."""
 
 
-def technology(package):
-    """The interposer's technology id."""
-    return INTERPOSER_TECH_ID if package is None else package.id
+class Stated(NamedTuple):
+    """What an export's source says of its interposer, "" for nothing."""
+    adapter: str = ""
+    layer_sheet: str = ""
+    #: Where the source has the adapter from, a key of _ADAPTER_WORDS.
+    adapter_from: str = ADAPTER_VAR
 
 
-def adapter(variable, package):
-    """The id of the interposer adapter: ``variable``, the board's INTERPOSER_ADAPTER or "",
-    else what ``package`` states, else IntM4TM2's. NamesRefused for a variable that differs
-    from the adapter a package of 2.0 or later states; ValueError for a malformed one."""
-    validate_adapter_id(variable, "%s text variable" % ADAPTER_VAR)
-    _hold_to_the_package(_OF_THE_BOARD + ADAPTER_VAR, variable, package,
-                         "Remove the variable, or set it to %s.", "board")
-    return variable or _stated_adapter(package) or DEFAULT_INTERPOSER_ADAPTER
+class Names(NamedTuple):
+    """The interposer's names as the .chiplet writes them."""
+    technology: str
+    adapter: str
+    #: The path of the layer sheet, "" when nothing names one.
+    layer_sheet: str
+    #: The log's line on an adapter in use that the package states otherwise, or "".
+    note: str = ""
+
+    @property
+    def technologies(self):
+        """{technology id: layer sheet}, empty without a sheet."""
+        return {self.technology: self.layer_sheet} if self.layer_sheet else {}
 
 
-def check_adapter_option(value, package):
-    """Refuse (NamesRefused) ``value``, the option --interposer-adapter or "", when it differs
-    from the adapter a package of 2.0 or later states. The routed export needs the option, so
-    the words do not say to leave it out."""
-    _hold_to_the_package(ADAPTER_OPTION, value, package,
-                         "Set the option to %s.", "design")
+def resolve(package, stated=Stated(), *, adapter_option="", sheet_given="", folder="", env=None):
+    """The Names of the interposer whose ``package`` is in use, or None for no package.
+
+    ``adapter_option`` is --interposer-adapter, ``sheet_given`` the file given to the export
+    itself, ``folder`` the one the .chiplet goes to, where a relative path in it starts, and
+    ``env`` the environment (None: this process's). Raises NamesRefused for a value that
+    contradicts the package, and CarrierPackageRefused for a package that does not name what
+    is needed.
+    """
+    _check_adapter(ADAPTER_OPTION, adapter_option, package)
+    _check_adapter(stated.adapter_from, stated.adapter, package)
+    env = os.environ if env is None else env
+    for way, value in ((SHEET_OF_BOARD, _from(folder, stated.layer_sheet, env)),
+                       (SHEET_OF_ENVIRONMENT, env.get(LAYER_SHEET_VAR)),
+                       (SHEET_OF_EXPORT, sheet_given)):
+        check_layer_sheet(way, value, package, env)
+    adapter = stated.adapter or _packages_adapter(package) or DEFAULT_INTERPOSER_ADAPTER
+    return Names(
+        technology=CARRIER_TECHNOLOGY if package is None else package.id, adapter=adapter,
+        layer_sheet=(package.layer_sheet_reference() if is_other_carrier(package)
+                     else stated.layer_sheet),
+        note=_note(adapter, package) if stated.adapter_from == ADAPTER_VAR else "")
 
 
-def _hold_to_the_package(name, value, package, correction, input_kind):
-    stated = _stated_adapter(package)
-    if not (value and stated and value != stated and package.major >= 2):
+def check_layer_sheet(way, value, package, env=None):
+    """Refuse (NamesRefused) the layer sheet ``value``, given in ``way``, when it is not the
+    one of ``package``. The files are compared by content. IntM4TM2, and an export without a
+    package, take any file."""
+    if not value or not is_other_carrier(package):
         return
+    own = package.layer_sheet()
+    given = _expanded(value, os.environ if env is None else env)
+    if not _same_content(given, own):
+        raise NamesRefused(_SHEET_REFUSALS[way] % (given, package.id, package.root, own))
+
+
+def _check_adapter(way, value, package):
+    """Refuse (NamesRefused) the adapter ``value``, given in ``way``, when it differs from
+    the one a package of 2.0 or later states."""
+    own = _packages_adapter(package)
+    if not (value and own and value != own and package.major >= 2):
+        return
+    name, correction, input_kind = _ADAPTER_WORDS[way]
     raise NamesRefused(
         "%s is %s, and the interposer package %s (%s) states the adapter %s. The assembly "
         "check takes its layers from the adapter, so it would check for another interposer. "
-        "%s %s" % (name, value, package.id, package.root, stated,
-                   correction % stated, _OTHER_INTERPOSER % input_kind))
+        "%s %s" % (name, value, package.id, package.root, own,
+                   correction % own, _OTHER_INTERPOSER % input_kind))
 
 
-def adapter_note(used, package):
-    """The log's line on an adapter in use that a package of 1.x states otherwise, or ""."""
-    stated = _stated_adapter(package)
-    if not stated or used == stated:
+def _note(used, package):
+    own = _packages_adapter(package)
+    if not own or used == own:
         return ""
     return ("The interposer adapter is %s, from the board's text variable %s. The interposer "
             "package %s (%s) states %s. The board's value is used, because the package is of "
             "schema_version %s. With a package of 2.0 or later such a board is refused."
-            % (used, ADAPTER_VAR, package.id, package.root, stated,
+            % (used, ADAPTER_VAR, package.id, package.root, own,
                package.manifest["schema_version"]))
 
 
-def check_layer_sheet(package, board_value, env=None):
-    """Refuse (NamesRefused) an INTERPOSER_LYP, of the board or of the environment ``env``
-    (None: this process's), that names another file than the layer sheet of ``package``. The
-    files are compared by content. IntM4TM2, and an export without a package, keep the file
-    the variable names."""
-    if package is None or package.id == CARRIER_TECHNOLOGY:
-        return
-    env = os.environ if env is None else env
-    for value, of_the_board in ((board_value, True), (env.get(LAYER_SHEET_VAR), False)):
-        if not value:
-            continue
-        own = package.member("layer_properties", "lyp")
-        given = _expanded(value, env)
-        if _same_content(given, own):
-            continue
-        raise NamesRefused(
-            "%s names the layer file %s, and the interposer package %s (%s) has its own, %s. %s "
-            "Remove the variable: the export then uses the package's file. %s"
-            % (_OF_THE_BOARD + LAYER_SHEET_VAR if of_the_board else
-               "%s of the environment" % LAYER_SHEET_VAR,
-               given, package.id, package.root, own,
-               "The .chiplet would show this interposer with the layers of another."
-               if of_the_board else "The layers of another interposer do not fit this one.",
-               _OTHER_INTERPOSER % "board"))
-
-
-def _stated_adapter(package):
-    stated = package.interposer_adapter if package is not None else None
-    if stated:
+def _packages_adapter(package):
+    own = package.interposer_adapter if package is not None else None
+    if own:
         try:
-            validate_adapter_id(stated, "adapters.interposer of the technology package under %s"
+            validate_adapter_id(own, "adapters.interposer of the technology package under %s"
                                 % package.root)
         except ValueError as exc:
             raise CarrierPackageRefused("PACKAGE_SCHEMA_INVALID", str(exc)) from None
-    return stated
+    return own
+
+
+def _from(folder, value, env):
+    path = _expanded(value, env)
+    return path if not path or "${" in path else os.path.join(folder, path)
 
 
 def _expanded(value, env):

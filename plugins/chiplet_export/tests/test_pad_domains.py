@@ -326,9 +326,10 @@ def test_pipeline_refuses_before_any_output_even_with_override(tmp_path, monkeyp
     fp, props = footprint()
     props[PROPERTY] = "{broken"
     board = SimpleNamespace(GetFileName=lambda: "", Footprints=lambda: [fp],
+                            GetProject=lambda: None, GetProperties=dict,
                             GetDesignSettings=settings_with_stackup)
     monkeypatch.setattr(orchestrator, "_preflight_interconnect_manifest",
-                        lambda *a, **kw: SimpleNamespace(methods={}))
+                        lambda *a, **kw: SimpleNamespace(methods={}, root=""))
     out = tmp_path / "new-output"
     existing = tmp_path / "accepted.gds"
     existing.write_bytes(b"accepted-evidence")
@@ -383,6 +384,7 @@ def test_valid_domains_cannot_be_bypassed_by_export_options(tmp_path, monkeypatc
     monkeypatch.setattr(orchestrator, "_preflight_interconnect_manifest",
                         lambda *a, **kw: SimpleNamespace(methods={"attachment": source}, root=""))
     board = SimpleNamespace(GetFileName=lambda: "", Footprints=lambda: [fp],
+                            GetProject=lambda: None, GetProperties=dict,
                             GetDesignSettings=settings_with_stackup,
                             GetLayerName=lambda _: "TopMetal2")
     lyp = tmp_path / "carrier.lyp"

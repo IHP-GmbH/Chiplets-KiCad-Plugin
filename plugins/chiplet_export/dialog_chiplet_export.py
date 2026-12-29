@@ -341,7 +341,7 @@ class ChipletExportDialog(wx.Dialog):
         self._interposer_root_ctrl = _DirField(
             panel,
             path=discover_dependency_root("INTERPOSER_PDK_ROOT", self._board),
-            on_change=self._schedule_connection_refresh)
+            on_change=self._on_interposer_root_changed)
         self._interposer_root_ctrl.SetToolTip(
             "Interposer PDK checkout. Supplies the fab pad openings and the "
             "Cu-pillar placement tooling (bump_mirror). Resolved via "
@@ -426,15 +426,17 @@ class ChipletExportDialog(wx.Dialog):
             panel,
             wildcard="Layer properties (*.lyp)|*.lyp|All files|*",
         )
-        default_lyp = discover_interposer_lyp(board=self._board)
-        if default_lyp:
-            self._lyp_ctrl.SetPath(default_lyp)
+        # The file this dialog put in the field, not the user.
+        self._filled_lyp = discover_interposer_lyp(board=self._board)
+        if self._filled_lyp:
+            self._lyp_ctrl.SetPath(self._filled_lyp)
         self._lyp_ctrl.SetToolTip(
             "Layer-properties (.lyp) of the INTERPOSER technology, "
             "pre-filled with the discovered default. Do not point it at "
             "the interconnect .lyp (bump layers only) -- that one is "
-            "consumed automatically via the .chiplet. Replace it only "
-            "when the interposer uses a different technology; blank "
+            "consumed automatically via the .chiplet. For another interposer "
+            "than IntM4TM2 only the file of its package is taken: to change "
+            "the interposer, change the Interposer PDK above. Blank "
             "means it is resolved from the interposer PDK "
             "(INTERPOSER_PDK_ROOT) at export, or the export errors asking "
             "you to set it.")
@@ -732,6 +734,15 @@ class ChipletExportDialog(wx.Dialog):
         return ["(none - keep each die's CONNECTION field)" if not method
                 else self._conn_label_for(method)
                 for method in self._conn_choices]
+
+    def _on_interposer_root_changed(self):
+        """Another interposer has other methods and another layer sheet. A sheet
+        the user chose stays; the export says so when it is not the package's."""
+        if (self._lyp_ctrl.GetPath() or "") == self._filled_lyp:
+            self._filled_lyp = discover_interposer_lyp(
+                board=self._board, root=self._interposer_root_ctrl.GetPath() or "")
+            self._lyp_ctrl.SetPath(self._filled_lyp)
+        self._schedule_connection_refresh()
 
     def _request_availability(self, interconnect_root):
         """Ask the worker, off the UI thread, which methods it can draw.

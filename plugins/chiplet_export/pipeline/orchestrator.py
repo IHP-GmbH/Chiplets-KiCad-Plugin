@@ -32,14 +32,9 @@ from ..carrier_profile import FabParamsRefused, method_fab_params
 from ..connection_methods import (
     no_method_refusal, refused_landings, resolve_die_methods)
 from ..layer_map import (
-    CARRIER_TECHNOLOGY, PATH_VAR_MARKERS, CarrierPackageRefused, read_carrier_package,
+    PATH_VAR_MARKERS, CarrierPackageRefused, is_other_carrier, read_carrier_package,
 )
-
-
-# Default ADK interposer adapter used when neither the dialog nor the
-# .chiplet file declare one. Matches the only adapter shipped today
-# (adk/pdk_adapters/interposer/intm4tm2.drc).
-DEFAULT_INTERPOSER_ADAPTER = "intm4tm2"
+from ..writers.intermediate_chiplet import DEFAULT_INTERPOSER_ADAPTER
 
 # Interconnect axis adapter. Empty = no interconnect axis (behaviour identical
 # to before this axis existed). Deliberately NOT defaulted to a cu-pillar
@@ -145,14 +140,16 @@ def discover_interconnect_root(board=None, start: Optional[str] = None,
     return ""
 
 
-def discover_interposer_lyp(board=None, start: Optional[str] = None) -> str:
+def discover_interposer_lyp(board=None, start: Optional[str] = None,
+                            root: str = "") -> str:
     """Default interposer layer-properties file for the dialog's LYP field.
 
     Chain (first existing file wins): INTERPOSER_LYP environment variable
     -> INTERPOSER_LYP project text variable -> the ``layer_properties.lyp``
-    that the discovered interposer PDK root's technology package names. The
+    that the technology package under ``root`` names, or under the discovered
+    interposer PDK root when none is given. The
     package of another interposer than IntM4TM2 always names it: the export
-    refuses a variable that says otherwise (carrier_names).
+    refuses any other file (carrier_names).
     The .lyp belongs to the interposer PDK, not the plugin, so there is no
     bundled fallback: when nothing resolves, or the package cannot name it,
     this returns "" (the dialog leaves the picker empty for the user, and
@@ -170,14 +167,14 @@ def discover_interposer_lyp(board=None, start: Optional[str] = None) -> str:
         return ""
 
     package, own = None, ""
-    root = discover_dependency_root("INTERPOSER_PDK_ROOT", board, start)
+    root = root or discover_dependency_root("INTERPOSER_PDK_ROOT", board, start)
     if root:
         try:
             package = read_carrier_package(root)
-            own = _existing(package.member("layer_properties", "lyp"))
+            own = _existing(package.layer_sheet())
         except CarrierPackageRefused:
             pass
-    if package is not None and package.id != CARRIER_TECHNOLOGY:
+    if is_other_carrier(package):
         return own
     return (_existing(os.environ.get("INTERPOSER_LYP", ""))
             or _existing(_lookup_text_var(board, "INTERPOSER_LYP") or "")
@@ -2000,8 +1997,9 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
     # Check it before output creation, including explicit pin/GDS overrides.
     from ..pad_domains import PadDomainError, validate_export_pad_sources
     from ..layer_map import (
-        CarrierPackageRefused, LayerMap, find_carrier_package, resolve_lyp_path)
-    from ..carrier_names import NamesRefused, check_adapter_option
+        CarrierPackageRefused, LayerMap, find_carrier_package, given_pads_refusal,
+        resolve_lyp_path)
+    from ..carrier_names import NamesRefused, resolve as resolve_names
     from .assembly_rules import AssemblyRulesRefused, assembly_rules_file
     import dataclasses
 
@@ -2017,8 +2015,11 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
 
     def load_carrier_layer_map():
         nonlocal effective_lyp
+        sheet = options.lyp_override
+        if not sheet and carrier_package() is not None:
+            sheet = carrier_package().layer_sheet()
         effective_lyp = resolve_lyp_path(
-            options.lyp_override or None, env=carrier_env(), start=worker_start)
+            sheet or None, env=carrier_env(), start=worker_start)
         return LayerMap(effective_lyp, strict=True)
 
     found_package = []
@@ -2029,6 +2030,23 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
         if not found_package:
             found_package.append(find_carrier_package(env=carrier_env(), start=worker_start))
         return found_package[0]
+
+    # What the .chiplet calls its interposer, and the refusal of everything the
+    # user gives against the package: ahead of the checks that read a layer sheet.
+    try:
+        names = resolve_names(
+            carrier_package(), source.read_stated_names(interconnect_manifest),
+            adapter_option=options.interposer_adapter, sheet_given=options.lyp_override,
+            folder=options.output_dir, env=carrier_env())
+    except (CarrierPackageRefused, NamesRefused) as exc:
+        return ExportResult(error=str(exc))
+    except ValueError as exc:
+        return ExportResult(
+            error="A text variable of the board cannot be used: %s\n"
+                  "Correct the variable in the board, then export again." % exc)
+    refusal = given_pads_refusal(carrier_package()) if options.cupillar_gds else None
+    if refusal:
+        return ExportResult(error=refusal)
 
     try:
         domain_methods = source.validate_pad_domains(
@@ -2106,16 +2124,6 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
                             error_input="export_report")
     except ValueError as exc:
         return ExportResult(error="IO pad carriers refused: %s" % exc)
-    try:
-        source.preflight_adapters(
-            interconnect_manifest, package=carrier_package(), env=carrier_env())
-        check_adapter_option(options.interposer_adapter, carrier_package())
-    except (CarrierPackageRefused, NamesRefused) as exc:
-        return ExportResult(error=str(exc))
-    except ValueError as exc:
-        return ExportResult(
-            error="A text variable of the board cannot be used: %s\n"
-                  "Correct the variable in the board, then export again." % exc)
     try:
         assembly_rules = assembly_rules_file(carrier_package(), options.assembly_rules)
     except (AssemblyRulesRefused, CarrierPackageRefused) as exc:
@@ -2225,8 +2233,8 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
             _log(source.file_check.warning)
         if source.stackup_note:
             _log(source.stackup_note)
-        if source.adapter_note:
-            _log(source.adapter_note)
+        if names.note:
+            _log(names.note)
         # The worker composes from a .hyp the source writes, or, for a source
         # that writes none, from its routed-geometry document.
         hyp_path = ""
@@ -2254,7 +2262,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
                 interconnect_manifest=interconnect_manifest,
                 export_report=export_report,
                 die_methods=die_methods,
-                package=carrier_package(),
+                names=names,
             )
         except Exception as exc:
             return _stopped_while_writing(

@@ -6,9 +6,9 @@ The metals, the cuts between them and their rules come from the package's
 routing file (its default variant), the layer numbers from the layer sheet of
 the run, the outline's layer from the manifest (for a package of 1.x from the
 default wire-bond profile), the pad mark's from that profile, and the metal under
-a landing pad from its stack file. IntM4TM2 (CARRIER_TECHNOLOGY) is drawn with
-the export's own tables and the rule file of its decks (via_rules); of its package
-only the outline's layer is read here, and compared.
+a landing pad from its stack file. IntM4TM2 is drawn with the export's own tables
+and the rule file of its decks (via_rules); of its package only the outline's
+layer is read here, and compared.
 
 Everything a drawing needs is checked here, before anything is drawn: a cut or
 a metal that is missing later would leave a layout without its vias.
@@ -19,11 +19,11 @@ import math
 from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 
 try:
-    from .layer_map import CARRIER_TECHNOLOGY, CarrierPackageRefused
+    from .layer_map import CarrierPackageRefused, is_other_carrier
     from .vendor.package_rules.technology_package_landings import Landing
     from .via_rules import ViaRule, ViaRules
 except ImportError:  # Standalone worker script.
-    from layer_map import CARRIER_TECHNOLOGY, CarrierPackageRefused
+    from layer_map import CarrierPackageRefused, is_other_carrier
     from vendor.package_rules.technology_package_landings import Landing
     from via_rules import ViaRule, ViaRules
 
@@ -58,7 +58,7 @@ def _read(package, *keys):
 def read(package, layer_map) -> Optional[CarrierTables]:
     """The tables of ``package``, or None for IntM4TM2, which the export draws
     with its own; CarrierPackageRefused when something is missing."""
-    if package.id == CARRIER_TECHNOLOGY:
+    if not is_other_carrier(package):
         return None
     if "routing" not in package.manifest:
         raise CarrierPackageRefused(
@@ -154,13 +154,13 @@ def _marks(package, layer_map):
                          "outline and the pad mark")
     marks = (_read(package, "external", "wire_bond", "profiles", profile)["gds_layers"]
              if profile else {})
-    # A profile's names may have a purpose after a dot; the package's outline_layer has none.
-    boundary, pad_mark = (layer_map.get_layer(*name.split(".")) if name else None
-                          for name in (marks.get("boundary"), marks.get("pad_mark")))
-    outline = _stated_outline(package, layer_map) or boundary
-    if outline is None:
-        raise KeyError("boundary")
-    return outline, pad_mark
+
+    def layer(name):
+        # A profile's names may have a purpose after a dot; the package's outline_layer has none.
+        return layer_map.get_layer(*name.split("."))
+
+    outline = _stated_outline(package, layer_map) or layer(marks["boundary"])
+    return outline, layer(marks["pad_mark"]) if marks.get("pad_mark") else None
 
 
 def _stated_outline(package, layer_map):

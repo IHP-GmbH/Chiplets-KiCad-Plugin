@@ -68,10 +68,13 @@ def test_the_tables_are_the_packages(tmp_path):
 
 @pytest.mark.parametrize("profile, pad_mark", [(True, (31, 0)), (False, None)])
 def test_a_package_of_2_names_its_outline_itself(tmp_path, profile, pad_mark):
-    """The wire-bond profile names an outline too, and is not asked for it; a
-    carrier without wire-bond pads has no profile and no pad mark."""
-    tables = carrier_tables.read(*_kit(tmp_path, profile=profile,
-                                       stated={"outline_layer": "NOTE"}))
+    """The wire-bond profile names an outline too, and is not asked for it, even when the
+    sheet does not have it; a carrier without wire-bond pads has no profile and no pad mark."""
+    kit = _kit(tmp_path, profile=profile, stated={"outline_layer": "NOTE"})
+    if profile:
+        (tmp_path / "profile.json").write_text(json.dumps(
+            {"gds_layers": {"boundary": "GONE.drawing", "pad_mark": "NOTE.drawing"}}))
+    tables = carrier_tables.read(*kit)
     assert (tables.outline, tables.pad_mark) == ((31, 0), pad_mark)
 
 
@@ -345,7 +348,7 @@ _HYP = """\
 """
 
 
-def _export(tmp_path, root, method="m", hyp=_HYP, **kwargs):
+def _export(tmp_path, root, method="m", hyp=_HYP, sheet=None, **kwargs):
     """The export of a board with one track on each metal, a via between them
     and a die turned by 90 degrees; (result, output folder)."""
     (tmp_path / "b.hyp").write_text(hyp)
@@ -358,7 +361,7 @@ def _export(tmp_path, root, method="m", hyp=_HYP, **kwargs):
     out.mkdir()
     return h.convert_hyp_to_gds(
         hyp_path=str(tmp_path / "b.hyp"), output_path=str(out / "b.gds"),
-        lyp_path=str(root / "kit.lyp"), pad_locations={"U1": str(tmp_path / "pins.json")},
+        lyp_path=str(sheet or root / "kit.lyp"), pad_locations={"U1": str(tmp_path / "pins.json")},
         connection_type=method, **kwargs), out
 
 
@@ -425,6 +428,16 @@ def test_a_package_that_states_its_landings_takes_no_pads_of_somebody_else(tmp_p
             "the shape of every landing") in capsys.readouterr().err
 
 
+def test_the_worker_takes_no_other_layer_sheet_than_the_packages(tmp_path, kit, capsys):
+    """Given to the worker alone: the same names, and another number for the top metal."""
+    other = tmp_path / "other.lyp"
+    other.write_text((kit[0] / "kit.lyp").read_text().replace("12/0", "13/0"))
+    done, out = _export(tmp_path, kit[0], sheet=other)
+    assert done is False and os.listdir(out) == []
+    assert ("The layer file %s is not the one of the interposer package made_up (%s), %s. "
+            % (other, kit[0], kit[0] / "kit.lyp")) in capsys.readouterr().err
+
+
 def test_a_package_newer_than_the_export_is_read_with_a_warning(tmp_path, kit, capsys):
     _kit(kit[0], profile=False, stated={**STATED, "schema_version": "2.7"})
     done, _out = _export(tmp_path, kit[0])
@@ -433,7 +446,26 @@ def test_a_package_newer_than_the_export_is_read_with_a_warning(tmp_path, kit, c
         == (True, 1)
 
 
-def test_the_chiplet_is_sized_by_the_outline_layer_of_the_package(tmp_path, capsys):
+def _chiplet_of(path):
+    path.write_text(yaml.safe_dump({
+        "format_version": "1.0", "assembly": {"name": "t"}, "components": [
+            {"id": "interposer", "type": "interposer",
+             "dimensions": {"width": 1.0, "height": 1.0, "thickness": 100.0},
+             "position": {"x": 0.0, "y": 0.0, "z": 0.0}}]}, sort_keys=False))
+    return path
+
+
+def _width(path):
+    return yaml.safe_load(path.read_text())["components"][0]["dimensions"]["width"]
+
+
+def test_an_export_sizes_the_chiplet_by_the_packages_outline(tmp_path, kit):
+    chiplet = _chiplet_of(tmp_path / "d.chiplet")
+    done, _out = _export(tmp_path, kit[0], method="", chiplet_file_path=str(chiplet))
+    assert (done, _width(chiplet)) == (True, 1000.0)
+
+
+def test_the_chiplet_is_sized_by_the_outline_layer_it_is_given(tmp_path, kit, capsys):
     """Another carrier's 235/0 is not its outline, and its layouts have no older layer."""
     layout = db.Layout()
     top = layout.create_cell("TOP")
@@ -443,13 +475,9 @@ def test_the_chiplet_is_sized_by_the_outline_layer_of_the_package(tmp_path, caps
     chiplet = tmp_path / "d.chiplet"
 
     def width(**layers):
-        chiplet.write_text(yaml.safe_dump({
-            "format_version": "1.0", "assembly": {"name": "t"}, "components": [
-                {"id": "interposer", "type": "interposer",
-                 "dimensions": {"width": 1.0, "height": 1.0, "thickness": 100.0},
-                 "position": {"x": 0.0, "y": 0.0, "z": 0.0}}]}, sort_keys=False))
+        _chiplet_of(chiplet)
         assert h.update_chiplet_file(str(chiplet), str(tmp_path / "i.gds"), **layers) is True
-        return yaml.safe_load(chiplet.read_text())["components"][0]["dimensions"]["width"]
+        return _width(chiplet)
 
     assert (width(), width(outline_layer=(30, 0))) == (4000.0, 1000.0)
     capsys.readouterr()
@@ -512,16 +540,26 @@ def test_a_pin_list_without_a_unit_is_in_nm(tmp_path):
     assert tuple(pins["U1"][0]) == ("p", 1.0, -2.0)
 
 
+NAMES_INTM4TM2 = ("the .chiplet names the assembly check of IntM4TM2 (interposer.adapter), and "
+                  "the interposer PDK in use is 'made_up'. ")
+
+
 @pytest.mark.parametrize("technology, adapter, refusal", [
     ("made_up", "made_up", None),
     ("intm4tm2", "made_up", "the .chiplet says the carrier's technology is 'intm4tm2', "
      "but INTERPOSER_PDK_ROOT holds the package 'made_up'. Give the system file with "
      "--system-chiplet, which names the technologies. Without one, export the .chiplet again "
      "with this package, or correct the technology of its component interposer."),
-    ("made_up", "intm4tm2", "the .chiplet names the assembly check of IntM4TM2"),
+    ("made_up", "intm4tm2", NAMES_INTM4TM2 + "Set the board's text variable "
+     "INTERPOSER_ADAPTER to that carrier's adapter."),
+    ("made_up", "intm4tm2", NAMES_INTM4TM2 + "Export the .chiplet again with this package, "
+     "which states the adapter my_adapter."),
 ])
 def test_the_chiplet_must_name_the_carrier_in_use(tmp_path, kit, capsys, technology,
                                                   adapter, refusal):
+    if refusal and "my_adapter" in refusal:
+        _kit(kit[0], stated={"outline_layer": "EDGE", "adapters": {
+            "interposer": "my_adapter", "interconnect": "my_bumps"}})
     chiplet = tmp_path / "b.chiplet"
     chiplet.write_text(yaml.safe_dump({
         "format_version": "1.0", "assembly": {"name": "t"},

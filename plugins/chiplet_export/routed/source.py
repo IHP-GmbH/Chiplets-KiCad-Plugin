@@ -18,7 +18,7 @@ import os
 import shutil
 import warnings
 
-from ..carrier_names import check_adapter_option
+from ..carrier_names import ADAPTER_OPTION, Stated
 from ..pipeline.export_source import ExportSource
 from .document import RoutedRefused, bound_files
 from ..writers.connection_stacks import (
@@ -187,10 +187,10 @@ class RoutedSource(ExportSource):
         has the shape the carrier package states (``load_package``, None where
         no package was found), as on the board path."""
         from ..pad_domains import PadDomainError, check_landing_shape
-        from ..layer_map import LayerMapError, required
+        from ..layer_map import LayerMapError
         prepared = self.prepared
         top = prepared.document["stack"][-1]["metal"]
-        layer_map = package = None
+        layer_map = None
         for device in prepared.document["devices"]:
             ref = device["ref"]
             carrier = device["pad_domains"]["carrier"]
@@ -203,11 +203,7 @@ class RoutedSource(ExportSource):
                 if layer_map is None:
                     layer_map = load_layer_map()
                 layer_map.get_layer(top)  # the top metal resolves in the LYP
-                if package is None:
-                    package = load_package()
-                if device["pad_domains"]["version"] == 2:
-                    required(package)
-                check_landing_shape(device["pad_domains"], package)
+                check_landing_shape(device["pad_domains"], load_package())
             except (LayerMapError, KeyError, TypeError, PadDomainError) as exc:
                 raise PadDomainError("%s carrier layer: %s" % (ref, exc)) from exc
         return dict(prepared.die_connections)
@@ -228,20 +224,19 @@ class RoutedSource(ExportSource):
         the preflight read and checked it."""
         self.prepared
 
-    def preflight_adapters(self, interconnect_manifest, *, package, env):
-        """The interposer adapter, held to the one ``package`` states. Both
-        adapters are given explicitly, and preflight checked them. The routed
-        documents name no layer sheet."""
-        check_adapter_option(self._interposer_adapter, package)
-        return self._interposer_adapter
+    def read_stated_names(self, interconnect_manifest):
+        """The interposer adapter as given; preflight checked both adapters.
+        The routed documents name no layer sheet."""
+        return Stated(self._interposer_adapter, adapter_from=ADAPTER_OPTION)
 
     # The intermediates the worker reads.
 
     def write_chiplet(self, path, *, interconnect_manifest, export_report,
-                      die_methods, package):
-        from ..writers.intermediate_chiplet import emit_intermediate_chiplet
+                      die_methods, names):
+        from ..writers.intermediate_chiplet import emit_intermediate_chiplet, with_names
         prepared = self.prepared
-        emit_intermediate_chiplet(prepared.facts, path, prepared.stacks, die_methods)
+        emit_intermediate_chiplet(with_names(prepared.facts, names), path,
+                                  prepared.stacks, die_methods)
         return True
 
     def write_io_pads_json(self, path, *, export_report):

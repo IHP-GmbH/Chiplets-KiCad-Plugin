@@ -410,9 +410,12 @@ def check_landing_shape(doc, package):
     """Refuse a record of any version whose pad has another shape than ``package`` states
     for its method: the router kept its distances from the one, and the layout draws the
     other. A package of 1.x states none, and every record written with one says circle.
-    Without a package (None) there is only version 1, always a circle."""
-    if package is None:
+    A record of version 1 is always a circle on IntM4TM2, and needs no package (None);
+    CarrierPackageRefused for any later one without a package."""
+    from .layer_map import required
+    if package is None and doc["version"] == 1:
         return
+    package = required(package)
     drawn = doc["carrier"]["shape"]
     landing = package.landing(doc["interconnect"]["method"])
     if drawn == ("circle" if landing is None else landing.pad_metal_shape):
@@ -438,15 +441,15 @@ def validate_board_pad_domains(board, method_specs, *, load_layer_map, load_pack
     Load the selected worker LYP lazily: unmarked exports do not acquire a new
     dependency, while marked exports cannot skip the physical layer check.
     The shape of every record is held to the one the carrier package states
-    (``load_package``, called at the first record; None where no package was
-    found). A version 2 record names no metal of its own, so its carrier.layer
+    (``load_package``, called at each record, so it keeps the package it found;
+    None where there is none). A version 2 record names no metal of its own, so its carrier.layer
     is held to the top metal of the package's stack, compared through the LYP;
     version 1 holds TopMetal2 in decode_domains.
     """
     from .layer_map import LayerMapError, required
 
     methods = {}
-    layer_map = package = top_metal = None
+    layer_map = top_metal = None
     for footprint in board.Footprints():
         import pcbnew
         if footprint_pin_list(footprint, pcbnew, method_specs) is not None:
@@ -463,8 +466,7 @@ def validate_board_pad_domains(board, method_specs, *, load_layer_map, load_pack
                 check_carrier_layer(
                     domains["carrier"], board.GetLayerName(_copper_layer(token, pcbnew)),
                     layer_map)
-                if package is None:
-                    package = load_package()
+                package = load_package()
                 if domains["version"] == 2:
                     if top_metal is None:
                         top_metal = required(package).top_metal()

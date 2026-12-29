@@ -28,7 +28,7 @@ from chiplet_export.routed import (  # noqa: E402
 from chiplet_export.writers.connection_stacks import (  # noqa: E402
     InterconnectManifestSnapshot, _manifest_reader, emit_connection_stacks_block,
 )
-from chiplet_export import io_pads_manifest, vendored  # noqa: E402
+from chiplet_export import carrier_names, io_pads_manifest, vendored  # noqa: E402
 from chiplet_export.routed.source import RoutedSource  # noqa: E402
 
 from .routed_t03_stage import stage  # noqa: E402
@@ -174,7 +174,9 @@ def test_the_routed_source_writes_the_board_paths_chiplet_under_the_flows_flags(
     path = tmp_path / oracle.CHIPLET
     assert source.write_chiplet(str(path), interconnect_manifest=manifest_snapshot(),
                                 export_report=None,
-                                die_methods=source.read_die_connections(), package=None)
+                                die_methods=source.read_die_connections(),
+                                names=carrier_names.resolve(
+                                    None, source.read_stated_names(None), env={}))
     assert_same_bytes(oracle.CHIPLET, oracle.normalise(path.read_bytes(), INPUTS),
                       oracle_bytes(oracle.CHIPLET))
 

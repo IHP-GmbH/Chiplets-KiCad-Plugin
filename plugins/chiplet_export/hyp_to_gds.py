@@ -67,6 +67,10 @@ except ImportError:  # Standalone worker script.
     import technology_overlay as _technology_overlay
 TechnologyRefused = _technology_overlay.TechnologyRefused
 try:
+    from . import carrier_names as _carrier_names
+except ImportError:  # Standalone worker script.
+    import carrier_names as _carrier_names
+try:
     from . import io_pads_manifest as _io_pads_manifest
     from . import vendored as _vendored
     from . import board_file as _board_file_check
@@ -5821,10 +5825,9 @@ def _own_tables():
     """The tables of the carrier package in use, read with the package's own
     layer sheet; None for IntM4TM2, or without a package."""
     package = _layer_map.find_carrier_package(start=__file__)
-    if package is None or package.id == _layer_map.CARRIER_TECHNOLOGY:
+    if not _layer_map.is_other_carrier(package):
         return None
-    return _carrier_tables.read(
-        package, LayerMap(package.member("layer_properties", "lyp")))
+    return _carrier_tables.read(package, LayerMap(package.layer_sheet()))
 
 
 def connection_method_availability():
@@ -6540,7 +6543,7 @@ def _report_via_refusal(exc: Exception) -> None:
           file=sys.stderr)
 
 
-def _other_carrier_refusal(technology, asked, chiplet, system) -> Optional[str]:
+def _other_carrier_refusal(package, asked, chiplet, system) -> Optional[str]:
     """Why a carrier other than IntM4TM2 cannot be exported as asked, or None.
 
     ``asked`` is (option, given) for each thing the export draws with
@@ -6548,6 +6551,7 @@ def _other_carrier_refusal(technology, asked, chiplet, system) -> Optional[str]:
     board writer names the package's technology and adapter there, but one written
     without a package, or for a package that states no adapter, names IntM4TM2's.
     With a ``system`` file the technologies are that file's."""
+    technology = package.id
     options = [option for option, given in asked if given]
     if options:
         return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the export draws what %s asks for "
@@ -6557,8 +6561,12 @@ def _other_carrier_refusal(technology, asked, chiplet, system) -> Optional[str]:
     if (chiplet.get("interposer") or {}).get("adapter") == _layer_map.CARRIER_TECHNOLOGY:
         return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the .chiplet names the assembly "
                 "check of IntM4TM2 (interposer.adapter), and the interposer PDK in "
-                "use is %r. Set the board's text variable INTERPOSER_ADAPTER to "
-                "that carrier's adapter." % technology)
+                "use is %r. %s" % (technology, (
+                    "Export the .chiplet again with this package, which states the "
+                    "adapter %s." % package.interposer_adapter
+                    if package.interposer_adapter else
+                    "Set the board's text variable INTERPOSER_ADAPTER to that "
+                    "carrier's adapter.")))
     for component in () if system else chiplet.get("components") or ():
         named = component.get("technology")
         if component.get("type") == "interposer" and named not in (None, technology):
@@ -6791,25 +6799,26 @@ def convert_hyp_to_gds(
     # The rules every via is drawn with, once for the whole export. They are
     # needed even by a design without vias: the notch heal and the seal ring
     # check read their metal spaces from the same file.
-    layer_map = LayerMap(lyp_path)
     try:
         package = _layer_map.find_carrier_package(start=__file__)
+        _carrier_names.check_layer_sheet(
+            _carrier_names.SHEET_OF_EXPORT, lyp_path, package)
+        layer_map = LayerMap(lyp_path)
         tables = _carrier_tables.read(package, layer_map) if package else None
         if tables is None and package:
             _carrier_tables.check_outline(
                 package, layer_map, GDSGenerator.PRBOUNDARY_LAYER)
         via_rules = (_read_via_rules(tech_json_path) if tables is None
                      else tables.via_rules)
-    except (ViaRulesRefused, _layer_map.CarrierPackageRefused) as exc:
+    except (ViaRulesRefused, _layer_map.CarrierPackageRefused,
+            _carrier_names.NamesRefused) as exc:
         _report_via_refusal(exc)
         return False
     for note in package.notes if package else ():
         print("Warning: %s" % note, file=sys.stderr)
-    if cupillar_gds_path and package and package.states_landings:
-        _report_via_refusal(
-            "--cupillar-gds brings pads of its own, and the interposer package %s states the "
-            "shape of every landing, so nobody would compare the two. Export without "
-            "--cupillar-gds: the pads are then drawn as the package states." % package.id)
+    refusal = _layer_map.given_pads_refusal(package) if cupillar_gds_path else None
+    if refusal:
+        _report_via_refusal(refusal)
         return False
     if tables is not None and tech_json_path:
         _report_via_refusal("the via rules of %r are read from its technology "
@@ -7057,7 +7066,7 @@ def convert_hyp_to_gds(
               f"{cmim_devices_json}")
 
     if tables is not None:
-        refusal = _other_carrier_refusal(tables.technology, (
+        refusal = _other_carrier_refusal(package, (
             ("--seal-ring", seal_ring), ("--insert-metal-fill", insert_metal_fill),
             ("--io-pads", head_io_pads), ("--cmim-devices", cmim_devices),
             ("--nofill-regions", nofill_regions_json
@@ -8205,7 +8214,8 @@ Examples:
     if args.annotate_boundaries:
         _fab_layers = {pair
                        for layers in GDSGenerator.LANDING_FAB_LAYERS.values()
-                       for pair in layers.values()} | {GDSGenerator.PRBOUNDARY_LAYER, (189, 0), (190, 0)}
+                       for pair in layers.values()} | {GDSGenerator.PRBOUNDARY_LAYER, (190, 0),
+                                        *GDSGenerator.LEGACY_PRBOUNDARY_LAYERS}
         if boundary_viz_layer in _fab_layers:
             print(f"Error: --boundary-viz-layer {boundary_viz_layer[0]}/"
                   f"{boundary_viz_layer[1]} collides with a fabrication layer; "

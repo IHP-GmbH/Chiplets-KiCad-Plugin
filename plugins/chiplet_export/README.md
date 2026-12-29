@@ -470,15 +470,20 @@ package's, or whose `interposer.adapter` is `intm4tm2`. So is copper on a layer
 that is none of the carrier's metals. Every vertex is on the grid of the routing file. All these refusals start with `CARRIER_UNSUPPORTED_TECHNOLOGY`.
 
 The interposer's names in the `.chiplet` come from the package too: its id as
-the technology, and the adapter of the assembly check it states
-(`adapters.interposer`). A board needs no text variable for them. When the board
+the technology, the adapter of the assembly check it states
+(`adapters.interposer`), and its layer file, written as
+`${INTERPOSER_PDK_ROOT}/` and the path in the package. A program that reads the
+`.chiplet` finds the file through the same variable. A board needs no text
+variable for them. When the board
 has `INTERPOSER_ADAPTER` all the same, and a package of 2.0 or later states
 another adapter, the export is refused, and so is one with another
 `--interposer-adapter`; with a package of 1.x the board's value is used and the
 log says so. Without a package, or with one that states no
-adapter, a board without the variable gets `intm4tm2`. `INTERPOSER_LYP`, in the
-board or in the environment, must have the content of the package's own layer
-file, unless the interposer is IntM4TM2; any other file is refused.
+adapter, a board without the variable gets `intm4tm2`. Unless the interposer is
+IntM4TM2, a layer file must have the content of the package's own, whichever way
+it is given: `INTERPOSER_LYP` in the board or in the environment, the dialog's
+field, or the worker's `--lyp`. Any other file is refused. A relative path in the
+board's variable starts at the folder of the `.chiplet`.
 
 IntM4TM2 is drawn with the cells of its own PDK. When its package is of version
 2.x, the shapes of the drawn landings and the layer of the outline are compared
@@ -518,11 +523,13 @@ with what the package states, and another shape or layer is refused.
   `INTERPOSER_LYP` env var, then the `INTERPOSER_LYP` project text
   variable, then the `layer_properties.lyp` that the PDK's technology
   package names; for another interposer than IntM4TM2 it is always the
-  package's file. The `.lyp` belongs to the
+  package's file, and the export takes no other. When the *Interposer PDK*
+  field changes, a pre-filled path follows it; a path you chose stays. The
+  `.lyp` belongs to the
   interposer PDK, not the plugin, so there is no bundled copy: when none
   resolves the field is left blank and the export errors asking you to set
-  `INTERPOSER_PDK_ROOT` or pick a file. Replace it only when the interposer
-  uses a different technology. Do not point it at the interconnect `.lyp`
+  `INTERPOSER_PDK_ROOT` or pick a file. To change the interposer, change the
+  *Interposer PDK* field, not this one. Do not point it at the interconnect `.lyp`
   (bump layers only); that one is consumed automatically via the
   `.chiplet`.
 - *I/O pads*: auto-extracted from the loaded board's IO_CLASS footprints

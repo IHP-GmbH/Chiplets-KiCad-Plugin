@@ -13,7 +13,7 @@ bottom edge. The emitter converts them as the C++ exporter does (iu2um).
 """
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Mapping, Optional, Tuple
 
 from .connection_stacks import emit_interconnect_block
@@ -90,6 +90,13 @@ class ChipletFacts:
     thickness_iu: int
     carriers: Tuple[CarrierFacts, ...]
     dies: Tuple[DieFacts, ...]
+
+
+def with_names(facts, names):
+    """``facts`` with the interposer called as ``names`` (carrier_names.Names) says."""
+    return replace(facts, interposer_adapter=names.adapter,
+                   interposer_technology=names.technology,
+                   tech_map={**facts.tech_map, **names.technologies})
 
 
 def assembly_name(facts, output_path):

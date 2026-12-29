@@ -9,6 +9,7 @@ parts the dialog cannot test in isolation otherwise.
 """
 
 import errno
+import dataclasses
 import json
 import os
 import shutil
@@ -1453,7 +1454,7 @@ def _install_run_export_fakes(monkeypatch, writer_probe=None,
     writer = types.ModuleType("chiplet_export.writers.chiplet_writer")
 
     def write_chiplet(_board, path, interconnect_manifest=None, export_report=None,
-                      die_methods=None, package=None):
+                      die_methods=None, names=None):
         seams["writer_manifests"].append(interconnect_manifest)
         seams["writer_die_methods"].append(die_methods)
         if writer_probe is not None:
@@ -1468,7 +1469,7 @@ def _install_run_export_fakes(monkeypatch, writer_probe=None,
     writer.write_io_pads_json = lambda *_a, **_kw: 0
     writer.write_cmim_devices_json = lambda *_a, **_kw: 0
     writer.write_nofill_regions_json = lambda *_a, **_kw: 0
-    writer.read_adapters = lambda *_a, **_kw: ("", "intm4tm2")
+    writer.read_adapters = lambda *_a, **_kw: ("", "")
     writer.read_layer_sheet = lambda _board: ""
     writer.write_die_pin_lists = lambda *_a, **_kw: {}
     writer.read_die_connections = lambda *_a, **_kw: dict(
@@ -2934,7 +2935,7 @@ def test_an_adapter_text_variable_typo_is_refused_before_any_output(
     value, but by then the run would tell the person to report a bug."""
     calls, _seams = _install_staged_finalize_fakes(monkeypatch)
 
-    def refuse(_board, _manifest=None, _package=None):
+    def refuse(_board, _manifest=None):
         raise ValueError("unknown interconnect adapter 'ihp_cupilar' "
                          "(INTERCONNECT_ADAPTER text variable)")
 
@@ -2950,29 +2951,68 @@ def test_an_adapter_text_variable_typo_is_refused_before_any_output(
 
 
 def test_a_name_against_the_package_is_refused_in_its_own_words(tmp_path, monkeypatch):
-    """The board's variables, the package and the worker's environment reach the check, and
-    its message is the whole error."""
-    from chiplet_export import carrier_names
+    """Every way to name an interposer reaches the check, and its message is the whole error."""
     calls, _seams = _install_staged_finalize_fakes(monkeypatch)
     writer = sys.modules["chiplet_export.writers.chiplet_writer"]
-    writer.read_adapters = lambda _board, _manifest, package: (
-        "", carrier_names.adapter("intm4tm2" if package.major == 2 else "", package))
     options = _staged_finalize_options(tmp_path)
+    root = _kit(tmp_path, monkeypatch)
+    other = tmp_path / "other.lyp"
+    # The names of the package's sheet, and another number for its top metal.
+    other.write_text((root / KIT_SHEET).read_text().replace("126/0", "134/0"))
 
-    def error():
-        result = orchestrator.run_export(_RunExportBoard(), options, "/unused/plugin")
+    def error(**changes):
+        result = orchestrator.run_export(
+            _RunExportBoard(), dataclasses.replace(options, **changes), "/unused/plugin")
         assert calls == [] and not Path(options.output_dir).exists()
         return result.error
 
-    root = _kit(tmp_path, monkeypatch)
+    writer.read_adapters = lambda *_a: ("", "intm4tm2")
     said = error()
     assert said.startswith("A text variable of the board cannot be used: INTERPOSER_ADAPTER is "
                            "intm4tm2, and the interposer package my_kit (%s)" % root)
     assert said.endswith("package of that one instead.\nThen export again.")
-    _kit(tmp_path, monkeypatch, states=None)
-    writer.read_layer_sheet = lambda _board: "/pdk/other.lyp"
-    # The kit of this test has no layer sheet file: the package is refused, not the board.
+    writer.read_adapters = lambda *_a: ("", "")
+    assert error(lyp_override=str(other)).startswith(
+        "The layer file %s is not the one of the interposer package my_kit (%s), " % (other, root))
+    writer.read_layer_sheet = lambda _board: str(other)
+    assert error().startswith("A text variable of the board cannot be used: INTERPOSER_LYP names "
+                              "the layer file %s, " % other)
+    writer.read_layer_sheet = lambda _board: ""
+    monkeypatch.setenv("INTERPOSER_LYP", str(other))
+    assert error().startswith("INTERPOSER_LYP of the environment names the layer file %s, "
+                              % other)
+    (root / KIT_SHEET).unlink()
     assert error().startswith("PACKAGE_MEMBER_MISSING: layer_properties.lyp in ")
+
+
+def test_the_boards_sheet_is_read_with_the_interposer_of_the_options(tmp_path, monkeypatch):
+    """The root given to the export counts, not the one of this process."""
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+    root = _kit(tmp_path, monkeypatch)
+    monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(tmp_path / "elsewhere"))
+    writer = sys.modules["chiplet_export.writers.chiplet_writer"]
+    writer.read_layer_sheet = lambda _board: "${INTERPOSER_PDK_ROOT}/" + KIT_SHEET
+    result = orchestrator.run_export(
+        _RunExportBoard(), dataclasses.replace(
+            _staged_finalize_options(tmp_path), interposer_pdk_root=str(root)),
+        "/unused/plugin")
+    assert result.error == "" and calls
+
+
+def test_given_pads_are_refused_before_any_output(tmp_path, monkeypatch):
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+    root = _kit(tmp_path, monkeypatch, states="adk")
+    manifest = root / "libs.tech/adk/technology.json"
+    data = json.loads(manifest.read_text())
+    data["attach"] = {"side": "top", "methods": ["my_bumps"], "default_method": "my_bumps",
+                      "landings": {"my_bumps": {"pad_metal_shape": "square",
+                                                "passivation_opening_shape": "square"}}}
+    manifest.write_text(json.dumps(data))
+    options = dataclasses.replace(_staged_finalize_options(tmp_path), cupillar_gds="pads.gds")
+    result = orchestrator.run_export(_RunExportBoard(), options, "/unused/plugin")
+    assert result.error.startswith(
+        "--cupillar-gds brings pads of its own, and the interposer package my_kit states")
+    assert calls == [] and not Path(options.output_dir).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -2980,13 +3020,18 @@ def test_a_name_against_the_package_is_refused_in_its_own_words(tmp_path, monkey
 # ---------------------------------------------------------------------------
 
 OWN_RULES = "libs.tech/adk/assembly_rules.json"
+KIT_SHEET = "libs.tech/klayout/tech/carrier.lyp"
 
 
 def _kit(tmp_path, monkeypatch, *, states=OWN_RULES, content='{"rules": {}}\n'):
     """A package, in use, that names its adapter ``my_kit`` and ``states`` its own rules
     file, "adk", or None: then it is of 1.x. What the file holds is the ADK's to check."""
     root = tmp_path / "kit"
-    manifest = write_carrier_package(root, ident="my_kit")
+    manifest = write_carrier_package(root, ident="my_kit", lyp=KIT_SHEET)
+    (root / KIT_SHEET).parent.mkdir(parents=True, exist_ok=True)
+    (root / KIT_SHEET).write_text(
+        "<layer-properties><properties><name>TM.drawing</name><source>126/0</source>"
+        "</properties></layer-properties>")
     data = json.loads(manifest.read_text(encoding="utf-8"))
     data["adapters"] = {"interposer": "my_kit", "interconnect": "my_bumps"}
     if states:
@@ -2999,13 +3044,9 @@ def _kit(tmp_path, monkeypatch, *, states=OWN_RULES, content='{"rules": {}}\n'):
     return root
 
 
-def _export_with_rules(tmp_path, monkeypatch, *, board="my_kit", given="", adapter=""):
-    """(result, the assembly check's --assembly-rules or None). ``board`` is the
-    adapter the .chiplet names."""
-    import dataclasses
+def _export_with_rules(tmp_path, monkeypatch, *, given="", adapter=""):
+    """(result, the assembly check's --assembly-rules or None)."""
     calls, _seams = _install_staged_finalize_fakes(monkeypatch)
-    sys.modules["chiplet_export.writers.chiplet_writer"].read_adapters = (
-        lambda *_a, **_kw: ("", board))
     result = orchestrator.run_export(
         _RunExportBoard(), dataclasses.replace(
             _drc_options(tmp_path), assembly_rules=str(given), interposer_adapter=adapter),
@@ -3027,10 +3068,10 @@ def test_the_interposers_own_distances_reach_the_check(tmp_path, monkeypatch):
 def test_without_own_distances_the_check_runs_as_before(tmp_path, monkeypatch):
     for states in ("adk", None):
         _kit(tmp_path / str(states), monkeypatch, states=states)
-        result, used = _export_with_rules(tmp_path, monkeypatch, board="intm4tm2")
+        result, used = _export_with_rules(tmp_path, monkeypatch)
         assert (result.error, used) == ("", None)
     monkeypatch.delenv("INTERPOSER_PDK_ROOT", raising=False)
-    result, used = _export_with_rules(tmp_path, monkeypatch, board="intm4tm2")
+    result, used = _export_with_rules(tmp_path, monkeypatch)
     assert (result.error, used) == ("", None)
 
 

@@ -73,6 +73,17 @@ def test_versions_are_read_as_the_package_validator_reads_them(spec_modules):
             == {repr(v): cfio._parse_contract_version(v) for v in VERSIONS})
 
 
+def test_a_newer_version_is_read_and_told_in_the_validators_words(spec_modules):
+    cfio, _package = spec_modules
+    told = []
+    supported = package_rules.technology_package_version.ACCEPTED_TECHNOLOGY_PACKAGE_VERSIONS
+    for check in (package_rules.check_contract_version, cfio.check_contract_version):
+        said = []
+        assert check("2.7", supported, name="kit", on_warn=said.append) == "2.7"
+        told.append(said)
+    assert told[0] == told[1] and len(told[0]) == 1
+
+
 @pytest.mark.parametrize("fixture", ["intm4tm2", "synthetic_carrier"])
 def test_the_conformance_packages_are_read(fixture):
     """The validator accepts both, and so does the export's reader."""

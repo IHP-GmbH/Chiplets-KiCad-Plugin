@@ -325,14 +325,25 @@ def test_a_routed_flag_without_the_document_is_refused(tmp_path, no_kicad, flag)
 
 def test_the_given_interposer_adapter_is_held_to_the_package():
     from types import SimpleNamespace
-    from chiplet_export.carrier_names import NamesRefused
+    from chiplet_export.carrier_names import NamesRefused, resolve
     from chiplet_export.routed.source import RoutedSource
     kit = SimpleNamespace(id="kit", root="/kit", major=2, interposer_adapter="kit_adapter")
     source = RoutedSource("d.json", "c.chiplet", "p.json", name="x",
                           interposer_adapter="my_kit", interconnect_adapter="")
-    assert source.preflight_adapters(None, package=None, env={}) == "my_kit"
+    stated = source.read_stated_names(None)
+    assert resolve(None, stated, env={}).adapter == "my_kit"
     with pytest.raises(NamesRefused, match="^--interposer-adapter is my_kit, and the interposer "
                        r"package kit \(/kit\) states the adapter kit_adapter\."):
-        source.preflight_adapters(None, package=kit, env={})
-    kit.interposer_adapter = "my_kit"
-    assert source.preflight_adapters(None, package=kit, env={}) == "my_kit"
+        resolve(kit, stated, env={})
+
+
+def test_the_facts_take_the_interposers_names():
+    """Another interposer is named as on the board path; the dies keep their own sheets."""
+    from chiplet_export.carrier_names import Names
+    from chiplet_export.writers.intermediate_chiplet import ChipletFacts, FrameFacts, with_names
+    facts = ChipletFacts("b", "intm4tm2", "intm4tm2", "", {"die": "die.lyp"},
+                         FrameFacts(1, 1), 1, (), ())
+    named = with_names(facts, Names("my_kit", "my_adapter", "kit.lyp"))
+    assert (named.interposer_technology, named.interposer_adapter, named.tech_map) == (
+        "my_kit", "my_adapter", {"die": "die.lyp", "my_kit": "kit.lyp"})
+    assert with_names(facts, Names("intm4tm2", "intm4tm2", "")) == facts

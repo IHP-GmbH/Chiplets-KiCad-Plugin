@@ -37,6 +37,9 @@ class Control:
     def GetPath(self):
         return self.value
 
+    def SetPath(self, value):
+        self.value = value
+
     def GetSelection(self):
         return self.selection
 
@@ -438,7 +441,7 @@ def test_real_constructor_with_control_doubles_starts_with_valid_catalogue(
     assert reads and all(path == manifest for path in reads)
     # A changed interposer root or worker re-reads, and so asks the worker again.
     assert (instance._interposer_root_ctrl._on_change
-            == instance._schedule_connection_refresh)
+            == instance._on_interposer_root_changed)
     assert instance._schedule_connection_refresh in [
         handler for _event, handler, _source in instance._worker_ctrl.bindings]
     assert instance._catalogue_error == ""
@@ -643,6 +646,25 @@ def forbid_run_side_effects(dialog, dialog_module, monkeypatch):
     monkeypatch.setattr(dialog, "_set_running", forbidden)
     monkeypatch.setattr(dialog_module, "run_export", forbidden)
     monkeypatch.setattr(dialog_module.threading, "Thread", forbidden)
+
+
+@pytest.mark.parametrize("in_field, left", [
+    ("/first/kit.lyp", "/second/kit.lyp"),  # What the dialog filled in follows the interposer.
+    ("/mine/own.lyp", "/mine/own.lyp")])    # What the user chose stays.
+def test_another_interposer_brings_its_own_layer_sheet(
+        dialog, dialog_module, monkeypatch, in_field, left):
+    asked = []
+    monkeypatch.setattr(dialog_module, "discover_interposer_lyp", lambda *, board, root: (
+        asked.append(root), root and root + "/kit.lyp")[1])
+    dialog._board = None
+    dialog._filled_lyp = "/first/kit.lyp"
+    dialog._lyp_ctrl = Control(in_field)
+    dialog._interposer_root_ctrl = Control("/second")
+    refreshed = []
+    dialog._schedule_connection_refresh = lambda: refreshed.append(True)
+    dialog._on_interposer_root_changed()
+    assert dialog._lyp_ctrl.GetPath() == left
+    assert refreshed == [True] and asked == (["/second"] if left != in_field else [])
 
 
 NO_ROW_LAYER = "the export dialog gives it no outline layer. Set %s" % FIELD

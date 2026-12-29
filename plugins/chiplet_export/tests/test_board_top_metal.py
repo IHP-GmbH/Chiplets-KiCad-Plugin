@@ -118,7 +118,7 @@ def test_the_top_metal_is_the_packages_not_topmetal2(tmp_path, monkeypatch):
     assert str(caught.value) == top_metal_text("TopMetal2", "TopMetal1")
 
 
-def test_the_package_is_read_once_for_every_version_2_record(tmp_path, monkeypatch):
+def test_every_version_2_record_is_held_to_the_package(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "pcbnew", PCBNEW)
     first, _ = footprint(version_2())
     other = version_2()
@@ -128,11 +128,9 @@ def test_the_package_is_read_once_for_every_version_2_record(tmp_path, monkeypat
     board = board_for(first)
     board.Footprints = lambda: [first, second]
     layer_map = LayerMap(write_lyp(tmp_path / "selected.lyp", ALIASED), strict=True)
-    load = Mock(return_value=package("TopMetal2"))
     assert validate_board_pad_domains(
         board, methods_for(document()), load_layer_map=lambda: layer_map,
-        load_package=load) == {"U1": "attachment", "U2": "attachment"}
-    load.assert_called_once_with()
+        load_package=lambda: package("TopMetal2")) == {"U1": "attachment", "U2": "attachment"}
 
 
 def test_version_1_needs_no_package(tmp_path, monkeypatch):
@@ -241,10 +239,11 @@ def test_the_landing_has_the_shape_the_package_states(tmp_path, monkeypatch, pat
         return
     with pytest.raises(PadDomainError) as refused:
         check()
+    a_shape = {"square": "a square", "octagon": "an octagon", "circle": "a circle"}
     assert str(refused.value) == (
-        "U1 carrier layer: the landing is %s %s in the pad record%s. Write the footprint "
+        "U1 carrier layer: the landing is %s in the pad record%s. Write the footprint "
         "again with this package, or give the package the footprint was made for. Nothing was "
-        "written." % ("an" if recorded == "octagon" else "a", recorded, (
-            " and %s %s in the interposer package kit" % ("an" if stated == "octagon" else "a", stated)
-            if stated else ". The interposer package kit, of schema_version 1.5, states no shape, "
-            "and then every landing is a circle")))
+        "written." % (a_shape[recorded], {
+            None: ". The interposer package kit, of schema_version 1.5, states no shape, and "
+                  "then every landing is a circle",
+        }.get(stated, " and %s in the interposer package kit" % a_shape.get(stated))))
