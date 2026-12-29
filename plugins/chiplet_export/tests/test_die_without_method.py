@@ -217,7 +217,7 @@ def test_the_flip_chips_of_a_board_are_the_dies_the_chiplet_writes(monkeypatch):
     parts = [
         _writable_part("U2", flip), _writable_part("U1", flip),
         _writable_part("U3", {"ORIENTATION": "face_up"}), _writable_part("U4"),
-        _writable_part("P1", {**flip, "IO_CLASS": "wire_bond"}),
+        _writable_part("J1", {**flip, "IO_CLASS": "wire_bond"}),
         _writable_part("C1", {**flip, "Model": "cap_cmim"}),
         _writable_part("X1", flip, attributes=PAD_DOMAINS_PCBNEW.FP_EXCLUDE_FROM_BOM)]
     board = types.SimpleNamespace(Footprints=lambda: parts)
