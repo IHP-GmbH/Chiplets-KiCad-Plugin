@@ -2,15 +2,17 @@
 """A carrier drawn from its own technology package: metals, vias, pads."""
 
 import json
+import os
 
 import klayout.db as db
 import pytest
+import yaml
 
 from chiplet_export import carrier_pads, carrier_tables
 from chiplet_export import hyp_to_gds as h
 from chiplet_export.layer_map import CarrierPackageRefused, LayerMap, read_carrier_package
 
-from .conftest import FIXTURE_PDK_ROOT, write_carrier_package
+from .conftest import write_carrier_package
 
 LAYERS = {"LOW": 10, "CUT": 11, "HIGH": 12, "OPEN": 20, "EDGE": 30, "NOTE": 31}
 VIA = {"name": "v1", "emitter_name": "CUT", "connects": ["m1", "m2"],
@@ -18,17 +20,23 @@ VIA = {"name": "v1", "emitter_name": "CUT", "connects": ["m1", "m2"],
        "enclosure_bottom_um": 0.5, "enclosure_top_um": 1.0}
 
 
-def _kit(tmp_path, *, profile=True, via=VIA):
-    """The package of a made-up carrier: two metals, one cut."""
-    manifest = write_carrier_package(tmp_path, ident="made_up", lyp="kit.lyp")
+def _kit(tmp_path, *, ident="made_up", profile=True, vias=(VIA,), space=1.0,
+         stack=("LOW", "HIGH"), drop=()):
+    """The package of a made-up carrier: two metals, one cut. ``drop`` names
+    member files to leave out."""
+    manifest = write_carrier_package(tmp_path, ident=ident, lyp="kit.lyp",
+                                     stack="stack.json")
+    (tmp_path / "stack.json").write_text(json.dumps(
+        {"beol": {"metals": [{"name": name} for name in stack],
+                  "attachment_surface_z_um": 5.0}}))
     (tmp_path / "kit.lyp").write_text("<layer-properties>" + "".join(
         "<properties><name>%s.drawing</name><source>%d/0</source></properties>" % item
         for item in LAYERS.items()) + "</layer-properties>")
     (tmp_path / "routing.json").write_text(json.dumps({
         "routing_layers": [
-            {"abstract_name": "m1", "emitter_name": "LOW", "min_spacing_um": 1.0},
+            {"abstract_name": "m1", "emitter_name": "LOW", "min_spacing_um": space},
             {"abstract_name": "m2", "emitter_name": "HIGH", "min_spacing_um": 1.5}],
-        "vias": [via]}))
+        "vias": list(vias)}))
     (tmp_path / "profile.json").write_text(json.dumps(
         {"gds_layers": {"boundary": "EDGE.drawing", "pad_mark": "NOTE.drawing"}}))
     data = json.loads(manifest.read_text())
@@ -37,6 +45,8 @@ def _kit(tmp_path, *, profile=True, via=VIA):
         data["external"] = {"default_profile": "p",
                             "wire_bond": {"profiles": {"p": "profile.json"}}}
     manifest.write_text(json.dumps(data))
+    for name in drop:
+        (tmp_path / name).unlink()
     return read_carrier_package(tmp_path), LayerMap(str(tmp_path / "kit.lyp"))
 
 
@@ -46,31 +56,40 @@ def test_the_tables_are_the_packages(tmp_path):
     assert tables.via_layers == {("LOW", "HIGH"): "CUT"}
     assert tables.enclosures == {"CUT": (0.5, 1.0)}
     assert tuple(tables.via_rules.vias["CUT"]) == (2.0, 2.0, 1.0)
-    assert (tables.outline, tables.pad_mark, tables.via_stack) == ((30, 0), (31, 0), False)
+    assert (tables.outline, tables.pad_mark, tables.pad_metal) == ((30, 0), (31, 0), (12, 0))
 
 
-def test_the_reference_package_keeps_its_via_cell():
-    package = read_carrier_package(FIXTURE_PDK_ROOT)
-    tables = carrier_tables.read(package, _Sheet())
-    assert tables.via_stack and tables.technology == "intm4tm2"
-    assert tables.via_layers == h.GDSGenerator.VIA_LAYERS
+def test_nothing_is_read_for_intm4tm2(tmp_path):
+    """Its layouts are drawn with the export's own tables, so a routing file
+    in its package, right or wrong, changes nothing."""
+    package, sheet = _kit(tmp_path, ident="intm4tm2", profile=False, vias=())
+    assert carrier_tables.read(package, sheet) is None
 
 
-class _Sheet:
-    """Any layer by name; the reference package's sheet is not in the fixture."""
-
-    @staticmethod
-    def get_layer(name, _purpose="drawing"):
-        return (235, 0) if name == "prBoundary" else (1, 0)
+def _via(**changes):
+    return ({**VIA, **changes},)
 
 
 @pytest.mark.parametrize("kwargs, cause", [
     ({"profile": False}, "default_profile"),
-    ({"via": {k: v for k, v in VIA.items() if k != "enclosure_top_um"}}, "enclosure_top_um"),
+    ({"vias": ({k: v for k, v in VIA.items() if k != "enclosure_top_um"},)}, "enclosure_top_um"),
+    ({"vias": ()}, "vias between none"),
+    ({"vias": _via(connects=["m2", "m1"])}, "vias between HIGH and LOW"),
+    ({"vias": _via(emitter_name="ABSENT")}, "Layer 'ABSENT'"),
+    ({"vias": _via(min_cut_width_um=0)}, "CUT.min_cut_width_um is 0"),
+    ({"vias": _via(min_cut_spacing_um="2")}, "CUT.min_cut_spacing_um is '2'"),
+    ({"vias": _via(enclosure_bottom_um=-0.5)}, "CUT.enclosure_bottom_um is -0.5"),
+    ({"space": float("nan")}, "LOW.min_spacing_um is nan"),
+    ({"stack": ("LOW", "ABSENT")}, "Layer 'ABSENT'"),
 ])
 def test_a_package_that_leaves_something_out_is_refused(tmp_path, kwargs, cause):
     with pytest.raises(CarrierPackageRefused, match="^PACKAGE_SCHEMA_INVALID: .*" + cause):
         carrier_tables.read(*_kit(tmp_path, **kwargs))
+
+
+def test_a_missing_member_keeps_its_own_refusal(tmp_path):
+    with pytest.raises(CarrierPackageRefused, match="^PACKAGE_MEMBER_MISSING"):
+        carrier_tables.read(*_kit(tmp_path, drop=["routing.json"]))
 
 
 def test_each_metal_reaches_past_a_cut_by_its_own_enclosure(tmp_path):
@@ -90,16 +109,36 @@ def test_each_metal_reaches_past_a_cut_by_its_own_enclosure(tmp_path):
 
 
 class _Methods:
-    """The interconnect manifest reader, for one method."""
+    """The interconnect manifest reader, for the one method "m"."""
 
-    params = {"passiv_opening_um": 40.0, "ubm_enclosure_um": 4.0}
+    SUPPORTED_SCHEMA_VERSION = "1.2"
 
-    @staticmethod
-    def load_manifest():
-        return {"fab_anchors": {"a": {"layers": {"passiv": "20/0", "ubm": "21/0"}}}}
+    def __init__(self, **changes):
+        self.method = {
+            "fab_anchor": "a", "body_diameter_um": 60.0,
+            "pitch_rules": {"IXN_pitch": 80.0, "IXN_spacing": 20.0},
+            "fab_params": {"passivation_opening_um": 40.0, "pad_metal_enclosure_um": 5.0,
+                           "ubm_enclosure_um": 4.0},
+            **changes}
 
-    def fab_params(self, _method):
-        return self.params
+    def load_manifest(self):
+        return {"methods": {"m": self.method},
+                "fab_anchors": {"a": {"layers": {"passiv": "20/0", "ubm": "21/0"}}}}
+
+    def list_methods(self, _manifest=None):
+        return ["m"]
+
+    def get_method(self, name, _manifest=None):
+        return {"m": self.method}[name]
+
+    def fab_params(self, _method, _manifest=None, where=None):
+        return self.method["fab_params"]
+
+    def pitch_rules(self, _method, _manifest=None):
+        return self.method["pitch_rules"]
+
+    def layers_3d(self, _method, _manifest=None):
+        return [("ball", 50, 1)]
 
 
 def test_a_pad_is_drawn_from_its_method():
@@ -116,8 +155,126 @@ def test_a_pad_is_drawn_from_its_method():
     assert cell.dbbox().center() == db.DPoint(100.0, 200.0)
 
 
-def test_an_anchor_layer_without_an_enclosure_is_refused():
-    pads = carrier_pads.MethodPads(_Methods(), (12, 0))
-    with pytest.raises(ValueError, match=r"fab_params\.ubm_enclosure_um"):
-        pads.CuPillarGenerator(enclosure_um=5.0, bodies=[], passiv_opening_um=40.0,
-                               fab_anchor_id="a", fab_params={})
+@pytest.fixture
+def kit(tmp_path, monkeypatch):
+    """The made-up carrier as the interposer PDK in use, with its bump method."""
+    root = tmp_path / "kit"
+    root.mkdir()
+    _kit(root)
+    methods = _Methods()
+    monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(root))
+    monkeypatch.setattr(h, "_import_interconnect_manifest", lambda: methods)
+    return root, methods
+
+
+@pytest.mark.parametrize("changes, cause", [
+    ({}, None),
+    ({"pitch_rules": {"IXN_pitch": 80.0}}, "m: the method gives no pitch_rules.IXN_spacing"),
+    ({"fab_params": {"passivation_opening_um": 40.0, "pad_metal_enclosure_um": 5.0}},
+     "m: the method gives no fab_params.ubm_enclosure_um for the ubm layer of its fab anchor"),
+])
+def test_the_method_list_says_what_an_export_cannot_draw(kit, changes, cause):
+    kit[1].method.update(changes)
+    assert h.connection_method_availability() == {"m": cause}
+
+
+_HYP = """\
+{VERSION=2.14}
+{UNITS=METRIC LENGTH}
+{BOARD "b"
+  (PERIMETER_SEGMENT X1=0 Y1=0 X2=0.001 Y2=0)
+  (PERIMETER_SEGMENT X1=0.001 Y1=0 X2=0.001 Y2=-0.001)
+  (PERIMETER_SEGMENT X1=0.001 Y1=-0.001 X2=0 Y2=-0.001)
+  (PERIMETER_SEGMENT X1=0 Y1=-0.001 X2=0 Y2=0)
+}
+{STACKUP
+  (SIGNAL T=3.5e-05 P=0 C=1.724e-08 L="HIGH" M=COPPER)
+  (SIGNAL T=3.5e-05 P=0 C=1.724e-08 L="LOW" M=COPPER)
+}
+{DEVICES
+  (? REF="U1" L="HIGH" X=0.0005 Y=-0.0005 R=90.00 GDS_FILE="u1.gds")
+}
+{PADSTACK=1, 0.000002
+  ("HIGH", 0, 0.000004, 0.000004, 0.0, M)
+  ("LOW", 0, 0.000004, 0.000004, 0.0, M)
+}
+{NET="N"
+  (SEG X1=0.0001 Y1=-0.0001 X2=0.0009 Y2=-0.0001 W=0.000004 L="HIGH")
+  (SEG X1=0.0001 Y1=-0.0001 X2=0.0001 Y2=-0.0009 W=0.000004 L="LOW")
+  (VIA X=0.0001 Y=-0.0001 P=1)
+}
+"""
+
+
+def _export(tmp_path, root, method="m", **kwargs):
+    """The export of a board with one track on each metal, a via between them
+    and a die turned by 90 degrees; (result, output folder)."""
+    (tmp_path / "b.hyp").write_text(_HYP)
+    (tmp_path / "pins.json").write_text(json.dumps({
+        "version": 1, "chiplet_name": "U1", "dbu_um": 0.001, "pins": [
+            {"name": "p%d" % i, "type": "passive", "pad_index": i, "width_dbu": 60000.0,
+             "height_dbu": 60000.0, "center_x_dbu": x * 1000.0, "center_y_dbu": 50000.0}
+            for i, x in enumerate((-100.0, 100.0))]}))
+    out = tmp_path / "out"
+    out.mkdir()
+    return h.convert_hyp_to_gds(
+        hyp_path=str(tmp_path / "b.hyp"), output_path=str(out / "b.gds"),
+        lyp_path=str(root / "kit.lyp"), pad_locations={"U1": str(tmp_path / "pins.json")},
+        connection_type=method, **kwargs), out
+
+
+def test_an_export_is_drawn_from_the_package(tmp_path, kit):
+    done, out = _export(tmp_path, kit[0])
+    assert done is True
+    layout = db.Layout()
+    layout.read(str(out / "b.gds"))
+    drawn = {(info.layer, info.datatype): db.Region(
+                 layout.top_cell().begin_shapes_rec(layout.layer(info))).merged()
+             for info in layout.layer_infos()}
+    assert set(drawn) >= {(10, 0), (11, 0), (12, 0), (20, 0), (21, 0), (30, 0), (50, 1)}
+    # No number of IntM4TM2's own layers: its outline, metals, cuts and marks.
+    assert max(layer for layer, _datatype in drawn) == 50
+    assert drawn[30, 0].bbox().width() == 1000000
+    assert drawn[11, 0].bbox() == db.Box(99000, -101000, 101000, -99000)
+    # The pads turn with the die: (-100, 50) and (100, 50) seen from (500, -500).
+    assert sorted((box.bbox().center().x, box.bbox().center().y, box.bbox().width())
+                  for box in drawn[20, 0].each()) == [
+                      (450000, -600000, 40000), (450000, -400000, 40000)]
+
+
+@pytest.mark.parametrize("option, kwargs", [
+    ("--seal-ring", {"seal_ring": True}),
+    ("--insert-metal-fill", {"insert_metal_fill": True}),
+    ("--nofill-regions", {"nofill_regions_json": "regions.json"}),
+])
+def test_what_only_intm4tm2_has_is_refused(tmp_path, kit, capsys, monkeypatch, option, kwargs):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "regions.json").write_text(json.dumps({"regions": [{"layers": ["HIGH"]}]}))
+    done, out = _export(tmp_path, kit[0], **kwargs)
+    assert done is False and os.listdir(out) == []
+    assert ("CARRIER_UNSUPPORTED_TECHNOLOGY: the export draws what %s asks for with "
+            "IntM4TM2's cells and layers, and the interposer PDK in use is 'made_up'."
+            % option) in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("technology, adapter, refusal", [
+    ("made_up", "made_up", None),
+    ("intm4tm2", "made_up", "the .chiplet says the carrier's technology is 'intm4tm2'"),
+    ("made_up", "intm4tm2", "the .chiplet names the assembly check of IntM4TM2"),
+])
+def test_the_chiplet_must_name_the_carrier_in_use(tmp_path, kit, capsys, technology,
+                                                  adapter, refusal):
+    chiplet = tmp_path / "b.chiplet"
+    chiplet.write_text(yaml.safe_dump({
+        "format_version": "1.0", "assembly": {"name": "t"},
+        "interposer": {"adapter": adapter}, "components": [
+        {"id": "interposer", "type": "interposer", "technology": technology,
+         "dimensions": {"width": 1000.0, "height": 1000.0, "thickness": 100.0},
+         "position": {"x": 0.0, "y": 0.0, "z": 0.0}}]}, sort_keys=False))
+    before = chiplet.read_bytes()
+    done, out = _export(tmp_path, kit[0], method="", chiplet_file_path=str(chiplet))
+    error = capsys.readouterr().err
+    assert done is (refusal is None), error
+    if refusal:
+        assert "CARRIER_UNSUPPORTED_TECHNOLOGY: " + refusal in error
+        assert os.listdir(out) == [] and chiplet.read_bytes() == before

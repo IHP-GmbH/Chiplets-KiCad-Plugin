@@ -90,6 +90,10 @@ class _Validator:
         return _Report(self.params, results, checks)
 
 
+def _enclosure_key(layer):
+    return layer + "_enclosure_um"
+
+
 def _pair(text):
     layer, datatype = text.split("/")
     return int(layer), int(datatype)
@@ -117,7 +121,20 @@ class MethodPads:
         return {name: _pair(pair) for name, pair in layers.items()}
 
     def method_kwargs(self, method):
-        return {"fab_params": self.interconnect.fab_params(method)}
+        """What _Generator takes for ``method``. ValueError when the method
+        leaves out a number: without both pitch rules the pad check would pass
+        whatever the pads are."""
+        entry = self.interconnect.get_method(method)
+        rules = entry.get("pitch_rules") or {}
+        for rule in ("IXN_pitch", "IXN_spacing"):
+            if rules.get(rule) is None:
+                raise ValueError("the method gives no pitch_rules.%s" % rule)
+        fab_params = self.interconnect.fab_params(method)
+        for name in self.fab_anchor_openings(entry["fab_anchor"]):
+            if name != OPENING and _enclosure_key(name) not in fab_params:
+                raise ValueError("the method gives no fab_params.%s for the %s layer "
+                                 "of its fab anchor" % (_enclosure_key(name), name))
+        return {"fab_params": fab_params}
 
     @staticmethod
     def load_pin_lists(items):
@@ -158,11 +175,8 @@ class _Generator:
         self.squares = [(pads.pad_metal, passiv_opening_um + 2 * enclosure_um),
                         (openings.pop(OPENING), passiv_opening_um)]
         for name, pair in openings.items():
-            key = name + "_enclosure_um"
-            if key not in fab_params:
-                raise ValueError("the method gives no fab_params.%s for the %s layer "
-                                 "of its fab anchor" % (key, name))
-            self.squares.append((pair, passiv_opening_um + 2 * fab_params[key]))
+            self.squares.append(
+                (pair, passiv_opening_um + 2 * fab_params[_enclosure_key(name)]))
         self.layout = db.Layout()
         self.layout.dbu = 0.001
 

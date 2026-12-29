@@ -70,8 +70,6 @@ def make_pdk_root(base, descriptor=STACK_DESCRIPTOR, manifest=PACKAGE_MANIFEST):
         (root / "libs.tech" / "adk").mkdir(exist_ok=True)
         shutil.copyfile(str(manifest),
                         str(root / "libs.tech" / "adk" / "technology.json"))
-        shutil.copytree(str(PACKAGE_MANIFEST.parent / "routing"),
-                        str(root / "libs.tech" / "adk" / "routing"))
         stack = json.loads(Path(manifest).read_text(encoding="utf-8"))
     if descriptor is not None:
         target = root.joinpath(*stack["stack"]["path"].split("/"))

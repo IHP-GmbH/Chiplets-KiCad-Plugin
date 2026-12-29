@@ -1155,21 +1155,21 @@ class GDSGenerator:
         self._carrier_device_cells: set = set()
         # Their metal by net, when a terminal is on one (device_metal.Piece).
         self._device_metal: List[_device_metal.Piece] = []
-        self._pcells_available = ((tables is None or tables.via_stack)
-                                  and self._check_pcells_available())
+        # The via_stack cell draws SG13G2's cuts, which are IntM4TM2's.
+        self._pcells_available = tables is None and self._check_pcells_available()
 
     def _use_tables(self, tables: "_carrier_tables.CarrierTables") -> None:
-        """Draw with the layers of the carrier's package, not the class's."""
+        """Draw with the layers of the carrier's package, not the class's,
+        which are IntM4TM2's."""
         self.TECHNOLOGY = tables.technology
         self.METAL_LAYERS = tables.metals
         self.VIA_LAYERS = tables.via_layers
-        self.PRBOUNDARY_LAYER = tables.outline or self.PRBOUNDARY_LAYER
-        self.NOTCH_HEAL_KEEPOUT = tables.pad_mark or self.NOTCH_HEAL_KEEPOUT
-        if not tables.via_stack:
-            self.VIA_ENCLOSURES = tables.enclosures
-            self.KIND_OF_CUT = {cut: cut for cut in tables.via_layers.values()}
-            self.METAL_SPACE_RULES = {self.layer_map.get_layer(metal): metal
-                                      for metal in tables.metals}
+        self.PRBOUNDARY_LAYER = tables.outline
+        self.NOTCH_HEAL_KEEPOUT = tables.pad_mark
+        self.VIA_ENCLOSURES = tables.enclosures
+        self.KIND_OF_CUT = {cut: cut for cut in tables.via_layers.values()}
+        self.METAL_SPACE_RULES = {self.layer_map.get_layer(metal): metal
+                                  for metal in tables.metals}
 
     # Subpath from $PDK_ROOT to the KLayout tech of the SG13G2 base PDK
     # (where the SG13_dev via_stack PCell library lives).
@@ -5696,7 +5696,7 @@ def _connection_to_body_diameter(connection_type, manifest=None):
 class LandingCell(NamedTuple):
     """The pad cell bump_mirror draws one fab anchor's landings with."""
     anchor: str
-    pcell: str               # the IntM4TM2 PCell
+    pcell: str               # the IntM4TM2 PCell, or "square pad"
     group_prefix: str        # of each die's group cell, as CUPILLARS_<ref>
     openings: frozenset      # the (layer, datatype) UBM openings it draws
     table_6_1: bool          # the body diameter picks the opening (Cu pillar)
@@ -5732,6 +5732,8 @@ def _landing_cell(connection_type, anchor, bm):
                                frozenset(openings.values()), pad.table_6_1,
                                {"fab_anchor_id": anchor,
                                 **getattr(bm, "method_kwargs", lambda _m: {})(connection_type)})
+        except ValueError as exc:  # the method leaves out a number
+            raise ValueError("%s: %s" % (connection_type, exc)) from exc
         except Exception as exc:
             raise _bump_mirror_refusal(connection_type, bm, exc) from exc
     # An interposer PDK from before its per-anchor pad cells draws CuPillarPad
@@ -5803,6 +5805,16 @@ def _landings_manifest(what):
         raise _manifest_refusal(exc, what)
 
 
+def _own_tables():
+    """The tables of the carrier package in use, read with the package's own
+    layer sheet; None for IntM4TM2, or without a package."""
+    package = _layer_map.find_carrier_package(start=__file__)
+    if package is None or package.id == _layer_map.CARRIER_TECHNOLOGY:
+        return None
+    return _carrier_tables.read(
+        package, LayerMap(package.member("layer_properties", "lyp")))
+
+
 def connection_method_availability():
     """Every manifest method id, mapped to None or the reason it is refused.
 
@@ -5819,7 +5831,10 @@ def connection_method_availability():
         methods = _import_interconnect_manifest().list_methods(manifest)
     except Exception as exc:
         raise _manifest_refusal(exc, "the method list")
-    bm = _import_bump_mirror() if methods else None
+    try:
+        bm = _pad_drawer(_own_tables()) if methods else None
+    except _layer_map.CarrierPackageRefused as exc:
+        raise SourceRefused(str(exc)) from exc
     availability = {}
     for method in methods:
         try:
@@ -6034,13 +6049,6 @@ def _import_bump_mirror():
                   "INTERPOSER_PDK_ROOT or keep the sibling checkout).",
                   file=sys.stderr)
             return None
-        if not (Path(python_dir) / "bump_mirror.py").is_file():
-            package = _layer_map.require_carrier_package(start=__file__)
-            sheet = LayerMap(package.member("layer_properties", "lyp"))
-            tables = _carrier_tables.read(package, sheet)
-            if tables is not None and not tables.via_stack:
-                return _carrier_pads.MethodPads(_import_interconnect_manifest(),
-                                                sheet.get_layer(package.top_metal()))
         if str(python_dir) not in sys.path:
             sys.path.insert(0, str(python_dir))
         import bump_mirror
@@ -6060,12 +6068,21 @@ def _import_bump_mirror():
         return None
 
 
+def _pad_drawer(tables):
+    """What draws the landing pads: IntM4TM2's bump_mirror, or None when it is
+    not reachable; for a carrier with ``tables`` of its own, squares from the
+    numbers of the bump method (carrier_pads)."""
+    if tables is None:
+        return _import_bump_mirror()
+    return _carrier_pads.MethodPads(_import_interconnect_manifest(), tables.pad_metal)
+
+
 @_intm4tm2_scope()
 def _add_device_pillars(bm, pillar_gen, ref: str, bumps,
                         body_diameter_um: float, *, pcell: str) -> int:
-    """Draw one device's landings with bump_mirror, whose pad geometry is
-    the IntM4TM2 PCell ``pcell`` the generator was built for. Returns the
-    number of pads placed."""
+    """Draw one device's landings with ``bm`` (_pad_drawer). bump_mirror's pad
+    geometry is the IntM4TM2 PCell ``pcell`` the generator was built for.
+    Returns the number of pads placed."""
     ensure_lib = getattr(bm, '_ensure_pcell_lib', None)
     if ensure_lib is not None:
         ensure_lib()
@@ -6509,6 +6526,34 @@ def _report_via_refusal(exc: Exception) -> None:
           file=sys.stderr)
 
 
+def _other_carrier_refusal(technology, asked, chiplet, system) -> Optional[str]:
+    """Why a carrier other than IntM4TM2 cannot be exported as asked, or None.
+
+    ``asked`` is (option, given) for each thing the export draws with
+    IntM4TM2's own cells and layers. ``chiplet`` is the .chiplet to update: the
+    board writer names IntM4TM2 and its adapter there, whatever the carrier.
+    With a ``system`` file the technologies are that file's."""
+    options = [option for option, given in asked if given]
+    if options:
+        return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the export draws what %s asks for "
+                "with IntM4TM2's cells and layers, and the interposer PDK in use "
+                "is %r. Export without it." % (", ".join(options), technology))
+    chiplet = chiplet or {}
+    if (chiplet.get("interposer") or {}).get("adapter") == _layer_map.CARRIER_TECHNOLOGY:
+        return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the .chiplet names the assembly "
+                "check of IntM4TM2 (interposer.adapter), and the interposer PDK in "
+                "use is %r. Set the board's text variable INTERPOSER_ADAPTER to "
+                "that carrier's adapter." % technology)
+    for component in () if system else chiplet.get("components") or ():
+        named = component.get("technology")
+        if component.get("type") == "interposer" and named not in (None, technology):
+            return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the .chiplet says the carrier's "
+                    "technology is %r, but INTERPOSER_PDK_ROOT holds the package %r. "
+                    "Give the system file with --system-chiplet, which names the "
+                    "technologies." % (named, technology))
+    return None
+
+
 def _remove_files(paths: List[str]) -> None:
     for path in paths:
         if os.path.exists(path):
@@ -6711,8 +6756,8 @@ def convert_hyp_to_gds(
     try:
         package = _layer_map.find_carrier_package(start=__file__)
         tables = _carrier_tables.read(package, layer_map) if package else None
-        via_rules = (_read_via_rules(tech_json_path)
-                     if tables is None or tables.via_stack else tables.via_rules)
+        via_rules = (_read_via_rules(tech_json_path) if tables is None
+                     else tables.via_rules)
     except (ViaRulesRefused, _layer_map.CarrierPackageRefused) as exc:
         _report_via_refusal(exc)
         return False
@@ -6785,8 +6830,8 @@ def convert_hyp_to_gds(
             return False
     head_io_pad_refs = (_io_pad_refs(head_io_pads)
                         if chiplet_file_path else [])
+    head_chiplet = None
     if chiplet_file_path or with_chiplets:
-        head_chiplet = None
         if chiplet_file_path:
             try:
                 head_chiplet = _vendored_cfio().load(
@@ -6955,6 +7000,17 @@ def convert_hyp_to_gds(
         print(f"Parsed {len(cmim_devices)} cap_cmim device(s) from "
               f"{cmim_devices_json}")
 
+    if tables is not None:
+        refusal = _other_carrier_refusal(tables.technology, (
+            ("--seal-ring", seal_ring), ("--insert-metal-fill", insert_metal_fill),
+            ("--io-pads", head_io_pads), ("--cmim-devices", cmim_devices),
+            ("--nofill-regions", nofill_regions_json
+             and load_nofill_regions(nofill_regions_json) != []),
+        ), head_chiplet, system_chiplet)
+        if refusal:
+            _report_via_refusal(refusal)
+            return False
+
     if not parser.segments and not parser.vias:
         if cmim_devices:
             print("No trace/via geometry found in HYP file; continuing for the "
@@ -6990,7 +7046,9 @@ def convert_hyp_to_gds(
                   "written.", file=sys.stderr)
             return False
 
-    if generator._pcells_available:
+    if tables is not None:
+        print(f"Vias drawn from the routing file of {tables.technology}")
+    elif generator._pcells_available:
         print("PDK PCells available - using via_stack PCell for vias")
     else:
         print("PDK PCells not available - using simple rectangles for vias")
@@ -7115,7 +7173,7 @@ def convert_hyp_to_gds(
         requested = resolve_die_methods(pad_locations, die_connections,
                                         connection_type)
         connections_requested = bool(requested)
-        bm = _import_bump_mirror() if requested else None
+        bm = _pad_drawer(tables) if requested else None
         manifest = (_landings_manifest("the fab anchors of %s" % ", ".join(
             sorted(set(requested.values())))) if requested else None)
         device_methods = {}

@@ -6,7 +6,7 @@ routed-geometry writer writes it for its frozen typical_03 routed fixture with
 the top metal renamed AlTop and no KiCad view (its tests/test_routed_geometry.py,
 without_kicad_view_and_top_metal_named), so a version 2 record with no
 carrier.kicad_layer. Its sha256 below holds the bytes. The plugin decodes it; its board
-and layout remain IntM4TM2 only (README, carrier electrical pads).
+remains IntM4TM2 only (README, carrier electrical pads).
 """
 
 import hashlib

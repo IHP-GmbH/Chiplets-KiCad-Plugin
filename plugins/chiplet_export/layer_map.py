@@ -386,8 +386,8 @@ def find_carrier_package(*, env=None, start=None) -> Optional[CarrierPackage]:
 
     A set variable that holds no package is refused, not passed over for
     the sibling: the export would draw with a carrier other than the one
-    named. A package found either way is refused when the export does not
-    draw it (:func:`read_carrier_package`).
+    named. Whether the export can draw the package is decided where its
+    metals and vias are read (carrier_tables).
     """
     selected = (os.environ if env is None else env).get("INTERPOSER_PDK_ROOT")
     if selected and not Path(selected).joinpath(*PACKAGE_MANIFEST).is_file():

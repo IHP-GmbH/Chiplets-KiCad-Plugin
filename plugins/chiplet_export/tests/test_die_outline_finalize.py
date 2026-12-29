@@ -679,8 +679,9 @@ def test_an_undefined_orientation_leaves_the_output_dir_byte_identical(
 def test_a_second_carrier_is_refused_without_a_system(tmp_path, monkeypatch):
     """The KiCad dialog passes no --system-chiplet and the sheet by path, so
     neither reads the root; the worker reads it anyway, and a package of
-    another technology without a routing file stops the run before anything is written. The control is
-    test_declared_run_does_write, the same run on the IntM4TM2 root."""
+    another technology without a routing file stops the run before anything
+    is written. The control is test_declared_run_does_write, the same run on
+    the IntM4TM2 root."""
     hyp, _unused, out, chiplet = _board(tmp_path)
     root = tmp_path / "interposer_x"
     write_carrier_package(root, ident="interposer_x")

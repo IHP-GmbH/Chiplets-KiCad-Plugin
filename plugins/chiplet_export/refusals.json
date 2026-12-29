@@ -6,7 +6,7 @@
   "refusals": [
     {
       "id": "CARRIER_UNSUPPORTED_TECHNOLOGY",
-      "meaning": "The interposer technology is not the one of the interposer PDK in use, or that PDK does not say which metals and vias to draw."
+      "meaning": "The interposer technology is not the one of the interposer PDK in use, that PDK does not say which metals and vias to draw, or the export was asked for something it draws on IntM4TM2 only: wire-bond pads, a seal ring, metal fill, no-fill regions, MIM capacitors."
     },
     {
       "id": "PACKAGE_MANIFEST_MISSING"
