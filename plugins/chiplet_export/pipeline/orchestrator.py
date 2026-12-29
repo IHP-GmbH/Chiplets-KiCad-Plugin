@@ -65,6 +65,23 @@ DEPENDENCY_ROOT_MARKERS = {
 }
 
 
+def selected_interposer_root(board=None) -> str:
+    """The interposer package the user selects outside the dialog: the
+    environment variable INTERPOSER_PDK_ROOT, then the project text variable,
+    "" for neither. It is taken as given even when it holds no carrier
+    technology package, so the export refuses it; skipping it would use the
+    sibling checkout in its place without a word (the same rule as
+    discover_interconnect_root).
+    """
+    from .discovery import _lookup_text_var
+
+    for selected in (os.environ.get("INTERPOSER_PDK_ROOT", ""),
+                     _lookup_text_var(board, "INTERPOSER_PDK_ROOT") or ""):
+        if selected.strip():
+            return str(Path(selected).absolute())
+    return ""
+
+
 def discover_dependency_root(var_name: str, board=None,
                              start: Optional[str] = None) -> str:
     """Resolve an ecosystem dependency root for display in the dialog.
@@ -84,17 +101,14 @@ def discover_dependency_root(var_name: str, board=None,
         except OSError:
             return False
 
-    # A set INTERPOSER_PDK_ROOT is a selection, shown as given even when it
-    # holds no carrier technology package, so the worker refuses it; skipping it would
-    # offer the sibling checkout in its place without a word (the same rule
-    # as discover_interconnect_root).
-    selection = var_name == "INTERPOSER_PDK_ROOT"
-    env = os.environ.get(var_name, "")
-    if _valid(env) or (selection and env.strip()):
-        return str(Path(env).absolute())
-    text = _lookup_text_var(board, var_name) or ""
-    if _valid(text) or (selection and text.strip()):
-        return str(Path(text).absolute())
+    if var_name == "INTERPOSER_PDK_ROOT":
+        selected = selected_interposer_root(board)
+        if selected:
+            return selected
+    for named in (os.environ.get(var_name, ""),
+                  _lookup_text_var(board, var_name)):
+        if _valid(named):
+            return str(Path(named).absolute())
     here = Path(start or __file__).resolve()
     for base in here.parents:
         for dirname in dirnames:
@@ -145,13 +159,12 @@ def discover_interposer_lyp(board=None, start: Optional[str] = None,
 
     The ``layer_properties.lyp`` that the technology package under ``root``
     names, or under the discovered interposer PDK root when none is given: the
-    export refuses any other file (carrier_names). Without a package, the first
+    export refuses any other file (carrier_names). When that gives none, the first
     file that exists of the INTERPOSER_LYP environment variable and the
     INTERPOSER_LYP project text variable.
     The .lyp belongs to the interposer PDK, not the plugin, so there is no
-    bundled fallback: when nothing resolves, or the package cannot name it,
-    this returns "" (the dialog leaves the picker empty for the user, and
-    the worker refuses naming the cause). Mirrors the worker's own default
+    bundled fallback: when nothing resolves this returns "" (the dialog leaves
+    the picker empty for the user, and the export refuses naming the cause). Mirrors the worker's own default
     (hyp_to_gds._find_default_lyp).
     """
     from .discovery import _lookup_text_var
@@ -1918,6 +1931,10 @@ def run_export(board, options, plugin_dir,
 def _run_export(source, options, plugin_dir, on_log, cancel_event):
     """The sequence ``run_export`` describes, on an export source."""
     discovery_board = source.discovery_board
+    import dataclasses
+    options = dataclasses.replace(
+        options, interposer_pdk_root=(options.interposer_pdk_root
+                                      or selected_interposer_root(discovery_board)))
 
     # This must precede directory creation, worker discovery, pcbnew-bound
     # writer imports, tmpdir creation and every subprocess. The GUI used to
@@ -1979,7 +1996,6 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
         given_pads_refusal, resolve_lyp_path)
     from ..carrier_names import NamesRefused, resolve as resolve_names
     from .assembly_rules import AssemblyRulesRefused, assembly_rules_file
-    import dataclasses
 
     effective_lyp = options.lyp_override
     worker_start = Path(plugin_dir) / "hyp_to_gds.py"

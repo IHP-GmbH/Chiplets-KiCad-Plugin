@@ -2996,6 +2996,32 @@ def test_the_boards_sheet_is_read_with_the_interposer_of_the_options(
     assert result.error == "" and calls
 
 
+def test_the_boards_interposer_is_used_as_in_the_dialog(tmp_path, monkeypatch):
+    """An export without the dialog takes the package the board's variable names, and one
+    that is not there is refused, not replaced by the sibling checkout."""
+    root = _kit(tmp_path, monkeypatch)
+    monkeypatch.delenv("INTERPOSER_PDK_ROOT")
+
+    def exported(named, **changes):
+        calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+        board = _RunExportBoard()
+        board.GetProject = lambda: _FakeProject({"INTERPOSER_PDK_ROOT": str(named)})
+        result = orchestrator.run_export(
+            board, dataclasses.replace(_drc_options(tmp_path), **changes), "/unused/plugin")
+        return result, [call[call.index("--interposer-adapter") + 1] for call in calls
+                        if "/adk/run_drc.py" in call]
+
+    result, adapters = exported(root)
+    assert (result.error, adapters) == ("", ["my_kit"])
+    result, adapters = exported(tmp_path / "elsewhere")
+    assert result.error.startswith("PACKAGE_MANIFEST_MISSING: $INTERPOSER_PDK_ROOT is %s, "
+                                   % (tmp_path / "elsewhere")) and adapters == []
+    # What the export is given, and the environment, come before the board.
+    assert exported(tmp_path / "elsewhere", interposer_pdk_root=str(root))[1] == ["my_kit"]
+    monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(root))
+    assert exported(tmp_path / "elsewhere")[1] == ["my_kit"]
+
+
 def test_given_pads_are_refused_before_any_output(tmp_path, monkeypatch):
     calls, _seams = _install_staged_finalize_fakes(monkeypatch)
     root = _kit(tmp_path, monkeypatch, states="adk")
@@ -3052,6 +3078,11 @@ def _export_with_rules(tmp_path, monkeypatch, *, given="", adapter=""):
         assert calls == [] and not (tmp_path / "out").exists()
         return result, None
     (check,) = [call for call in calls if "/adk/run_drc.py" in call]
+    in_use = os.environ.get("INTERPOSER_PDK_ROOT")
+    states = (json.loads((Path(in_use) / "libs.tech/adk/technology.json").read_text())
+              .get("adapters") if in_use else None) or {}
+    assert check[check.index("--interposer-adapter") + 1] == (
+        adapter or states.get("interposer") or "intm4tm2")
     return result, (check[check.index("--assembly-rules") + 1]
                     if "--assembly-rules" in check else None)
 
