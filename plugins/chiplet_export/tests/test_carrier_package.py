@@ -189,6 +189,7 @@ GUARD_CASES = [
     ({"schema_version": "2.0", "requires_reader": "2.0.0"}, "PACKAGE_SCHEMA_INVALID"),
     ({"schema_version": "2.0", "requires_reader": 2.0}, "PACKAGE_SCHEMA_INVALID"),
     ({"schema_version": "2.0", "requires_reader": "2.1"}, "PACKAGE_SCHEMA_INVALID"),
+    ({"schema_version": "2.0", "requires_reader": "1.6"}, "PACKAGE_SCHEMA_INVALID"),
     ({"schema_version": "2.1", "requires_reader": "2.1"}, "PACKAGE_SCHEMA_VERSION"),
 ]
 MANIFEST_IDS = ["patch", "minor", "major", "no-minor", "number", "schema",
@@ -215,7 +216,7 @@ def test_the_package_validator_refuses_each_manifest_with_the_same_id(
     _cfio, package = spec_modules
     root = _package(tmp_path, **fields)
     try:
-        package.load_manifest(root, on_warn=lambda text: None)
+        package.load_manifest(root, obeys=("assembly_rules",), on_warn=lambda text: None)
         got = None
     except package.TechnologyPackageError as exc:
         got = exc.message_id
@@ -232,7 +233,7 @@ def test_a_guard_is_refused_in_the_package_validators_words(
     with pytest.raises(CarrierPackageRefused) as ours:
         read_carrier_package(root)
     with pytest.raises(package.TechnologyPackageError) as validators:
-        package.load_manifest(root, on_warn=lambda text: None)
+        package.load_manifest(root, obeys=("assembly_rules",), on_warn=lambda text: None)
     assert ours.value.message_id == refusal
     assert str(ours.value) == str(validators.value).replace(
         "chiplet_format_io", "chiplet export")

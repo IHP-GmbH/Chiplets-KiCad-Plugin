@@ -425,6 +425,13 @@ def _check_reader(path, data, version) -> None:
             "PACKAGE_SCHEMA_INVALID",
             "%s: requires_reader %s is not a version. Write it as "
             "\"MAJOR.MINOR\", for example \"2.1\"." % (path, json.dumps(stated)))
+    if floor[0] < version[0]:
+        raise CarrierPackageRefused(
+            "PACKAGE_SCHEMA_INVALID",
+            "%s: requires_reader %s says nothing for a package of "
+            "schema_version %s, since a reader of %d.x refuses it anyway. "
+            "Leave requires_reader out, or state %d.0 or later."
+            % (path, stated, data["schema_version"], floor[0], version[0]))
     if floor > version:
         raise CarrierPackageRefused(
             "PACKAGE_SCHEMA_INVALID",
