@@ -53,7 +53,8 @@ BUMPS = [("VSS", "U1", 7, 1280.0, 177.561), ("VSS", "U1", 8, 1290.0, 177.56),
          ("lane0", "U1", 3, 1075.0, 528.0), ("lane0", "U2", 0, 1488.0, 528.0)]
 #: Of each terminal the middle, from the device's centre, unturned, in um.
 MIDDLES = {("cap_cmim", "PLUS"): (-2.0, 0.0), ("cap_cmim", "MINUS"): (6.6, 0.0),
-           ("tfr", "PLUS"): (0.0, -12.0), ("tfr", "MINUS"): (0.0, 12.0)}
+           ("tfr", "PLUS"): (0.0, -12.0), ("tfr", "MINUS"): (0.0, 12.0),
+           ("other_resistor", "PLUS"): (0.0, -12.0), ("other_resistor", "MINUS"): (0.0, 12.0)}
 
 
 def sha256(path):
@@ -177,6 +178,14 @@ def test_the_layout_holds_the_names_of_the_design(wired, capsys):
         "layout": {"sha256": sha256(made.layout / "carrier.gds")}, "nets": 6,
         "names": [{"layer": "TopMetal1", "kind": "device_terminal", "count": 10},
                   {"layer": "TopMetal2", "kind": "bump", "count": 6}]}
+
+
+def test_a_device_of_any_kind_gets_its_names(wired, capsys):
+    """The router decides which devices a net can end on, not a list here."""
+    made = wired([("R1", "other_resistor", RES, [700, 200], 90)],
+                 [("VDD", "R1", "PLUS"), ("U2_ext[1]", "R1", "MINUS")])
+    assert made.run(), capsys.readouterr().err
+    assert made.names() == made.expected()
 
 
 def sibling(name):
@@ -530,12 +539,6 @@ def test_a_file_that_is_no_bumps_file_is_refused(wired, capsys, data, reason):
 def test_a_missing_bumps_file_is_refused(wired, capsys):
     made = wired()
     made.refused_saying(capsys, "No such file", bumps_json=str(made.folder / "none.json"))
-
-
-def test_a_coil_on_a_net_is_refused_by_name(wired, capsys):
-    made = wired([("L1", "inductor2", {"w": 4}, [750, 200], None)], ())
-    made.connect("VDD", "L1", "LA", wire=False)
-    made.refused(capsys, net_names.OTHER_KIND.format(net="VDD", device="L1", kind="inductor2"))
 
 
 def test_a_terminal_on_two_nets_is_refused(wired, capsys):

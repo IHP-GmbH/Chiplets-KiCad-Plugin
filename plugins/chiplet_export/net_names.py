@@ -26,9 +26,6 @@ BUMPS_FORMAT, BUMPS_VERSION = "interposer_pnr.bumps", 1
 REPORT_SCHEMA = "adk-net-names"
 REPORT_VERSION = "1.0.0"
 
-#: The devices the router can connect, interposer-pnr's CONNECTED_DEVICES.
-CONNECTED_DEVICES = ("cap_cmim", "tfr")
-
 #: The purpose of the layer sheet that the LVS reads net names from.
 NAME_PURPOSE = "text"
 
@@ -38,8 +35,6 @@ OTHER_BUMPS = ("{bumps} is not the bumps file the routed geometry was written fr
                "{found}, the document binds {bound}). Give the export the bumps file of the "
                "same run.")
 UNREADABLE = "{bumps} is not a bumps file this export can read: {reason}."
-OTHER_KIND = ("The net {net} ends on {device}, and the flow does not connect a device of the kind "
-              "{kind} yet. Take the device off the net.")
 TWO_NETS = "{device}.{terminal} is on net {one} and on net {other}. A terminal has one net."
 NO_TERMINAL = ("The net {net} ends on {device}.{terminal}, and the record of the drawn devices "
                "holds no such terminal in a form this export can read. It holds: {has}.")
@@ -86,15 +81,19 @@ class Wired(NamedTuple):
 def read(design, design_path, drawing, bumps_path, bumps_sha256) -> Optional[Wired]:
     """What the names are written from, checked before anything is drawn. None
     for a design without a device on a net: then no name is written and no
-    device is held against the wires. ``drawing`` is carrier_record.Drawing."""
+    device is held against the wires. ``drawing`` is carrier_record.Drawing.
+
+    Which devices a wire can reach is the router's to decide, from their drawn
+    metal. It writes no routed geometry for a design it refuses, and the bumps
+    file read here is bound by one, so no kind of device is refused here."""
     bumps = read_bumps(bumps_path, bumps_sha256) if bumps_path else None
-    kinds = {str(c.get("id")): c.get("device") for c in carrier_components(design)}
+    devices = {str(c.get("id")) for c in carrier_components(design)}
     nets: Dict[str, Dict[str, str]] = {}
     metals = {}
     for name, ends in _nets(design):
         for end in ends:
             device, terminal = str(end.get("component")), end.get("pin")
-            if device not in kinds:
+            if device not in devices:
                 continue
             other = nets.setdefault(device, {}).setdefault(terminal, name)
             if other != name:
@@ -107,8 +106,6 @@ def read(design, design_path, drawing, bumps_path, bumps_sha256) -> Optional[Wir
         raise NamesRefused(NOT_GIVEN.format(chiplet=design_path, ids=", ".join(sorted(nets))))
     for (device, terminal), layer in metals.items():
         net, held = nets[device][terminal], drawing.terminals[device]
-        if kinds[device] not in CONNECTED_DEVICES:
-            raise NamesRefused(OTHER_KIND.format(net=net, device=device, kind=kinds[device]))
         if terminal not in held:
             raise NamesRefused(NO_TERMINAL.format(net=net, device=device, terminal=terminal,
                                                   has=", ".join(sorted(held)) or "none"))

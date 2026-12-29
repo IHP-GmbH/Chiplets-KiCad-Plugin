@@ -53,18 +53,12 @@ class Resistor(_Cell):
             self.terminal(name, 0, low, w, low + 4000)
 
 
-class Coil(_Cell):
-    def produce_impl(self):
-        w, _l = self.size()
-        self.terminal("LA", 0, 0, w, 20000)
-
-
 class TerminalDevices(db.Library):
     def __init__(self):
         super().__init__()
         self.description = "carrier devices with terminals, for tests"
         self.technology = "terminaltech"
-        for cell in (Capacitor, Resistor, Coil):
+        for cell in (Capacitor, Resistor):
             self.layout().register_pcell(cell.__name__, cell())
         self.register("TerminalDevices")
 
