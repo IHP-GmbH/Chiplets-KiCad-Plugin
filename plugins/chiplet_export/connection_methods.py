@@ -40,6 +40,43 @@ def resolve_die_methods(die_refs, die_connections, default_method):
     return resolved
 
 
+def dies_without_method(flip_chip_refs, die_connections, default_method):
+    """The flip-chip dies, sorted, that neither name a method nor get the
+    assembly-wide one: nothing would draw their pads."""
+    named = resolve_die_methods(flip_chip_refs, die_connections, default_method)
+    return sorted(set(flip_chip_refs) - set(named))
+
+
+def no_method_refusal(refs, manifest, availability, *, cupillar_gds=False):
+    """Why an export of the flip-chip dies ``refs`` is refused, and what to do.
+
+    ``manifest`` is the interconnect PDK's, None when none was found;
+    ``availability`` the worker's report on its methods, whose refused ones
+    are not offered. ``cupillar_gds``: the pads come from a given layout, so
+    what is missing is the name in the .chiplet.
+    """
+    text = "No interconnect method for these flip-chip dies: %s. %s " % (
+        ", ".join(refs),
+        "The .chiplet cannot name how they are attached." if cupillar_gds
+        else "The export would draw no pads under them.")
+    text += ("Set the CONNECTION field of each die, or choose one method for "
+             "all dies (Connection stack in the dialog, --connection on the "
+             "command line). ")
+    if manifest is None:
+        return text + ("The interconnect PDK was not found, so its methods "
+                       "cannot be listed; set INTERCONNECT_PDK_ROOT.")
+    offered = [m for m in manifest.get("methods") or {}
+               if not availability.get(m)]
+    if not offered:
+        return text + ("The interconnect PDK offers no method whose pads can "
+                       "be drawn on this interposer.")
+    default = manifest.get("default_method")
+    offered.sort(key=lambda method: method != default)
+    return text + "The interconnect PDK offers: %s." % ", ".join(
+        method + (" (its default)" if method == default else "")
+        for method in offered)
+
+
 def refused_landings(availability, die_methods):
     """``(ref, method, reason)``, sorted by ref, for each die whose method the
     report refuses. Ids the report does not name pass."""

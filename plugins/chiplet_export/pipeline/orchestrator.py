@@ -29,7 +29,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
 from ..carrier_profile import FabParamsRefused, method_fab_params
-from ..connection_methods import refused_landings, resolve_die_methods
+from ..connection_methods import (
+    dies_without_method, no_method_refusal, refused_landings, resolve_die_methods)
 from ..layer_map import (
     PATH_VAR_MARKERS, CarrierPackageRefused, read_carrier_package,
 )
@@ -2067,6 +2068,31 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
             error="A text variable of the board cannot be used: %s\n"
                   "Correct the variable in the board, then export again." % exc)
 
+    # A flip-chip die nobody named a method for would get no pads, and the
+    # .chiplet could not say how it is attached.
+    flip_chips = source.list_flip_chip_refs()
+    unnamed = dies_without_method(flip_chips, effective_die_conns,
+                                  options.connection_type)
+    if unnamed and die_conns_read_error is not None:
+        return ExportResult(error="Cannot read the CONNECTION fields of the "
+                                  "dies: %s" % die_conns_read_error)
+    if unnamed:
+        availability = {}
+        if interconnect_manifest.manifest is not None:
+            try:
+                availability, _query = query_connection_availability(
+                    worker_python(), plugin_dir, dataclasses.replace(
+                        options,
+                        interconnect_pdk_root=interconnect_manifest.root),
+                    cancel_event=cancel_event)
+            except (ConnectionAvailabilityError, WorkerPythonNotFoundError):
+                # Then the list holds every method the PDK declares.
+                if cancel_event is not None and cancel_event.is_set():
+                    return ExportResult(cancelled=True)
+        return ExportResult(error=no_method_refusal(
+            unnamed, interconnect_manifest.manifest, availability,
+            cupillar_gds=bool(options.cupillar_gds)))
+
     try:
         Path(options.output_dir).mkdir(parents=True, exist_ok=True)
         # The worker (KLayout layout.write + the boundaries sidecar) does not
@@ -2183,6 +2209,8 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
                 chiplet_intermediate,
                 interconnect_manifest=interconnect_manifest,
                 export_report=export_report,
+                die_methods=resolve_die_methods(
+                    flip_chips, effective_die_conns, options.connection_type),
             )
         except Exception as exc:
             return _stopped_while_writing(

@@ -36,7 +36,7 @@ Outputs, `oracle/` (sha256):
 
 - `U1_pins.json` `82dcc2474ecf7378f65dbbc9ad2134d53f455820f0e09e42079655eead97c389`
 - `U2_pins.json` `ac17eb645cfbfd00dc4cc4114913e7744a721b9f749b1eb8d6990eff996c9981`
-- `cf_typical_03_from_schematic.draft.chiplet` `e0b6d45649f8acd35302add4dc1f74949098be68a57645755a750ab9b764ff0e`
+- `cf_typical_03_from_schematic.draft.chiplet` `de540567fd5bff78aff6109859b896476c831d8a0569647287dcce8eb4cc7407`
 - `counts.json` `3f212a8c037517194c36ae9d3f28aa9b74445ed57b3449756ad82535ad14f3ce`
 - `die_connections.json` `19872c2ac55430dfc80fb29ea3eb3c4279beb629cf1f87de2b9dbe94bb488f00`
 - `die_thicknesses.json` `350fab2b648b9e871ef2ef1addb3a34555601e45a0598b25b57726d5d15c6006`
