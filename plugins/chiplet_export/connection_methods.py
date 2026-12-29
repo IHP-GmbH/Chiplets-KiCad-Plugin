@@ -40,13 +40,6 @@ def resolve_die_methods(die_refs, die_connections, default_method):
     return resolved
 
 
-def dies_without_method(flip_chip_refs, die_connections, default_method):
-    """The flip-chip dies, sorted, that neither name a method nor get the
-    assembly-wide one: nothing would draw their pads."""
-    named = resolve_die_methods(flip_chip_refs, die_connections, default_method)
-    return sorted(set(flip_chip_refs) - set(named))
-
-
 def no_method_refusal(refs, manifest, availability, *, cupillar_gds=False):
     """Why an export of the flip-chip dies ``refs`` is refused, and what to do.
 

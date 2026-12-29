@@ -30,7 +30,7 @@ from typing import Dict, List, Optional, Tuple, Union
 
 from ..carrier_profile import FabParamsRefused, method_fab_params
 from ..connection_methods import (
-    dies_without_method, no_method_refusal, refused_landings, resolve_die_methods)
+    no_method_refusal, refused_landings, resolve_die_methods)
 from ..layer_map import (
     PATH_VAR_MARKERS, CarrierPackageRefused, read_carrier_package,
 )
@@ -1171,6 +1171,27 @@ def query_connection_availability(worker_py: str, plugin_dir: str,
             "%s printed %s" % (shown, exc)) from exc
 
 
+def _refuse_unnamed_dies(refs, interconnect_manifest, ask_availability, *,
+                         cupillar_gds, cancel_event) -> "ExportResult":
+    """The refusal of the flip-chip dies ``refs``, which name no method.
+
+    It offers the methods the worker can draw. A pre-generated ``cupillar_gds``
+    needs no pads drawn, and a worker that gives no answer refuses none: then
+    every method the PDK declares is in the list."""
+    from .discovery import WorkerPythonNotFoundError
+
+    availability = {}
+    if interconnect_manifest.manifest is not None and not cupillar_gds:
+        try:
+            availability, _query = ask_availability()
+        except (ConnectionAvailabilityError, WorkerPythonNotFoundError):
+            if cancel_event is not None and cancel_event.is_set():
+                return ExportResult(cancelled=True)
+    return ExportResult(error=no_method_refusal(
+        refs, interconnect_manifest.manifest, availability,
+        cupillar_gds=cupillar_gds))
+
+
 #: The worker command that lists an assembly's carrier device components.
 CARRIER_ENTRIES_SCRIPT = "carrier_entries.py"
 CARRIER_ENTRIES_TIMEOUT_SECONDS = 60
@@ -1948,6 +1969,13 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
                 or _discovery.find_worker_python(plugin_dir, board=discovery_board))
         return found_worker[0]
 
+    def connection_availability():
+        """What the worker says of the methods of this run's interconnect PDK."""
+        return query_connection_availability(
+            worker_python(), plugin_dir, dataclasses.replace(
+                options, interconnect_pdk_root=interconnect_manifest.root),
+            cancel_event=cancel_event)
+
     try:
         source.preflight(interconnect_manifest, worker_python=worker_python,
                          cancel_event=cancel_event)
@@ -2071,27 +2099,16 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
     # A flip-chip die nobody named a method for would get no pads, and the
     # .chiplet could not say how it is attached.
     flip_chips = source.list_flip_chip_refs()
-    unnamed = dies_without_method(flip_chips, effective_die_conns,
-                                  options.connection_type)
-    if unnamed and die_conns_read_error is not None:
-        return ExportResult(error="Cannot read the CONNECTION fields of the "
-                                  "dies: %s" % die_conns_read_error)
+    die_methods = resolve_die_methods(flip_chips, effective_die_conns,
+                                      options.connection_type)
+    unnamed = sorted(set(flip_chips) - set(die_methods))
     if unnamed:
-        availability = {}
-        if interconnect_manifest.manifest is not None:
-            try:
-                availability, _query = query_connection_availability(
-                    worker_python(), plugin_dir, dataclasses.replace(
-                        options,
-                        interconnect_pdk_root=interconnect_manifest.root),
-                    cancel_event=cancel_event)
-            except (ConnectionAvailabilityError, WorkerPythonNotFoundError):
-                # Then the list holds every method the PDK declares.
-                if cancel_event is not None and cancel_event.is_set():
-                    return ExportResult(cancelled=True)
-        return ExportResult(error=no_method_refusal(
-            unnamed, interconnect_manifest.manifest, availability,
-            cupillar_gds=bool(options.cupillar_gds)))
+        if die_conns_read_error is not None:
+            return ExportResult(error="Cannot read the CONNECTION fields of "
+                                      "the dies: %s" % die_conns_read_error)
+        return _refuse_unnamed_dies(
+            unnamed, interconnect_manifest, connection_availability,
+            cupillar_gds=bool(options.cupillar_gds), cancel_event=cancel_event)
 
     try:
         Path(options.output_dir).mkdir(parents=True, exist_ok=True)
@@ -2209,8 +2226,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
                 chiplet_intermediate,
                 interconnect_manifest=interconnect_manifest,
                 export_report=export_report,
-                die_methods=resolve_die_methods(
-                    flip_chips, effective_die_conns, options.connection_type),
+                die_methods=die_methods,
             )
         except Exception as exc:
             return _stopped_while_writing(
@@ -2391,11 +2407,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
         refused = []
         if landing_methods:
             try:
-                availability, query = query_connection_availability(
-                    worker_py, plugin_dir, dataclasses.replace(
-                        options,
-                        interconnect_pdk_root=interconnect_manifest.root),
-                    cancel_event=cancel_event)
+                availability, query = connection_availability()
             except ConnectionAvailabilityError as exc:
                 if cancel_event is not None and cancel_event.is_set():
                     _log("Cancelled during the connection methods check.")

@@ -106,7 +106,7 @@ def emit_intermediate_chiplet(facts, output_path, connection_stacks,
     ``connection_stacks`` is the block connection_stacks.
     emit_connection_stacks_block wrote from the run's interconnect manifest.
     ``die_methods`` is {ref: method id}. A flip-chip die it does not hold gets
-    no connection: run_export refuses such a die before it writes anything.
+    no connection; it is for the caller to refuse it, as run_export does.
 
     Returns True. Raises OSError if the path is not writable, and ValueError
     for a die ORIENTATION outside the frame contract (with the file already

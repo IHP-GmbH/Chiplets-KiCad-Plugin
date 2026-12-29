@@ -42,9 +42,8 @@ if not hasattr(pcbnew, "ExportBoardToChipletFile") or \
         allow_module_level=True,
     )
 
-from chiplet_export.writers._yaml import yaml_scalar  # noqa: E402
 from chiplet_export.writers.chiplet_writer import (  # noqa: E402
-    list_flip_chip_refs, read_die_connections, write_chiplet,
+    list_flip_chip_refs, write_chiplet as _write_chiplet,
 )
 from chiplet_export.writers.hyperlynx_writer import (  # noqa: E402
     board_outlines,
@@ -149,23 +148,11 @@ def _assert_byte_exact(label, baseline_path, candidate_path):
     )
 
 
-def _cpp_export(board, path):
-    """ExportBoardToChipletFile, with each die's own method in place of the one
-    fixed name the C++ exporter writes for every flip-chip die. That line is
-    the one intended difference between the two."""
-    assert pcbnew.ExportBoardToChipletFile(board, str(path)) is True, \
-        "C++ chiplet exporter returned False"
-    methods = read_die_connections(board)
-    parts = Path(path).read_bytes().split(b"\n  - id: ")
-    fixed = b"\n    connection: cupillar_opt2"
-    for ref in list_flip_chip_refs(board):
-        own = (b"\n    connection: " + yaml_scalar(methods[ref]).encode()
-               if ref in methods else b"")
-        head = yaml_scalar(ref).encode() + b"\n"
-        at = [i for i, part in enumerate(parts) if part.startswith(head)]
-        assert len(at) == 1 and parts[at[0]].count(fixed) == 1, ref
-        parts[at[0]] = parts[at[0]].replace(fixed, own)
-    Path(path).write_bytes(b"\n  - id: ".join(parts))
+def write_chiplet(board, path):
+    """The writer with the C++ exporter's rule for the method of a die, which
+    writes one fixed name for every flip chip."""
+    return _write_chiplet(board, path, die_methods=dict.fromkeys(
+        list_flip_chip_refs(board), "cupillar_opt2"))
 
 
 def _build_courtyards(board):
@@ -190,12 +177,13 @@ def _build_courtyards(board):
 # ---------------------------------------------------------------------------
 
 def test_chiplet_byte_exact(tmp_path, chiplet_board_path):
-    """write_chiplet must byte-match the C++ exporter (_cpp_export)."""
+    """write_chiplet must byte-match ExportBoardToChipletFile."""
     cpp_path = tmp_path / "cpp_baseline.chiplet"
     py_path = tmp_path / "python_port.chiplet"
 
     board = _build_courtyards(pcbnew.LoadBoard(chiplet_board_path))
-    _cpp_export(board, cpp_path)
+    assert pcbnew.ExportBoardToChipletFile(board, str(cpp_path)) is True, \
+        "C++ chiplet exporter returned False"
 
     board_py = _build_courtyards(pcbnew.LoadBoard(chiplet_board_path))
     assert write_chiplet(board_py, str(py_path)) is True, \
@@ -245,7 +233,7 @@ def test_chiplet_byte_exact_with_project_text_vars(tmp_path,
     # baseline does not build them itself, so without this the comparison is
     # against the cold-cache bounding-box fallback that no GUI user ever sees.
     board = _build_courtyards(pcbnew.LoadBoard(str(board_file)))
-    _cpp_export(board, cpp_path)
+    assert pcbnew.ExportBoardToChipletFile(board, str(cpp_path)) is True
     baseline = cpp_path.read_text()
     assert 'adapter: "textvar_probe_adapter"' in baseline, (
         "the C++ exporter did not pick the text variable up; the fixture "
@@ -331,7 +319,7 @@ def test_chiplet_byte_exact_multi_tech(tmp_path, chiplet_board_path):
         _add_die_footprint(board, "AAA1", "aaa_tech.lyp", "AAA1.gds", 2.0, 2.0)
         return _build_courtyards(board)
 
-    _cpp_export(prep(), cpp_path)
+    assert pcbnew.ExportBoardToChipletFile(prep(), str(cpp_path)) is True
     assert write_chiplet(prep(), str(py_path)) is True
     _assert_byte_exact("chiplet multi-tech", cpp_path, py_path)
 
@@ -358,7 +346,7 @@ def test_chiplet_byte_exact_hostile_names(tmp_path, chiplet_board_path):
                            1.0, 1.0)
         return _build_courtyards(board)
 
-    _cpp_export(prep(), cpp_path)
+    assert pcbnew.ExportBoardToChipletFile(prep(), str(cpp_path)) is True
     assert write_chiplet(prep(), str(py_path)) is True
     _assert_byte_exact("chiplet hostile names", cpp_path, py_path)
 
@@ -386,7 +374,7 @@ def test_chiplet_byte_exact_bare_boundary(tmp_path, chiplet_board_path,
         _add_die_footprint(board, boundary_ref, "sg13g2.lyp", "x.gds", 1.0, 1.0)
         return _build_courtyards(board)
 
-    _cpp_export(prep(), cpp_path)
+    assert pcbnew.ExportBoardToChipletFile(prep(), str(cpp_path)) is True
     assert write_chiplet(prep(), str(py_path)) is True
     _assert_byte_exact("chiplet bare-boundary %r" % boundary_ref,
                        cpp_path, py_path)

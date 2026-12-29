@@ -36,14 +36,14 @@ from .intermediate_chiplet import (  # noqa: F401
 # pcbnew-bound module; they stay importable from here.
 if "." in (__package__ or ""):
     from ..die_outline import (  # noqa: F401
-        CMIM, CMIM_MODEL, FIELD as DIE_OUTLINE_LAYER_FIELD, IO_PAD,
+        ARCHIVED_DIE, CMIM, CMIM_MODEL, FIELD as DIE_OUTLINE_LAYER_FIELD, IO_PAD,
         NOT_EMITTED, OUTLINE_DIE, die_role, is_cmim,
     )
     from ..draft_net_names import BoardCarrier, planner_net, read_board_carriers
     from .. import io_pads_manifest as _io_pads_manifest
 else:
     from die_outline import (  # noqa: F401
-        CMIM, CMIM_MODEL, FIELD as DIE_OUTLINE_LAYER_FIELD, IO_PAD,
+        ARCHIVED_DIE, CMIM, CMIM_MODEL, FIELD as DIE_OUTLINE_LAYER_FIELD, IO_PAD,
         NOT_EMITTED, OUTLINE_DIE, die_role, is_cmim,
     )
     from draft_net_names import BoardCarrier, planner_net, read_board_carriers
@@ -679,7 +679,7 @@ def list_flip_chip_refs(board):
     """Sorted refs of the dies the .chiplet writes as flip chips."""
     return sorted(fp.GetReference() for fp in list(board.Footprints())
                   if _field_text(fp, "ORIENTATION") == "flip_chip"
-                  and die_role(fp, pcbnew) not in (NOT_EMITTED, IO_PAD, CMIM))
+                  and die_role(fp, pcbnew) in (OUTLINE_DIE, ARCHIVED_DIE))
 
 
 def read_die_connections(board):
@@ -1082,7 +1082,9 @@ def write_chiplet(board, output_path, interconnect_manifest=None, export_report=
             (draft_net_names.read_export_report), or None; see
             carrier_identities.
         die_methods: {ref: method id} of the dies, as the export resolved
-            them; None takes the board's CONNECTION fields.
+            them; None takes the board's CONNECTION fields. A flip-chip
+            die without one is written without a connection; run_export
+            refuses it before it comes here.
 
     Returns:
         True on success.

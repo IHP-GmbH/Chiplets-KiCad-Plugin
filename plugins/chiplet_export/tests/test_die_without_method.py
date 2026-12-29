@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from chiplet_export.connection_methods import dies_without_method, no_method_refusal
+from chiplet_export.connection_methods import no_method_refusal
 from chiplet_export.pipeline import orchestrator
 from chiplet_export.writers.connection_stacks import InterconnectManifestSnapshot
 from chiplet_export.writers.intermediate_chiplet import (
@@ -32,14 +32,6 @@ OFFER = "The interconnect PDK offers: pillar (its default), bump, tall."
 
 def names(refs):
     return "No interconnect method for these flip-chip dies: %s. " % refs
-
-
-def test_a_die_is_named_by_its_own_method_or_by_the_one_for_all():
-    refs = ["U2", "U1", "U3"]
-    assert dies_without_method(refs, {"U1": "bump"}, "") == ["U2", "U3"]
-    assert dies_without_method(refs, {"U1": "bump"}, "pillar") == []
-    assert dies_without_method(refs, {"U1": ""}, "pillar") == ["U1"]
-    assert dies_without_method([], {}, "") == []
 
 
 @pytest.mark.parametrize("manifest,availability,offer", [
@@ -111,10 +103,20 @@ def test_only_the_dies_without_a_method_are_named(tmp_path, monkeypatch):
             names("U2") + NO_PADS + SET_IT + OFFER)
 
 
+def test_an_entry_that_says_none_is_not_the_method_for_all_dies(tmp_path, monkeypatch):
+    refused(tmp_path, export(tmp_path, monkeypatch, connection_type="pillar",
+                             die_connections={"U1": ""}),
+            names("U1") + NO_PADS + SET_IT + OFFER)
+
+
 def test_a_given_pillar_layout_names_no_method_either(tmp_path, monkeypatch):
-    refused(tmp_path, export(tmp_path, monkeypatch, cupillar_gds="/given/pillars.gds"),
+    # Its pads are drawn already, so what the worker can draw is not asked.
+    outcome = export(tmp_path, monkeypatch, cupillar_gds="/given/pillars.gds",
+                     answer=dict.fromkeys(MANIFEST["methods"], "no pad cell"))
+    refused(tmp_path, outcome,
             names("U1, U2") + "The .chiplet cannot name how they are attached. "
             + SET_IT + OFFER)
+    assert outcome[3] == []
 
 
 def test_without_an_interconnect_pdk_the_worker_is_not_asked(tmp_path, monkeypatch):
