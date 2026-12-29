@@ -123,8 +123,11 @@ class BoardSource(ExportSource):
 
     def preflight_adapters(self, interconnect_manifest):
         """Refuse (ValueError) an adapter in the board's text variables that
-        the .chiplet writer would refuse, before any output exists."""
-        _chiplet_writer().read_adapters(self.board, interconnect_manifest)
+        the .chiplet writer would refuse, before any output exists. Returns
+        the interposer adapter the .chiplet will name."""
+        _interconnect, interposer = _chiplet_writer().read_adapters(
+            self.board, interconnect_manifest)
+        return interposer
 
     # The intermediates the worker reads.
 

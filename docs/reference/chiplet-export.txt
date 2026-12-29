@@ -3,7 +3,8 @@ usage: chiplet-export [-h] --board BOARD [--routed-geometry ROUTED_GEOMETRY]
                       OUTPUT_DIR [--require-drc | --allow-drc-fail]
                       [--interposer-adapter INTERPOSER_ADAPTER]
                       [--interconnect-adapter INTERCONNECT_ADAPTER]
-                      [--connection CONNECTION] [--insert-metal-fill]
+                      [--assembly-rules FILE] [--connection CONNECTION]
+                      [--insert-metal-fill]
                       [--fill-mode {single-pass,closure}] [--seal-ring]
                       [--system-chiplet SYSTEM_CHIPLET]
                       [--nofill-regions NOFILL_REGIONS]
@@ -44,6 +45,11 @@ options:
                         interconnect.adapter from the .chiplet (absent there =
                         no interconnect axis). Required with --routed-
                         geometry, empty for none.
+  --assembly-rules FILE
+                        The file with the smallest distance between dies and
+                        the smallest die area, when the interposer states its
+                        own. Not needed when the interposer package names it.
+                        Without either, the ADK's file is used.
   --connection CONNECTION
                         Connection stack (e.g. cupillar_opt1/2/3). A cupillar
                         stack or a solder bump auto-generates its landings

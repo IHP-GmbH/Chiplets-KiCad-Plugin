@@ -112,7 +112,13 @@ def plan(document, system, pads=()):
                                      "Point INTERPOSER_PDK_ROOT to the package "
                                      "of %r, or name %r as the carrier's "
                                      "technology in the system file."
-                                     % (tech, carrier, tech, carrier)))
+                                     % (tech, carrier, tech, carrier)
+                              if package else
+                              "CARRIER_UNSUPPORTED_TECHNOLOGY: the carrier's "
+                              "technology is %r, and no interposer package was "
+                              "found, so it is not known whether %s states its own "
+                              "distances between dies. Set INTERPOSER_PDK_ROOT to "
+                              "the package of %s." % (tech, tech, tech)))
             continue
         bindings[ident] = tech
 

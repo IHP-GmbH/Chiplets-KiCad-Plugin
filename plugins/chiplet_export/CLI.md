@@ -17,6 +17,7 @@ fails when the flags table below and the parser disagree.
 chiplet-export --board BOARD --output-dir DIR
                [--require-drc | --allow-drc-fail]
                [--interposer-adapter ID] [--interconnect-adapter ID]
+               [--assembly-rules FILE]
                [--connection METHOD]
                [--insert-metal-fill] [--fill-mode {single-pass,closure}]
                [--seal-ring] [--system-chiplet CHIPLET]
@@ -61,6 +62,7 @@ written: the worker reads the document.
 | `--allow-drc-fail` | flag | off | Exit 0 instead of 3 when the files were written but the assembly DRC did not pass; the last line says which outcome it let through. |
 | `--interposer-adapter` | adapter id | the `.chiplet`'s `interposer.adapter`, else `intm4tm2` | The interposer adapter the assembly DRC runs with. An id, never a path. It does not change the `.chiplet`, whose adapter comes from the board's `INTERPOSER_ADAPTER` text variable. With `--routed-geometry` it is required, must not be empty, and is also the `.chiplet`'s adapter; without it the export is refused with exit 1 and nothing created. |
 | `--interconnect-adapter` | adapter id | the `.chiplet`'s `interconnect.adapter`; absent there, no interconnect axis | The interconnect adapter the assembly DRC runs with. An id, never a path. With `--routed-geometry` it is required (empty for none); without it the export is refused with exit 1 and nothing created. It is not written into the `.chiplet` on either path: the worker adds the `interconnect` block from the die connections. |
+| `--assembly-rules` | path | the file the interposer package names, else the ADK's | The file with the smallest distance between dies and the smallest die area, when the interposer states its own; the assembly DRC uses it whole in place of the ADK's. An interposer package of version 2.0 can name this file (`assembly_rules`), and then the option is not needed: it may only name a file of the same content, and the interposer adapter must be the one the package names (`adapters.interposer`). Otherwise the export is refused with exit 1 and nothing created. |
 | `--connection` | method id | none | The assembly-wide default connection stack, a method the interconnect PDK manifest declares (for example `cupillar_opt1`). A die's own `CONNECTION` field wins over it. A Cu-pillar stack or a solder bump generates its landings from the die pads. A die whose method's landing the worker cannot draw, as `connection_methods.py` reports, is refused before the export stages anything. Empty: each die keeps its own `CONNECTION`. |
 | `--insert-metal-fill` | flag | off | Stamp metal density fill on the interposer GDS with the interposer PDK's fill engine (`fill_closure.fill_stack`). Without the `klayout` binary on `PATH` the fill is skipped with a message; a PDK without the engine fails the export (exit 1). |
 | `--fill-mode` | `single-pass` or `closure` | `single-pass` | `single-pass` stamps every metal once; `closure` iterates Metal4/Metal5 against the density deck until in band. Ignored without `--insert-metal-fill`. |

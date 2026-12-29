@@ -117,6 +117,13 @@ def _build_parser():
              "with --routed-geometry, empty for none.",
     )
     parser.add_argument(
+        "--assembly-rules", default="", metavar="FILE",
+        help="The file with the smallest distance between dies and the smallest "
+             "die area, when the interposer states its own. Not needed when the "
+             "interposer package names it. Without either, the ADK's file is "
+             "used.",
+    )
+    parser.add_argument(
         "--connection", default="",
         help="Connection stack (e.g. cupillar_opt1/2/3). A cupillar stack "
              "or a solder bump auto-generates its landings from the die pads. "
@@ -329,6 +336,8 @@ def _export(source, args, output_dir):
         connection_type=args.connection,
         interposer_adapter=args.interposer_adapter or "",
         interconnect_adapter=args.interconnect_adapter or "",
+        assembly_rules=(str(Path(args.assembly_rules).absolute())
+                        if args.assembly_rules else ""),
         insert_metal_fill=args.insert_metal_fill,
         fill_mode=args.fill_mode,
         seal_ring=args.seal_ring,

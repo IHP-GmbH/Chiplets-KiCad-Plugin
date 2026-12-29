@@ -525,6 +525,11 @@ def test_build_adk_drc_argv_with_all_optionals(tmp_path):
     assert args[args.index("--run_mode") + 1] == "deep"
 
 
+def test_build_adk_drc_argv_adds_the_assembly_rules_when_set():
+    args = build_adk_drc_argv(ADK_RUNNER, GDS, ADAPTER, assembly_rules="/kit/rules.json")
+    assert args[-2:] == ["--assembly-rules", "/kit/rules.json"]
+
+
 def test_build_adk_drc_argv_threads_zero_passes_through():
     # 0 is a legitimate caller-specified value (forces single-thread);
     # the builder must not treat it as "unset".
@@ -2936,6 +2941,108 @@ def test_an_adapter_text_variable_typo_is_refused_before_any_output(
         "Correct the variable in the board, then export again.")
     assert not Path(options.output_dir).exists()
     assert calls == []
+
+
+# ---------------------------------------------------------------------------
+# An interposer with its own distances between dies
+# ---------------------------------------------------------------------------
+
+OWN_RULES = "libs.tech/adk/assembly_rules.json"
+
+
+def _kit(tmp_path, monkeypatch, *, states=True, content='{"rules": {}}\n'):
+    """A package, in use, that names its adapter ``my_kit`` and, with
+    ``states``, its own rules file. What the file holds is the ADK's to check."""
+    root = tmp_path / "kit"
+    manifest = write_carrier_package(root, ident="my_kit")
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data.update(schema_version="2.0",
+                adapters={"interposer": "my_kit", "interconnect": "my_bumps"})
+    if states:
+        data["assembly_rules"] = {"path": OWN_RULES}
+        (root / OWN_RULES).write_text(content, encoding="utf-8")
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(root))
+    return root
+
+
+def _export_with_rules(tmp_path, monkeypatch, *, board="my_kit", given="", adapter=""):
+    """(result, the assembly check's --assembly-rules or None). ``board`` is the
+    adapter the .chiplet names."""
+    import dataclasses
+    calls, _seams = _install_staged_finalize_fakes(monkeypatch)
+    sys.modules["chiplet_export.writers.chiplet_writer"].read_adapters = (
+        lambda *_a, **_kw: ("", board))
+    result = orchestrator.run_export(
+        _RunExportBoard(), dataclasses.replace(
+            _drc_options(tmp_path), assembly_rules=str(given), interposer_adapter=adapter),
+        "/unused/plugin")
+    if result.error:
+        assert calls == [] and not (tmp_path / "out").exists()
+        return result, None
+    (check,) = [call for call in calls if "/adk/run_drc.py" in call]
+    return result, (check[check.index("--assembly-rules") + 1]
+                    if "--assembly-rules" in check else None)
+
+
+def test_the_interposers_own_distances_reach_the_check(tmp_path, monkeypatch):
+    root = _kit(tmp_path, monkeypatch)
+    result, used = _export_with_rules(tmp_path, monkeypatch)
+    assert (result.error, used) == ("", str(root / OWN_RULES))
+
+
+def test_without_own_distances_the_check_runs_as_before(tmp_path, monkeypatch):
+    _kit(tmp_path, monkeypatch, states=False)
+    assert _export_with_rules(tmp_path, monkeypatch, board="intm4tm2")[1] is None
+    monkeypatch.delenv("INTERPOSER_PDK_ROOT")
+    assert _export_with_rules(tmp_path, monkeypatch, board="intm4tm2")[1] is None
+
+
+@pytest.mark.parametrize("states", [True, False])
+def test_a_given_file_is_used(tmp_path, monkeypatch, states):
+    root = _kit(tmp_path, monkeypatch, states=states)
+    given = tmp_path / "given.json"
+    given.write_bytes((root / OWN_RULES).read_bytes() if states else b"{}")
+    assert _export_with_rules(tmp_path, monkeypatch, given=given)[1] == str(given)
+
+
+def test_a_given_file_other_than_the_packages_is_refused(tmp_path, monkeypatch):
+    root = _kit(tmp_path, monkeypatch)
+    given = tmp_path / "given.json"
+    given.write_text("{}")
+    result, _used = _export_with_rules(tmp_path, monkeypatch, given=given)
+    assert result.error == (
+        "The interposer package my_kit (%s) states its own assembly rules in %s, and "
+        "--assembly-rules names a file with other content: %s. With this package only its own "
+        "file can be used. Leave out --assembly-rules. To try other values, change the file in "
+        "a copy of the package." % (root, OWN_RULES, given))
+
+
+@pytest.mark.parametrize("states", [True, False])
+def test_a_given_file_that_is_not_there_is_refused(tmp_path, monkeypatch, states):
+    _kit(tmp_path, monkeypatch, states=states)
+    given = tmp_path / "none.json"
+    result, _used = _export_with_rules(tmp_path, monkeypatch, given=given)
+    assert result.error == (
+        "The assembly rules file %s cannot be read: No such file or directory. No other values "
+        "were used in its place. Check the path given to --assembly-rules." % given)
+
+
+@pytest.mark.parametrize("board, option", [("intm4tm2", ""), ("my_kit", "intm4tm2")])
+def test_another_adapter_than_the_packages_is_refused(tmp_path, monkeypatch, board, option):
+    _kit(tmp_path, monkeypatch)
+    result, _used = _export_with_rules(
+        tmp_path, monkeypatch, board=board, adapter=option)
+    assert result.error == (
+        "The interposer package my_kit states its own distances for its adapter my_kit, and "
+        "the adapter in use is intm4tm2. The two belong together. Use the adapter my_kit.")
+
+
+def test_a_rules_file_the_package_lacks_is_refused(tmp_path, monkeypatch):
+    root = _kit(tmp_path, monkeypatch)
+    (root / OWN_RULES).unlink()
+    result, _used = _export_with_rules(tmp_path, monkeypatch)
+    assert result.error.startswith("PACKAGE_MEMBER_MISSING: assembly_rules.path in ")
 
 
 def test_a_shape_that_is_no_keepout_refuses_the_export(tmp_path, monkeypatch):

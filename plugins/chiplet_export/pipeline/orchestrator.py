@@ -259,6 +259,10 @@ class ExportOptions:
     # `interposer.adapter` field, with DEFAULT_INTERPOSER_ADAPTER as the
     # final fallback.
     interposer_adapter: str = ""
+    # The file with the interposer's own distances between dies, for a caller
+    # that has read the technology package. Empty = the package in use says
+    # (pipeline/assembly_rules.py). Drives run_drc's --assembly-rules.
+    assembly_rules: str = ""
     # Interconnect axis adapter override. Empty = read from the .chiplet file's
     # `interconnect.adapter` field; absent there too = no interconnect axis.
     interconnect_adapter: str = ""
@@ -1216,7 +1220,8 @@ def build_adk_drc_argv(adk_runner_path: str,
                        threads: Optional[int] = None,
                        run_mode: Optional[str] = None,
                        interconnect_adapter: str = "",
-                       interconnect_methods: str = "") -> List[str]:
+                       interconnect_methods: str = "",
+                       assembly_rules: str = "") -> List[str]:
     """Construct argv for the ADK ``run_drc.py`` subprocess.
 
     The returned list begins with ``adk_runner_path`` and the required
@@ -1243,6 +1248,8 @@ def build_adk_drc_argv(adk_runner_path: str,
         args += ["--interconnect-adapter", interconnect_adapter]
     if interconnect_methods:
         args += ["--interconnect-methods", interconnect_methods]
+    if assembly_rules:
+        args += ["--assembly-rules", assembly_rules]
     return args
 
 
@@ -1961,7 +1968,10 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
     # Carrier metadata is a physical contract, not an optional extraction hint.
     # Check it before output creation, including explicit pin/GDS overrides.
     from ..pad_domains import PadDomainError, validate_export_pad_sources
-    from ..layer_map import LayerMap, require_carrier_package, resolve_lyp_path
+    from ..layer_map import (
+        CarrierPackageRefused, LayerMap, find_carrier_package,
+        require_carrier_package, resolve_lyp_path)
+    from .assembly_rules import AssemblyRulesRefused, assembly_rules_file
     import dataclasses
 
     effective_lyp = options.lyp_override
@@ -2061,11 +2071,17 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
     except ValueError as exc:
         return ExportResult(error="IO pad carriers refused: %s" % exc)
     try:
-        source.preflight_adapters(interconnect_manifest)
+        stated_adapter = source.preflight_adapters(interconnect_manifest)
     except ValueError as exc:
         return ExportResult(
             error="A text variable of the board cannot be used: %s\n"
                   "Correct the variable in the board, then export again." % exc)
+    try:
+        assembly_rules = assembly_rules_file(
+            find_carrier_package(env=carrier_env(), start=worker_start),
+            options.assembly_rules, options.interposer_adapter or stated_adapter)
+    except (AssemblyRulesRefused, CarrierPackageRefused) as exc:
+        return ExportResult(error=str(exc))
 
     try:
         Path(options.output_dir).mkdir(parents=True, exist_ok=True)
@@ -2860,6 +2876,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
                         topcell=options.top_cell or None,
                         interconnect_adapter=effective_interconnect,
                         interconnect_methods=ixn_methods_sidecar,
+                        assembly_rules=assembly_rules,
                     )
                     adk_command = [worker_py] + adk_cli
                     _log("$ " + " ".join(adk_command))

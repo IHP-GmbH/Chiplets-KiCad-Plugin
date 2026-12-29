@@ -160,10 +160,12 @@ def test_a_manifest_that_leaves_through_a_link_is_refused(tmp_path):
         read_carrier_package(root)
 
 
+OWN_RULES = {"assembly_rules": {"path": "libs.tech/adk/assembly_rules.json"},
+             "adapters": {"interposer": "my_kit", "interconnect": "my_bumps"}}
 MANIFEST_CASES = [
     ({"schema_version": "1.0.0"}, None),
     ({"schema_version": "1.3"}, None),
-    ({"schema_version": "2.0"}, "PACKAGE_SCHEMA_VERSION"),
+    ({"schema_version": "3.0"}, "PACKAGE_SCHEMA_VERSION"),
     ({"schema_version": "1"}, "PACKAGE_SCHEMA_VERSION"),
     ({"schema_version": 1.0}, "PACKAGE_SCHEMA_VERSION"),
     ({"schema": "technology"}, "PACKAGE_SCHEMA_INVALID"),
@@ -173,10 +175,25 @@ MANIFEST_CASES = [
     ({"roles": []}, "PACKAGE_SCHEMA_INVALID"),
     ({"id": None}, "PACKAGE_SCHEMA_INVALID"),
     ({"id": "interposer_x"}, None),
+    ({"schema_version": "2.0"}, None),
+    ({"schema_version": "2.0", **OWN_RULES}, None),
+    ({"schema_version": "2.1", "requires_reader": "2.0", **OWN_RULES}, None),
+]
+#: The guards of a key that must be obeyed.
+GUARD_CASES = [
+    ({"schema_version": "1.6", **OWN_RULES}, "PACKAGE_SCHEMA_VERSION"),
+    ({"schema_version": "1.5", "requires_reader": "1.5"}, "PACKAGE_SCHEMA_VERSION"),
+    ({"schema_version": "2.0", "assembly_rules": OWN_RULES["assembly_rules"]},
+     "PACKAGE_SCHEMA_INVALID"),
+    ({"schema_version": "2.0", "requires_reader": "two"}, "PACKAGE_SCHEMA_INVALID"),
+    ({"schema_version": "2.0", "requires_reader": "2.0.0"}, "PACKAGE_SCHEMA_INVALID"),
+    ({"schema_version": "2.0", "requires_reader": 2.0}, "PACKAGE_SCHEMA_INVALID"),
+    ({"schema_version": "2.0", "requires_reader": "2.1"}, "PACKAGE_SCHEMA_INVALID"),
+    ({"schema_version": "2.1", "requires_reader": "2.1"}, "PACKAGE_SCHEMA_VERSION"),
 ]
 MANIFEST_IDS = ["patch", "minor", "major", "no-minor", "number", "schema",
                 "die-role", "die-role-too", "no-roles", "empty-roles", "no-id",
-                "another-carrier"]
+                "another-carrier", "major-2", "own-rules", "newer-minor"]
 
 
 @pytest.mark.parametrize("fields, refusal", MANIFEST_CASES, ids=MANIFEST_IDS)
@@ -203,6 +220,27 @@ def test_the_package_validator_refuses_each_manifest_with_the_same_id(
     except package.TechnologyPackageError as exc:
         got = exc.message_id
     assert got == refusal
+
+
+@pytest.mark.parametrize("fields, refusal", GUARD_CASES)
+def test_a_guard_is_refused_in_the_package_validators_words(
+        tmp_path, spec_modules, fields, refusal):
+    """The rule is chiplet-spec's; the reader names itself."""
+    pytest.importorskip("jsonschema")
+    _cfio, package = spec_modules
+    root = _package(tmp_path, **fields)
+    with pytest.raises(CarrierPackageRefused) as ours:
+        read_carrier_package(root)
+    with pytest.raises(package.TechnologyPackageError) as validators:
+        package.load_manifest(root, on_warn=lambda text: None)
+    assert ours.value.message_id == refusal
+    assert str(ours.value) == str(validators.value).replace(
+        "chiplet_format_io", "chiplet export")
+
+
+def test_the_newest_package_read_is_the_package_validators(spec_modules):
+    _cfio, package = spec_modules
+    assert layer_map.PACKAGE_NEWEST == package.SUPPORTED_TECHNOLOGY_PACKAGE_VERSION
 
 
 # ---------------------------------------------------------------------------

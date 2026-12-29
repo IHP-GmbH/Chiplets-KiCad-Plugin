@@ -321,3 +321,11 @@ def test_a_routed_flag_without_the_document_is_refused(tmp_path, no_kicad, flag)
     with pytest.raises(SystemExit) as exc:
         _cli().main(argv)
     assert exc.value.code == 2
+
+
+def test_the_given_interposer_adapter_is_the_one_the_run_is_held_to():
+    """run_export compares it with the adapter an interposer package names."""
+    from chiplet_export.routed.source import RoutedSource
+    source = RoutedSource("d.json", "c.chiplet", "p.json", name="x",
+                          interposer_adapter="my_kit", interconnect_adapter="")
+    assert source.preflight_adapters(None) == "my_kit"

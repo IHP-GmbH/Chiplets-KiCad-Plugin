@@ -319,6 +319,19 @@ def test_a_carrier_other_than_the_packages_refuses(tmp_path):
              r"technology is 'gf180mcu'")
 
 
+def test_another_carrier_without_a_package_says_what_is_missing(tmp_path, monkeypatch):
+    system = _system()
+    _carrier(system, "gf180mcu")
+    monkeypatch.setattr(overlay, "find_carrier_package", lambda: None)
+    with pytest.raises(overlay.TechnologyRefused) as refused:
+        overlay.plan({"components": [{"id": "interposer"}]}, system)
+    assert refused.value.lines() == [
+        "Technology refused: interposer: CARRIER_UNSUPPORTED_TECHNOLOGY: the carrier's "
+        "technology is 'gf180mcu', and no interposer package was found, so it is not known "
+        "whether gf180mcu states its own distances between dies. Set INTERPOSER_PDK_ROOT to "
+        "the package of gf180mcu."]
+
+
 def test_a_system_without_a_catalog_refuses_every_id(tmp_path):
     system = _system()
     del system["technologies"]

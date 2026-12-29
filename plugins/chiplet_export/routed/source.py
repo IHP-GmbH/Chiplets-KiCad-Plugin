@@ -223,7 +223,9 @@ class RoutedSource(ExportSource):
         self.prepared
 
     def preflight_adapters(self, interconnect_manifest):
-        """Both adapters are given explicitly, and preflight checked them."""
+        """The interposer adapter; both adapters are given explicitly, and
+        preflight checked them."""
+        return self._interposer_adapter
 
     # The intermediates the worker reads.
 
