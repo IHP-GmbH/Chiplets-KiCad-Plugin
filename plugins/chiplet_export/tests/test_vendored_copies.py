@@ -32,6 +32,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -158,6 +159,32 @@ def test_the_reader_source_file_names_the_reader_alone():
         "%s names %r; a pin is a full commit id" % (SPEC_SOURCE, READER_COMMIT))
     assert READER_DIR == os.path.dirname(READER_UPSTREAM)
     assert list(READER_DIGESTS) == ["__init__.py"]
+
+
+#: chiplet-spec's rules on what a technology package states, pinned in their own
+#: SOURCE file, in the reader's format. The package around them is this plugin's.
+RULES_COMMIT, RULES_DIR, RULES_DIGESTS = chiplet_spec_pin(
+    Path(PLUGIN_ROOT, "vendor", "package_rules.SOURCE"))
+
+
+def test_every_package_rule_file_is_pinned():
+    here = Path(PLUGIN_ROOT, "vendor", "package_rules")
+    assert re.fullmatch(r"[0-9a-f]{40}", RULES_COMMIT) and RULES_DIR == READER_DIR
+    assert set(RULES_DIGESTS) == {p.name for p in here.glob("*.py")} - {"__init__.py"}
+    assert "chiplet-spec `%s`" % RULES_COMMIT[:8] in _vendored_md()
+
+
+@pytest.mark.parametrize("name", RULES_DIGESTS)
+def test_the_package_rule_copy_is_unmodified(name):
+    copy = Path(PLUGIN_ROOT, "vendor", "package_rules", name)
+    assert _sha256(copy.read_bytes()) == RULES_DIGESTS[name], (
+        "%s was edited in place; change it in chiplet-spec and copy it again" % copy)
+
+
+@pytest.mark.needs_sibling_sources
+@pytest.mark.parametrize("name", RULES_DIGESTS)
+def test_spec_carries_the_package_rule_bytes(name):
+    check_spec_carries(RULES_COMMIT, "%s/%s" % (RULES_DIR, name), sha256=RULES_DIGESTS[name])
 
 
 #: interposer-pnr's round_trip reader, pinned in its own SOURCE file (the

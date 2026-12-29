@@ -23,7 +23,7 @@ commit it is. A copy passes while its bytes equal that checkout's. So a pin move
 leaves the copied bytes alone needs no commit here, and one that changes them fails
 until they are re-vendored.
 
-Both copies record one source: the commit named in `vendor/chiplet_format_io.SOURCE`,
+The reader and the fixture record one source: the commit named in `vendor/chiplet_format_io.SOURCE`,
 which their bytes were copied from. A host reads that commit from its checkout's history;
 a tiered runner reads the staged commit. The record says where the bytes came from, not
 which chiplet-spec they must run with. Each copy keeps its own sha256 and its own
@@ -141,15 +141,23 @@ commit. The fixture is an oracle: it is also compared against the
 checkout's working tree, so when the oracle moves upstream this repo goes red and has to
 decide, which is the whole reason the fixture is consumed here instead of transcribed.
 
-**Two rules in `layer_map.py`, copied, not a file**
-`_unportable` is chiplet-spec's `technology_package._unportable`, and `_contract_version` is
-`_parse_contract_version` from the package's `__init__.py`, which `technology_package` imports
-(both under `reference/python/chiplet_format_io`), at the commit
-`vendor/chiplet_format_io.SOURCE` records. They are copied rather than imported because
-`layer_map` loads in the KiCad process, which has neither the vendored reader's YAML nor
-jsonschema. Gated by `tests/test_carrier_package.py`, which runs both on a list of inputs
-against the checkout and requires the same answers; when the copied bytes move, the rules are
-copied again with them.
+**`vendor/package_rules/`**
+Two files of `reference/python/chiplet_format_io`, from chiplet-spec `35f12f69`:
+`technology_package_version.py` (the versions of a technology package a tool takes, and the
+keys it must obey) and `technology_package_landings.py` (what a package of 2.x has to state, and
+the shapes of a landing). Their digests are in `vendor/package_rules.SOURCE`. They are apart
+from the reader because `layer_map` loads in the KiCad process, which has no PyYAML, and the
+reader needs it; `vendor/package_rules/__init__.py` is this plugin's own and gives them the
+four names they take from their package. Gated by `tests/test_vendored_copies.py`, and by
+`tests/test_carrier_package.py`, which holds the refusals of both readers equal, word by word.
+A key that a later package version adds arrives with the next copy; the export then refuses a
+package that states it until the key is used and named in `layer_map.PACKAGE_KEYS`.
+
+**A rule in `layer_map.py`, copied, not a file**
+`_unportable` is chiplet-spec's `technology_package._unportable`, at the commit
+`vendor/chiplet_format_io.SOURCE` records. That module needs jsonschema, so it cannot be copied
+whole. Gated by `tests/test_carrier_package.py`, which runs both on a list of inputs against the
+checkout and requires the same answers; when the copied bytes move, the rule is copied again.
 
 ## interposer-pnr
 

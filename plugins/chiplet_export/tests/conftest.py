@@ -181,13 +181,13 @@ def use_sibling_checkouts(*names):
 SPEC_SOURCE = _ROOT / "vendor" / "chiplet_format_io.SOURCE"
 
 
-def chiplet_spec_pin():
-    """``(commit, upstream directory, {file: sha256})`` as SPEC_SOURCE states them."""
-    head, *digests = SPEC_SOURCE.read_text(encoding="utf-8").splitlines()
+def chiplet_spec_pin(source=SPEC_SOURCE):
+    """``(commit, upstream directory, {file: sha256})`` as ``source`` states them."""
+    head, *digests = source.read_text(encoding="utf-8").splitlines()
     marker, repo, commit, upstream = head.split()
     if (marker, repo) != ("#", "chiplet-spec"):
         raise ValueError("%s: line one must read '# chiplet-spec <commit> <dir>'"
-                         % SPEC_SOURCE)
+                         % source)
     return commit, upstream, {name: sha for sha, name in (d.split() for d in digests)}
 
 

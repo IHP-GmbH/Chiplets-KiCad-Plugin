@@ -18,6 +18,7 @@ from .conftest import (
 )
 from chiplet_export import layer_map
 from chiplet_export.layer_map import CarrierPackageRefused, read_carrier_package
+from chiplet_export.vendor import package_rules
 
 MEMBER_PATHS = [
     "libs.tech/x.json", "./libs.tech/x.json", "libs.tech//x.json", "x",
@@ -68,7 +69,7 @@ def test_member_paths_are_refused_as_the_package_validator_refuses_them(
 
 def test_versions_are_read_as_the_package_validator_reads_them(spec_modules):
     cfio, _package = spec_modules
-    assert ({repr(v): layer_map._contract_version(v) for v in VERSIONS}
+    assert ({repr(v): package_rules._parse_contract_version(v) for v in VERSIONS}
             == {repr(v): cfio._parse_contract_version(v) for v in VERSIONS})
 
 
@@ -160,7 +161,9 @@ def test_a_manifest_that_leaves_through_a_link_is_refused(tmp_path):
         read_carrier_package(root)
 
 
-OWN_RULES = {"assembly_rules": {"path": "libs.tech/adk/assembly_rules.json"},
+#: What a package of 2.x has to state, with the ADK's rules and with its own.
+STATED = {"outline_layer": "prBoundary", "assembly_rules": "adk"}
+OWN_RULES = {**STATED, "assembly_rules": {"path": "libs.tech/adk/assembly_rules.json"},
              "adapters": {"interposer": "my_kit", "interconnect": "my_bumps"}}
 MANIFEST_CASES = [
     ({"schema_version": "1.0.0"}, None),
@@ -175,16 +178,23 @@ MANIFEST_CASES = [
     ({"roles": []}, "PACKAGE_SCHEMA_INVALID"),
     ({"id": None}, "PACKAGE_SCHEMA_INVALID"),
     ({"id": "interposer_x"}, None),
-    ({"schema_version": "2.0"}, None),
+    ({"schema_version": "2.0", **STATED}, None),
     ({"schema_version": "2.0", **OWN_RULES}, None),
     ({"schema_version": "2.1", "requires_reader": "2.0", **OWN_RULES}, None),
 ]
-#: The guards of a key that must be obeyed.
+LANDING = {"pad_metal_shape": "square", "passivation_opening_shape": "circle"}
+ATTACH = {"side": "top", "methods": ["my_bump"], "landings": {"my_bump": LANDING}}
+#: The guards of a key that must be obeyed, and what a package of 2.x must state.
 GUARD_CASES = [
     ({"schema_version": "1.6", **OWN_RULES}, "PACKAGE_SCHEMA_VERSION"),
     ({"schema_version": "1.5", "requires_reader": "1.5"}, "PACKAGE_SCHEMA_VERSION"),
-    ({"schema_version": "2.0", "assembly_rules": OWN_RULES["assembly_rules"]},
-     "PACKAGE_SCHEMA_INVALID"),
+    ({"schema_version": "2.0", **OWN_RULES, "adapters": None}, "PACKAGE_SCHEMA_INVALID"),
+    ({"schema_version": "2.0"}, "PACKAGE_SCHEMA_INVALID"),
+    ({"schema_version": "2.0", **STATED, "outline_layer": None}, "PACKAGE_SCHEMA_INVALID"),
+    ({"schema_version": "2.0", **STATED, "assembly_rules": "ADK"}, "PACKAGE_SCHEMA_INVALID"),
+    ({"schema_version": "2.0", **STATED, "attach": {**ATTACH, "landings": {}}},
+     "PACKAGE_LANDINGS"),
+    ({"schema_version": "1.5", "attach": ATTACH}, "PACKAGE_SCHEMA_VERSION"),
     ({"schema_version": "2.0", "requires_reader": "two"}, "PACKAGE_SCHEMA_INVALID"),
     ({"schema_version": "2.0", "requires_reader": "2.0.0"}, "PACKAGE_SCHEMA_INVALID"),
     ({"schema_version": "2.0", "requires_reader": 2.0}, "PACKAGE_SCHEMA_INVALID"),
@@ -216,7 +226,7 @@ def test_the_package_validator_refuses_each_manifest_with_the_same_id(
     _cfio, package = spec_modules
     root = _package(tmp_path, **fields)
     try:
-        package.load_manifest(root, obeys=("assembly_rules",), on_warn=lambda text: None)
+        package.load_manifest(root, obeys=layer_map.PACKAGE_KEYS, on_warn=lambda text: None)
         got = None
     except package.TechnologyPackageError as exc:
         got = exc.message_id
@@ -226,22 +236,31 @@ def test_the_package_validator_refuses_each_manifest_with_the_same_id(
 @pytest.mark.parametrize("fields, refusal", GUARD_CASES)
 def test_a_guard_is_refused_in_the_package_validators_words(
         tmp_path, spec_modules, fields, refusal):
-    """The rule is chiplet-spec's; the reader names itself."""
+    """The rules are chiplet-spec's own files."""
     pytest.importorskip("jsonschema")
     _cfio, package = spec_modules
     root = _package(tmp_path, **fields)
     with pytest.raises(CarrierPackageRefused) as ours:
         read_carrier_package(root)
     with pytest.raises(package.TechnologyPackageError) as validators:
-        package.load_manifest(root, obeys=("assembly_rules",), on_warn=lambda text: None)
+        package.load_manifest(root, obeys=layer_map.PACKAGE_KEYS, on_warn=lambda text: None)
     assert ours.value.message_id == refusal
-    assert str(ours.value) == str(validators.value).replace(
-        "chiplet_format_io", "chiplet export")
+    assert str(ours.value) == str(validators.value)
 
 
-def test_the_newest_package_read_is_the_package_validators(spec_modules):
+def test_the_export_uses_every_key_a_tool_must_obey(spec_modules):
+    """A key the format adds is refused until it is used here and named."""
     _cfio, package = spec_modules
-    assert layer_map.PACKAGE_NEWEST == package.SUPPORTED_TECHNOLOGY_PACKAGE_VERSION
+    assert {*layer_map.PACKAGE_KEYS, "requires_reader"} == set(package.OBEYED_SINCE)
+
+
+def test_the_landing_is_the_packages_statement(tmp_path):
+    stated = read_carrier_package(_package(
+        tmp_path / "2", schema_version="2.0", **STATED, attach=ATTACH))
+    assert stated.landing("my_bump") == ("square", "circle")
+    with pytest.raises(CarrierPackageRefused, match="does not list the attachment method"):
+        stated.landing("other")
+    assert read_carrier_package(_package(tmp_path / "1")).landing("my_bump") is None
 
 
 # ---------------------------------------------------------------------------

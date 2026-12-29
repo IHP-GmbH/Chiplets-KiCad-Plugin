@@ -13,6 +13,15 @@ import re
 from typing import Dict, NamedTuple, Optional, Tuple
 import xml.etree.ElementTree as ET
 
+try:
+    from .vendor.package_rules.technology_package_landings import check_stated, read_landing
+    from .vendor.package_rules.technology_package_version import (
+        TechnologyPackageError, check_obeyed, check_package_version)
+except ImportError:  # Standalone worker script.
+    from vendor.package_rules.technology_package_landings import check_stated, read_landing
+    from vendor.package_rules.technology_package_version import (
+        TechnologyPackageError, check_obeyed, check_package_version)
+
 
 class LayerMapError(ValueError):
     """The selected layer source cannot establish an unambiguous mapping."""
@@ -129,10 +138,13 @@ class LayerMap:
 #: (chiplet-spec technology_package.schema.json).
 PACKAGE_MANIFEST = ("libs.tech", "adk", "technology.json")
 PACKAGE_SCHEMA = "technology-package"
-#: The package majors this export reads; any minor of them is read, unless the
-#: package asks for a newer reader (``requires_reader``) than PACKAGE_NEWEST.
-PACKAGE_MAJORS = (1, 2)
-PACKAGE_NEWEST = "2.0"
+#: The keys of a package that a tool must obey, each used here or without a use:
+#: ``--package-keys`` prints them, and a package that states another is refused.
+PACKAGE_KEYS = (
+    "assembly_rules",   # pipeline/assembly_rules.py
+    "attach.landings",  # carrier_pads.py, and landing_check.py for the PDK's own pads
+    "outline_layer",    # carrier_tables.py
+)
 #: The one carrier the export draws (read_carrier_package).
 CARRIER_TECHNOLOGY = "intm4tm2"
 
@@ -223,12 +235,11 @@ def expand_path_vars(path: Optional[str], *, env=None, start=None,
     return result
 
 
-# The member path and version rules below are chiplet-spec's
-# (reference/python/chiplet_format_io: technology_package._unportable, and
-# _parse_contract_version from __init__.py, which technology_package
-# imports), copied so this reader refuses what the package validator refuses
-# and nothing else; tests/test_carrier_package.py holds them equal when a
-# chiplet-spec checkout is at hand.
+# The member path rule below is chiplet-spec's
+# (reference/python/chiplet_format_io: technology_package._unportable), copied
+# so this reader refuses what the package validator refuses and nothing else;
+# tests/test_carrier_package.py holds them equal when a chiplet-spec checkout
+# is at hand.
 _DRIVE = re.compile(r"^[A-Za-z]:")
 
 
@@ -252,19 +263,6 @@ def _unportable(raw: str) -> Optional[str]:
     return None
 
 
-def _contract_version(value) -> Optional[Tuple[int, int]]:
-    """``(major, minor)`` of a ``"MAJOR.MINOR"`` or ``"MAJOR.MINOR.PATCH"``
-    string of ASCII digits, or None."""
-    if not isinstance(value, str):
-        return None
-    parts = value.split(".")
-    if len(parts) not in (2, 3):
-        return None
-    if not all(part.isascii() and part.isdigit() for part in parts):
-        return None
-    return (int(parts[0]), int(parts[1]))
-
-
 class CarrierPackage(NamedTuple):
     """A carrier technology package the export draws: its root and its
     manifest, read once by :func:`read_carrier_package`. Member files, such
@@ -279,8 +277,24 @@ class CarrierPackage(NamedTuple):
     @property
     def states_assembly_rules(self) -> bool:
         """Whether the carrier states its own distances between dies, in the
-        file ``member("assembly_rules", "path")`` names."""
-        return "assembly_rules" in self.manifest
+        file ``member("assembly_rules", "path")`` names. The word "adk" in its
+        place stands for the ADK's."""
+        return isinstance(self.manifest.get("assembly_rules"), dict)
+
+    @property
+    def outline_layer(self) -> Optional[str]:
+        """The layer of the carrier's outline by its name in the layer sheet;
+        None for a package of 1.x, which cannot state it."""
+        return self.manifest.get("outline_layer")
+
+    def landing(self, method):
+        """The shapes of the landing under ``method`` (Landing), or None for a
+        package of 1.x, which cannot state them. CarrierPackageRefused for a
+        method the package does not list."""
+        try:
+            return read_landing(self.manifest, method)
+        except TechnologyPackageError as exc:
+            raise CarrierPackageRefused(exc.message_id, exc.text) from None
 
     @property
     def interposer_adapter(self) -> Optional[str]:
@@ -346,7 +360,8 @@ def read_carrier_package(root) -> CarrierPackage:
 
     Checks what the export relies on, not the whole schema (chiplet-spec's
     validator does that): a JSON object inside the root, of schema
-    ``technology-package`` major 1 or 2, with the carrier role and an id. Whether
+    ``technology-package`` in a version and with the statements chiplet-spec's
+    own rules take, with the carrier role and an id. Whether
     the export can draw that carrier is decided where its metals and vias are
     read, in carrier_tables.
     """
@@ -368,14 +383,13 @@ def read_carrier_package(root) -> CarrierPackage:
     if not isinstance(data, dict):
         raise CarrierPackageRefused(
             "PACKAGE_MANIFEST_UNREADABLE", "%s is not a JSON object" % path)
-    version = _contract_version(data.get("schema_version"))
-    if version is None or version[0] not in PACKAGE_MAJORS:
-        raise CarrierPackageRefused(
-            "PACKAGE_SCHEMA_VERSION",
-            "%s is version %r; this export reads %s %s"
-            % (path, data.get("schema_version"), PACKAGE_SCHEMA,
-               " and ".join("%d.x" % major for major in PACKAGE_MAJORS)))
-    _check_reader(path, data, version)
+    try:
+        version = check_package_version(path, data)
+        check_obeyed(path, data, PACKAGE_KEYS)
+        if version.major >= 2:
+            check_stated(path, data)
+    except TechnologyPackageError as exc:
+        raise CarrierPackageRefused(exc.message_id, exc.text) from None
     if data.get("schema") != PACKAGE_SCHEMA:
         raise CarrierPackageRefused(
             "PACKAGE_SCHEMA_INVALID", "%s is schema %r, not %r"
@@ -401,50 +415,6 @@ def read_carrier_package(root) -> CarrierPackage:
             "interposer adapter in use with the one named there before it uses "
             "these rules." % path)
     return package
-
-
-def _check_reader(path, data, version) -> None:
-    """Refuse a package that states a key its version does not have yet, or
-    that asks for a newer reader than this one. The two guards of a key that
-    must be obeyed, as in chiplet-spec's technology_package_version."""
-    for key, skipped in (("assembly_rules", " and use other distances"),
-                         ("requires_reader", "")):
-        if key in data and version < (2, 0):
-            raise CarrierPackageRefused(
-                "PACKAGE_SCHEMA_VERSION",
-                "%s: %s needs schema_version 2.0 or later, and this package "
-                "states %s. An older tool would skip it%s. Raise "
-                "schema_version to 2.0."
-                % (path, key, data["schema_version"], skipped))
-    if "requires_reader" not in data:
-        return
-    stated = data["requires_reader"]
-    floor = _contract_version(stated)
-    if floor is None or stated.count(".") != 1:
-        raise CarrierPackageRefused(
-            "PACKAGE_SCHEMA_INVALID",
-            "%s: requires_reader %s is not a version. Write it as "
-            "\"MAJOR.MINOR\", for example \"2.1\"." % (path, json.dumps(stated)))
-    if floor[0] < version[0]:
-        raise CarrierPackageRefused(
-            "PACKAGE_SCHEMA_INVALID",
-            "%s: requires_reader %s says nothing for a package of "
-            "schema_version %s, since a reader of %d.x refuses it anyway. "
-            "Leave requires_reader out, or state %d.0 or later."
-            % (path, stated, data["schema_version"], floor[0], version[0]))
-    if floor > version:
-        raise CarrierPackageRefused(
-            "PACKAGE_SCHEMA_INVALID",
-            "%s: requires_reader %s is above this package's schema_version %s. "
-            "A package never needs a newer reader than its own version. Lower "
-            "requires_reader or raise schema_version."
-            % (path, stated, data["schema_version"]))
-    if floor > _contract_version(PACKAGE_NEWEST):
-        raise CarrierPackageRefused(
-            "PACKAGE_SCHEMA_VERSION",
-            "%s: requires_reader: this package needs a reader of schema %s or "
-            "later, and this chiplet export reads up to %s. Use a newer "
-            "chiplet export." % (path, stated, PACKAGE_NEWEST))
 
 
 def find_carrier_package(*, env=None, start=None) -> Optional[CarrierPackage]:
