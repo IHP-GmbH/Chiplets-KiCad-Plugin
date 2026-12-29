@@ -174,5 +174,5 @@ def check_outline(package, layer_map, drawn):
         raise CarrierPackageRefused(
             "PACKAGE_OUTLINE_LAYER",
             "The interposer package %s names %s (%d/%d) as the layer of its outline, but the "
-            "cells of the PDK read the outline on %d/%d. Correct outline_layer in the "
-            "package. Nothing was written." % ((package.id, name) + stated + drawn))
+            "cells of the PDK read the outline on %d/%d. They must be the same layer: correct "
+            "the one that is wrong. Nothing was written." % ((package.id, name) + stated + drawn))

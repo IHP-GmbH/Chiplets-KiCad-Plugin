@@ -415,7 +415,8 @@ def check_landing_shape(doc, package):
         article = {"octagon": "an"}
         raise PadDomainError(
             "the landing is %s %s in the pad record and %s %s in the interposer package %s. "
-            "Write the footprint again with this package."
+            "Write the footprint again with this package, or give the package the footprint was "
+            "made for. Nothing was written."
             % (article.get(drawn, "a"), drawn, article.get(stated, "a"), stated, package.id))
 
 

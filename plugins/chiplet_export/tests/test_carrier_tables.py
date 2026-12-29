@@ -87,8 +87,8 @@ def test_the_outline_of_intm4tm2_is_on_the_layer_its_cells_read(tmp_path):
         carrier_tables.check_outline(package, sheet, (235, 0))
     assert str(refused.value) == (
         "PACKAGE_OUTLINE_LAYER: The interposer package intm4tm2 names EDGE (30/0) as the "
-        "layer of its outline, but the cells of the PDK read the outline on 235/0. Correct "
-        "outline_layer in the package. Nothing was written.")
+        "layer of its outline, but the cells of the PDK read the outline on 235/0. They "
+        "must be the same layer: correct the one that is wrong. Nothing was written.")
 
 
 def test_nothing_is_read_for_intm4tm2(tmp_path):

@@ -235,6 +235,7 @@ def test_the_landing_has_the_shape_the_package_states(tmp_path, monkeypatch, pat
         check()
     assert str(refused.value) == (
         "U1 carrier layer: the landing is %s %s in the pad record and %s %s in the "
-        "interposer package kit. Write the footprint again with this package."
+        "interposer package kit. Write the footprint again with this package, or give the "
+        "package the footprint was made for. Nothing was written."
         % ("an" if recorded == "octagon" else "a", recorded,
            "an" if wanted == "octagon" else "a", wanted))

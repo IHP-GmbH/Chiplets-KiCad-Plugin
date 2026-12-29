@@ -142,7 +142,7 @@ checkout's working tree, so when the oracle moves upstream this repo goes red an
 decide, which is the whole reason the fixture is consumed here instead of transcribed.
 
 **`vendor/package_rules/`**
-Two files of `reference/python/chiplet_format_io`, from chiplet-spec `35f12f69`:
+Two files of `reference/python/chiplet_format_io`, from chiplet-spec `1b22ace2`:
 `technology_package_version.py` (the versions of a technology package a tool takes, and the
 keys it must obey) and `technology_package_landings.py` (what a package of 2.x has to state, and
 the shapes of a landing). Their digests are in `vendor/package_rules.SOURCE`. They are apart
