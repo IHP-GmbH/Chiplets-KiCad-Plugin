@@ -23,6 +23,13 @@ the two pin lists differ from the first run's only by the added `role` and
 every file under `inputs/`, so it also lists the five files added after the
 first run, which the compute does not read.
 
+The .chiplet was computed again when it began to name the method the board
+gives each die, `cupillar_opt1`, where the writer had put `cupillar_opt2` for
+every die. Image `sha256:381edc37bc6c527facd76668288419b5db1cabce2eea49e33dd385b8b768da90`,
+plugin at commit `08219098959a2b42957d85176f0ea5f6fa5e44d7`, no `--report-pair`.
+Only its two `connection` lines moved; the other outputs came out as before,
+and `oracle/run.json` moved by the .chiplet's digest alone.
+
 Inputs (sha256):
 
 - `inputs/cf_typical_03_from_schematic.draft.kicad_pcb` `3e6e7d1d17c1a30f753c955041432d4c447c1a00bfc43291c270ed3b1ca29d90`
