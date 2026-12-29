@@ -99,11 +99,14 @@ def assembly_name(facts, output_path):
     return name or "assembly"
 
 
-def emit_intermediate_chiplet(facts, output_path, connection_stacks):
+def emit_intermediate_chiplet(facts, output_path, connection_stacks,
+                              die_methods):
     """Write ``facts`` to ``output_path`` as an intermediate .chiplet.
 
     ``connection_stacks`` is the block connection_stacks.
     emit_connection_stacks_block wrote from the run's interconnect manifest.
+    ``die_methods`` is {ref: method id}. A flip-chip die it does not hold gets
+    no connection; it is for the caller to refuse it, as run_export does.
 
     Returns True. Raises OSError if the path is not writable, and ValueError
     for a die ORIENTATION outside the frame contract (with the file already
@@ -237,8 +240,8 @@ def emit_intermediate_chiplet(facts, output_path, connection_stacks):
             if die.technology is not None:
                 f.write("    technology: %s\n" % yaml_scalar(die.technology))
 
-            if is_flip_chip:
-                f.write("    connection: cupillar_opt2\n")
+            if is_flip_chip and die_methods.get(ref):
+                f.write("    connection: %s\n" % yaml_scalar(die_methods[ref]))
 
             if die.layout:
                 f.write('    layout: "%s"\n' % escape_yaml_dq(die.layout))

@@ -61,7 +61,7 @@ written: the worker reads the document.
 | `--allow-drc-fail` | flag | off | Exit 0 instead of 3 when the files were written but the assembly DRC did not pass; the last line says which outcome it let through. |
 | `--interposer-adapter` | adapter id | the `.chiplet`'s `interposer.adapter`, else `intm4tm2` | The interposer adapter the assembly DRC runs with. An id, never a path. It does not change the `.chiplet`, whose adapter comes from the board's `INTERPOSER_ADAPTER` text variable. With `--routed-geometry` it is required, must not be empty, and is also the `.chiplet`'s adapter; without it the export is refused with exit 1 and nothing created. |
 | `--interconnect-adapter` | adapter id | the `.chiplet`'s `interconnect.adapter`; absent there, no interconnect axis | The interconnect adapter the assembly DRC runs with. An id, never a path. With `--routed-geometry` it is required (empty for none); without it the export is refused with exit 1 and nothing created. It is not written into the `.chiplet` on either path: the worker adds the `interconnect` block from the die connections. |
-| `--connection` | method id | none | The assembly-wide default connection stack, a method the interconnect PDK manifest declares (for example `cupillar_opt1`). A die's own `CONNECTION` field wins over it. A Cu-pillar stack or a solder bump generates its landings from the die pads. A die whose method's landing the worker cannot draw, as `connection_methods.py` reports, is refused before the export stages anything. Empty: each die keeps its own `CONNECTION`. |
+| `--connection` | method id | none | The assembly-wide default connection stack, a method the interconnect PDK manifest declares (for example `cupillar_opt1`). A die's own `CONNECTION` field wins over it. A Cu-pillar stack or a solder bump generates its landings from the die pads. A die whose method's landing the worker cannot draw, as `connection_methods.py` reports, is refused before the export stages anything. Empty: each die keeps its own `CONNECTION`. A flip-chip die with neither is refused with exit 1 and nothing written: its pads would be missing from the layout. |
 | `--insert-metal-fill` | flag | off | Stamp metal density fill on the interposer GDS with the interposer PDK's fill engine (`fill_closure.fill_stack`). Without the `klayout` binary on `PATH` the fill is skipped with a message; a PDK without the engine fails the export (exit 1). |
 | `--fill-mode` | `single-pass` or `closure` | `single-pass` | `single-pass` stamps every metal once; `closure` iterates Metal4/Metal5 against the density deck until in band. Ignored without `--insert-metal-fill`. |
 | `--seal-ring` | flag | off | Place the interposer PDK's `sealring` PCell on the board outline, which must be one axis-aligned rectangle. Refused with exit 1 and nothing written when the outline cannot take it, drawn geometry crowds it, or the interposer PDK is older than OpenIntM4TM2 0.6.0 (its seal rules have no `Seal_l1`). |
@@ -79,7 +79,8 @@ written: the worker reads the document.
 - The board, and the footprint fields and project text variables it
   carries. Each die footprint names its layout in `GDS_FILE` (relative paths
   resolve against the board's directory) and declares `DIE_OUTLINE_LAYER`,
-  optionally `CONNECTION` and `DIE_THICKNESS_UM`; IO pads, `cap_cmim`
+  optionally `DIE_THICKNESS_UM`; a flip-chip die also names its interconnect
+  method in `CONNECTION`, unless `--connection` gives one for all; IO pads, `cap_cmim`
   capacitors and carrier pad domains have fields of their own. The board
   project's `INTERPOSER_ADAPTER` and `INTERCONNECT_ADAPTER` text variables
   name the adapters written into the `.chiplet`. `README.md` documents each

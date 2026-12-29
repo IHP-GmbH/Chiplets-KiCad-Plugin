@@ -561,7 +561,9 @@ the source of truth.
 **Interconnect method** (`CONNECTION` field). A die left on *(use
 default)* follows the assembly-wide *Connection stack* above; an
 explicit selection gives that die its own connection stack, 3D bodies
-and DRC numbers. A value the current PDK does not declare is kept in the
+and DRC numbers. A flip-chip die needs one of the two: without a method the
+export would draw no pads under it, so it stops before writing anything and
+lists the methods of the interconnect PDK. A value the current PDK does not declare is kept in the
 list rather than dropped, so pointing at another checkout never silently
 rewrites a board's selection.
 
@@ -817,10 +819,12 @@ bounding box. Add an Edge.Cuts polygon enclosing the design and retry.
 **Cu-pillars or solder bumps missing in the chiplet-studio Detailed render**
 
 Landings are generated only when a die has a connection method (set via the
-per-die *Connection* row or the assembly-wide *Connection stack*). Confirm
-the die has a method selected, then re-run. A
+per-die *Connection* row or the assembly-wide *Connection stack*). An export
+of a flip-chip die without one stops; an output written before it did can
+lack them, so select a method and re-run. A
 pre-generated cu-pillar GDS can instead be supplied through the headless
-`ExportOptions.cupillar_gds`.
+`ExportOptions.cupillar_gds`; the die still needs its method, which the
+`.chiplet` names.
 
 **Run hangs with no log output / dialog freezes**
 

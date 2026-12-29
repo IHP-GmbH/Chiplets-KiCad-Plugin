@@ -45,11 +45,13 @@ options:
                         no interconnect axis). Required with --routed-
                         geometry, empty for none.
   --connection CONNECTION
-                        Connection stack (e.g. cupillar_opt1/2/3). A cupillar
-                        stack or a solder bump auto-generates its landings
-                        from the die pads. A method whose landing the worker
-                        cannot draw (connection_methods.py) is refused before
-                        the export stages anything.
+                        Connection stack (e.g. cupillar_opt1/2/3) for every
+                        die whose CONNECTION field is empty; a flip-chip die
+                        with neither is refused. A cupillar stack or a solder
+                        bump auto-generates its landings from the die pads. A
+                        method whose landing the worker cannot draw
+                        (connection_methods.py) is refused before the export
+                        stages anything.
   --insert-metal-fill   Stamp metal density fill on the interposer GDS via the
                         interposer PDK engine. Needs the PDK fill work and the
                         klayout binary; off by default.

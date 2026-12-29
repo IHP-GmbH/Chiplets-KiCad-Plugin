@@ -36,14 +36,14 @@ from .intermediate_chiplet import (  # noqa: F401
 # pcbnew-bound module; they stay importable from here.
 if "." in (__package__ or ""):
     from ..die_outline import (  # noqa: F401
-        CMIM, CMIM_MODEL, FIELD as DIE_OUTLINE_LAYER_FIELD, IO_PAD,
+        ARCHIVED_DIE, CMIM, CMIM_MODEL, FIELD as DIE_OUTLINE_LAYER_FIELD, IO_PAD,
         NOT_EMITTED, OUTLINE_DIE, die_role, is_cmim,
     )
     from ..draft_net_names import BoardCarrier, planner_net, read_board_carriers
     from .. import io_pads_manifest as _io_pads_manifest
 else:
     from die_outline import (  # noqa: F401
-        CMIM, CMIM_MODEL, FIELD as DIE_OUTLINE_LAYER_FIELD, IO_PAD,
+        ARCHIVED_DIE, CMIM, CMIM_MODEL, FIELD as DIE_OUTLINE_LAYER_FIELD, IO_PAD,
         NOT_EMITTED, OUTLINE_DIE, die_role, is_cmim,
     )
     from draft_net_names import BoardCarrier, planner_net, read_board_carriers
@@ -675,6 +675,13 @@ def list_die_refs(board):
                   if _field_text(fp, "GDS_FILE"))
 
 
+def list_flip_chip_refs(board):
+    """Sorted refs of the dies the .chiplet writes as flip chips."""
+    return sorted(fp.GetReference() for fp in list(board.Footprints())
+                  if _field_text(fp, "ORIENTATION") == "flip_chip"
+                  and die_role(fp, pcbnew) in (OUTLINE_DIE, ARCHIVED_DIE))
+
+
 def read_die_connections(board):
     """Per-die interconnect methods from the board's footprint fields.
 
@@ -1061,7 +1068,8 @@ def read_board_facts(board, interconnect_manifest=None, export_report=None):
         dies=tuple(dies))
 
 
-def write_chiplet(board, output_path, interconnect_manifest=None, export_report=None):
+def write_chiplet(board, output_path, interconnect_manifest=None, export_report=None,
+                  die_methods=None):
     """Write `board` to `output_path` as an intermediate .chiplet file.
 
     Args:
@@ -1073,6 +1081,10 @@ def write_chiplet(board, output_path, interconnect_manifest=None, export_report=
         export_report: The export report's net names
             (draft_net_names.read_export_report), or None; see
             carrier_identities.
+        die_methods: {ref: method id} of the dies, as the export resolved
+            them; None takes the board's CONNECTION fields. A flip-chip
+            die without one is written without a connection; run_export
+            refuses it before it comes here.
 
     Returns:
         True on success.
@@ -1083,4 +1095,5 @@ def write_chiplet(board, output_path, interconnect_manifest=None, export_report=
     """
     facts = read_board_facts(board, interconnect_manifest, export_report)
     return emit_intermediate_chiplet(
-        facts, output_path, emit_connection_stacks_block(interconnect_manifest))
+        facts, output_path, emit_connection_stacks_block(interconnect_manifest),
+        read_die_connections(board) if die_methods is None else die_methods)

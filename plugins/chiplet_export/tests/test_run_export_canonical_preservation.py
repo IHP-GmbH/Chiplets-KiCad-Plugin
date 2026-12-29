@@ -120,7 +120,8 @@ REAL_SIGNATURES = {{
     "write_hyperlynx": str(inspect.signature(hyperlynx_writer.write_hyperlynx)),
 }}
 
-def _fake_write_chiplet(board, output_path, interconnect_manifest=None, export_report=None):
+def _fake_write_chiplet(board, output_path, interconnect_manifest=None, export_report=None,
+                        die_methods=None):
     with open(output_path, "w", encoding="utf-8") as fh:
         fh.write({staged!r})
     return True

@@ -89,7 +89,7 @@ components:
   - id: U1
     type: die
     anchor: gds_origin
-    connection: cupillar_opt2
+    connection: cupillar_opt1
     layout: "../../../../dies/PAD_FRAME_L/layout.gds"
     orientation: flip_chip
     dimensions:
@@ -106,7 +106,7 @@ components:
   - id: U2
     type: die
     anchor: gds_origin
-    connection: cupillar_opt2
+    connection: cupillar_opt1
     layout: "../../../../dies/PAD_FRAME_R/layout.gds"
     orientation: flip_chip
     dimensions:

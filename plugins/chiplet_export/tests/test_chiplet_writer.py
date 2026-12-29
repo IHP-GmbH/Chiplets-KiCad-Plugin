@@ -10,7 +10,7 @@ on the YAML output:
   - default connection_stacks emitted (cupillar_opt1/2/3, sbump_sac305)
   - interposer component with anchor=bbox_center, position (0,0,0)
   - die components carry anchor=gds_origin
-  - flip-chip dies carry connection=cupillar_opt2
+  - flip-chip dies carry the method of their CONNECTION field
 
 Byte-exact equivalence with the C++ exporter is checked in
 test_byte_exact_writers.py.
@@ -122,14 +122,18 @@ def test_die_components_anchor(chiplet_data):
             "Die %s missing gds_origin anchor" % die["id"])
 
 
-def test_flip_chip_die_has_connection(chiplet_data):
+def test_flip_chip_die_has_the_method_of_its_field(chiplet_data, fixture_board_path):
+    from chiplet_export.writers.chiplet_writer import (
+        list_flip_chip_refs, read_die_connections)
+    board = pcbnew.LoadBoard(fixture_board_path)
+    methods = read_die_connections(board)
     flip_chips = [
         c for c in chiplet_data["components"]
         if c.get("type") == "die" and c.get("orientation") == "flip_chip"
     ]
+    assert sorted(fp["id"] for fp in flip_chips) == list_flip_chip_refs(board)
     for fp in flip_chips:
-        assert fp.get("connection") == "cupillar_opt2", (
-            "Flip-chip die %s missing connection field" % fp["id"])
+        assert fp.get("connection") == methods.get(fp["id"]), fp["id"]
 
 
 def test_io_pads_nested_under_interposer(chiplet_data):
