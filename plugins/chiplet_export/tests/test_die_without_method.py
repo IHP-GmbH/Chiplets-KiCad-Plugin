@@ -44,14 +44,17 @@ def names(refs):
     # The cause of the default method stands for all.
     (MANIFEST, {"bump": "no bump cell.", "pillar": "Set INTERPOSER_PDK_ROOT.",
                 "tall": "no tall cell."},
-     "The interconnect PDK offers no method whose pads can be drawn now. "
+     "The interconnect PDK (/kit/manifest/interconnect_methods.json) offers no method "
+     "whose pads can be drawn now. "
      "Set INTERPOSER_PDK_ROOT."),
-    ({"methods": {}}, {}, "The interconnect PDK declares no method."),
+    ({"methods": {}}, {}, "The interconnect PDK (/kit/manifest/interconnect_methods.json) "
+                          "declares no method."),
     (None, {}, "The interconnect PDK was not found, so its methods cannot be listed; "
                "set INTERCONNECT_PDK_ROOT."),
 ])
 def test_the_refusal_offers_what_the_kit_can_draw(manifest, availability, offer):
-    assert no_method_refusal(["U1", "U2"], manifest, availability) == (
+    interconnect = InterconnectManifestSnapshot(manifest, root="/kit" if manifest else "")
+    assert no_method_refusal(["U1", "U2"], interconnect, availability) == (
         names("U1, U2") + NO_PADS + SET_IT + offer)
 
 

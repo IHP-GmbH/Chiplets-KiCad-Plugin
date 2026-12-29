@@ -1189,7 +1189,7 @@ def _refuse_unnamed_dies(refs, interconnect_manifest, ask_availability, *,
     if cancel_event is not None and cancel_event.is_set():
         return ExportResult(cancelled=True)
     return ExportResult(error=no_method_refusal(
-        refs, interconnect_manifest.manifest, availability,
+        refs, interconnect_manifest, availability,
         cupillar_gds=cupillar_gds))
 
 
