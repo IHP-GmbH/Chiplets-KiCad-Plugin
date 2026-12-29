@@ -11,8 +11,12 @@ import math
 
 import klayout.db as db
 
+try:
+    from .vendor.package_rules.technology_package_landings import SHAPES
+except ImportError:  # run as a script beside its modules
+    from vendor.package_rules.technology_package_landings import SHAPES
+
 NM_PER_UM = 1000
-SHAPES = ("square", "octagon", "circle")
 CIRCLE_CORNERS = 64  # four of them on the axes, so the width is the stated one
 
 

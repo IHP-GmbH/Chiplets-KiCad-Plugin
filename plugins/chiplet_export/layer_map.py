@@ -14,13 +14,15 @@ from typing import Dict, NamedTuple, Optional, Tuple
 import xml.etree.ElementTree as ET
 
 try:
-    from .vendor.package_rules.technology_package_landings import check_stated, read_landing
+    from .vendor.package_rules.technology_package_landings import read_landing
+    from .vendor.package_rules.technology_package_manifest import open_manifest
     from .vendor.package_rules.technology_package_version import (
-        TechnologyPackageError, check_obeyed, check_package_version)
+        ADK_RULES, TechnologyPackageError)
 except ImportError:  # Standalone worker script.
-    from vendor.package_rules.technology_package_landings import check_stated, read_landing
+    from vendor.package_rules.technology_package_landings import read_landing
+    from vendor.package_rules.technology_package_manifest import open_manifest
     from vendor.package_rules.technology_package_version import (
-        TechnologyPackageError, check_obeyed, check_package_version)
+        ADK_RULES, TechnologyPackageError)
 
 
 class LayerMapError(ValueError):
@@ -277,9 +279,14 @@ class CarrierPackage(NamedTuple):
     @property
     def states_assembly_rules(self) -> bool:
         """Whether the carrier states its own distances between dies, in the
-        file ``member("assembly_rules", "path")`` names. The word "adk" in its
-        place stands for the ADK's."""
+        file ``member("assembly_rules", "path")`` names."""
         return isinstance(self.manifest.get("assembly_rules"), dict)
+
+    @property
+    def has_the_adks_rules(self) -> bool:
+        """Whether the carrier states that the ADK's own distances hold for it. A
+        package of 1.x states nothing."""
+        return self.manifest.get("assembly_rules") == ADK_RULES
 
     @property
     def outline_layer(self) -> Optional[str]:
@@ -376,18 +383,10 @@ def read_carrier_package(root) -> CarrierPackage:
             "PACKAGE_MANIFEST_MISSING",
             "%s under %s leads out of the root through a link" % (where, root))
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        data, _version = open_manifest(path, path.read_bytes(), obeys=PACKAGE_KEYS)
+    except OSError as exc:
         raise CarrierPackageRefused(
             "PACKAGE_MANIFEST_UNREADABLE", "%s: %s" % (path, exc)) from None
-    if not isinstance(data, dict):
-        raise CarrierPackageRefused(
-            "PACKAGE_MANIFEST_UNREADABLE", "%s is not a JSON object" % path)
-    try:
-        version = check_package_version(path, data)
-        check_obeyed(path, data, PACKAGE_KEYS)
-        if version.major >= 2:
-            check_stated(path, data)
     except TechnologyPackageError as exc:
         raise CarrierPackageRefused(exc.message_id, exc.text) from None
     if data.get("schema") != PACKAGE_SCHEMA:
@@ -407,14 +406,7 @@ def read_carrier_package(root) -> CarrierPackage:
     if not isinstance(data.get("id"), str) or not data["id"]:
         raise CarrierPackageRefused(
             "PACKAGE_SCHEMA_INVALID", "%s has no id" % path)
-    package = CarrierPackage(root, data)
-    if package.states_assembly_rules and not package.interposer_adapter:
-        raise CarrierPackageRefused(
-            "PACKAGE_SCHEMA_INVALID",
-            "%s: assembly_rules needs adapters beside it. A tool compares the "
-            "interposer adapter in use with the one named there before it uses "
-            "these rules." % path)
-    return package
+    return CarrierPackage(root, data)
 
 
 def find_carrier_package(*, env=None, start=None) -> Optional[CarrierPackage]:

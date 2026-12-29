@@ -23,6 +23,13 @@ def assembly_rules_file(package, given, adapter):
     AssemblyRulesRefused, and CarrierPackageRefused for a member the package
     names and does not have.
     """
+    if given and package is not None and package.has_the_adks_rules:
+        raise AssemblyRulesRefused(
+            "The interposer package %s (%s) says that the ADK's own rules hold for it "
+            "(assembly_rules is \"adk\"), and --assembly-rules names a file: %s. With this "
+            "package only the ADK's rules can be used. Leave out --assembly-rules. To try other "
+            "values, name a file of your own in assembly_rules in a copy of the package."
+            % (package.id, package.root, given))
     content = _content(given) if given else None
     if package is None or not package.states_assembly_rules:
         return given

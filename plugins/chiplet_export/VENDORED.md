@@ -142,10 +142,12 @@ checkout's working tree, so when the oracle moves upstream this repo goes red an
 decide, which is the whole reason the fixture is consumed here instead of transcribed.
 
 **`vendor/package_rules/`**
-Two files of `reference/python/chiplet_format_io`, from chiplet-spec `80283a24`:
+Four files of `reference/python/chiplet_format_io`, from chiplet-spec `a5f6e98e`:
+`technology_package_manifest.py` (the one opening of `technology.json`, for every tool),
 `technology_package_version.py` (the versions of a technology package a tool takes, and the
-keys it must obey) and `technology_package_landings.py` (what a package of 2.x has to state, and
-the shapes of a landing). Their digests are in `vendor/package_rules.SOURCE`. They are apart
+keys it must obey), `technology_package_landings.py` (what a package of 2.x has to state, and
+the shapes of a landing) and `technology_package_rules_file.py`, of which the export uses only
+the reading that finds a name stated twice; the ADK reads the rules file. Their digests are in `vendor/package_rules.SOURCE`. They are apart
 from the reader because `layer_map` loads in the KiCad process, which has no PyYAML, and the
 reader needs it; `vendor/package_rules/__init__.py` is this plugin's own and gives them the
 four names they take from their package. Gated by `tests/test_vendored_copies.py`, and by

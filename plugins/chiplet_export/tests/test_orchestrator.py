@@ -2955,16 +2955,17 @@ def test_an_adapter_text_variable_typo_is_refused_before_any_output(
 OWN_RULES = "libs.tech/adk/assembly_rules.json"
 
 
-def _kit(tmp_path, monkeypatch, *, states=True, content='{"rules": {}}\n'):
-    """A package, in use, that names its adapter ``my_kit`` and, with
-    ``states``, its own rules file. What the file holds is the ADK's to check."""
+def _kit(tmp_path, monkeypatch, *, states=OWN_RULES, content='{"rules": {}}\n'):
+    """A package, in use, that names its adapter ``my_kit`` and ``states`` its own rules
+    file, "adk", or None: then it is of 1.x. What the file holds is the ADK's to check."""
     root = tmp_path / "kit"
     manifest = write_carrier_package(root, ident="my_kit")
     data = json.loads(manifest.read_text(encoding="utf-8"))
-    data.update(schema_version="2.0", outline_layer="Outline", assembly_rules="adk",
-                adapters={"interposer": "my_kit", "interconnect": "my_bumps"})
+    data["adapters"] = {"interposer": "my_kit", "interconnect": "my_bumps"}
     if states:
-        data["assembly_rules"] = {"path": OWN_RULES}
+        data.update(schema_version="2.0", outline_layer="Outline",
+                    assembly_rules="adk" if states == "adk" else {"path": states})
+    if states == OWN_RULES:
         (root / OWN_RULES).write_text(content, encoding="utf-8")
     manifest.write_text(json.dumps(data), encoding="utf-8")
     monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(root))
@@ -2997,14 +2998,30 @@ def test_the_interposers_own_distances_reach_the_check(tmp_path, monkeypatch):
 
 
 def test_without_own_distances_the_check_runs_as_before(tmp_path, monkeypatch):
-    _kit(tmp_path, monkeypatch, states=False)
-    for _package in ("in use", "none"):
+    for states in ("adk", None):
+        _kit(tmp_path / str(states), monkeypatch, states=states)
         result, used = _export_with_rules(tmp_path, monkeypatch, board="intm4tm2")
         assert (result.error, used) == ("", None)
-        monkeypatch.delenv("INTERPOSER_PDK_ROOT", raising=False)
+    monkeypatch.delenv("INTERPOSER_PDK_ROOT", raising=False)
+    result, used = _export_with_rules(tmp_path, monkeypatch, board="intm4tm2")
+    assert (result.error, used) == ("", None)
 
 
-@pytest.mark.parametrize("states", [True, False])
+def test_a_given_file_is_refused_when_the_package_has_the_adks_rules(tmp_path, monkeypatch):
+    root = _kit(tmp_path, monkeypatch, states="adk")
+    given = tmp_path / "given.json"
+    for _file in ("is there", "is not there"):
+        result, _used = _export_with_rules(tmp_path, monkeypatch, given=given)
+        assert result.error == (
+            "The interposer package my_kit (%s) says that the ADK's own rules hold for it "
+            "(assembly_rules is \"adk\"), and --assembly-rules names a file: %s. With this "
+            "package only the ADK's rules can be used. Leave out --assembly-rules. To try other "
+            "values, name a file of your own in assembly_rules in a copy of the package."
+            % (root, given))
+        given.write_text("{}")
+
+
+@pytest.mark.parametrize("states", [OWN_RULES, None])
 def test_a_given_file_is_used(tmp_path, monkeypatch, states):
     root = _kit(tmp_path, monkeypatch, states=states)
     given = tmp_path / "given.json"
@@ -3024,7 +3041,7 @@ def test_a_given_file_other_than_the_packages_is_refused(tmp_path, monkeypatch):
         "a copy of the package." % (root, OWN_RULES, given))
 
 
-@pytest.mark.parametrize("states", [True, False])
+@pytest.mark.parametrize("states", [OWN_RULES, None])
 def test_a_given_file_that_is_not_there_is_refused(tmp_path, monkeypatch, states):
     _kit(tmp_path, monkeypatch, states=states)
     given = tmp_path / "none.json"

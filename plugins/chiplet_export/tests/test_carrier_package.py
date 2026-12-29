@@ -180,7 +180,7 @@ MANIFEST_CASES = [
     ({"id": "interposer_x"}, None),
     ({"schema_version": "2.0", **STATED}, None),
     ({"schema_version": "2.0", **OWN_RULES}, None),
-    ({"schema_version": "2.1", "requires_reader": "2.0", **OWN_RULES}, None),
+    ({"schema_version": "2.1", **OWN_RULES}, None),
 ]
 LANDING = {"pad_metal_shape": "square", "passivation_opening_shape": "circle"}
 ATTACH = {"side": "top", "methods": ["my_bump"], "landings": {"my_bump": LANDING}}
@@ -200,6 +200,7 @@ GUARD_CASES = [
     ({"schema_version": "2.0", "requires_reader": 2.0}, "PACKAGE_SCHEMA_INVALID"),
     ({"schema_version": "2.0", "requires_reader": "2.1"}, "PACKAGE_SCHEMA_INVALID"),
     ({"schema_version": "2.0", "requires_reader": "1.6"}, "PACKAGE_SCHEMA_INVALID"),
+    ({"schema_version": "2.1", "requires_reader": "2.0", **OWN_RULES}, "PACKAGE_SCHEMA_INVALID"),
     ({"schema_version": "2.1", "requires_reader": "2.1"}, "PACKAGE_SCHEMA_VERSION"),
 ]
 MANIFEST_IDS = ["patch", "minor", "major", "no-minor", "number", "schema",
@@ -246,6 +247,26 @@ def test_a_guard_is_refused_in_the_package_validators_words(
         package.load_manifest(root, obeys=layer_map.PACKAGE_KEYS, on_warn=lambda text: None)
     assert ours.value.message_id == refusal
     assert str(ours.value) == str(validators.value)
+
+
+#: chiplet-spec's cases of what a manifest may not state, copied with its rules.
+SHARED = json.loads((Path(__file__).parent / "fixtures" / "technology_manifest_cases.json")
+                    .read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", SHARED["cases"], ids=lambda case: case["name"])
+def test_a_manifest_every_tool_refuses_is_refused_in_the_same_words(tmp_path, case):
+    """Alone, with no schema package: the words are the shared reader's."""
+    manifest = tmp_path / "libs.tech" / "adk" / "technology.json"
+    manifest.parent.mkdir(parents=True)
+    old, new = case["replace"]
+    assert SHARED["base"].count(old) == 1
+    manifest.write_text(SHARED["base"], encoding="utf-8")
+    assert read_carrier_package(tmp_path).id
+    manifest.write_text(SHARED["base"].replace(old, new), encoding="utf-8")
+    with pytest.raises(CarrierPackageRefused) as refused:
+        read_carrier_package(tmp_path)
+    assert str(refused.value).partition(": ")[2] == str(manifest) + case["refused"]
 
 
 def test_the_export_uses_every_key_a_tool_must_obey(spec_modules):

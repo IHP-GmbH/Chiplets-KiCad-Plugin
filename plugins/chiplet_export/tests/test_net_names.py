@@ -251,9 +251,9 @@ def test_the_order_of_the_bumps_changes_nothing(attach_frame_pdk, tmp_path, caps
 
 
 def test_a_bumps_file_with_shapes_gives_the_same_names(wired, capsys):
-    """Version 2 says the shape of a landing that is no circle."""
+    """The second format says the shape of a landing that is no circle."""
     made = wired()
-    made.bumps_data["version"] = 2
+    made.bumps_data["format"] = "interposer_pnr.bumps_shaped"
     for bump in made.bumps_data["bumps"]:
         bump.update(landing_um=80.0, landing_shape="square")
     assert made.run(), capsys.readouterr().err
@@ -519,9 +519,11 @@ def test_another_bumps_file_is_refused(wired, capsys, monkeypatch, change):
 
 
 @pytest.mark.parametrize("data, reason", [
-    ("{", "it is not JSON"), ("[]", "its format is not interposer_pnr.bumps"),
-    ({"format": "interposer_pnr.bumps", "version": 3},
-     "it has version 3, and this export reads versions 1 and 2"),
+    ("{", "it is not JSON"), ("[]", "its format is not interposer_pnr.bumps or interposer_pnr.bumps_shaped"),
+    ({"format": "interposer_pnr.bumps", "version": 2},
+     "it has version 2, and this export reads version 1"),
+    ({"format": "interposer_pnr.bumps_shaped", "version": 2},
+     "it has version 2, and this export reads version 1"),
     ({"format": "interposer_pnr.bumps", "version": 1}, "it has no list of bumps"),
     ({"format": "interposer_pnr.bumps", "version": 1, "bumps": [{"net": "VDD"}]},
      "a bump has no net, component or place"),

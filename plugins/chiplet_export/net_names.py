@@ -20,9 +20,9 @@ try:
 except ImportError:  # run as a script beside its modules
     from carrier_entries import carrier_components
 
-BUMPS_FORMAT = "interposer_pnr.bumps"
-#: Version 2 says the shape of a landing that is no circle, which gives no name.
-BUMPS_VERSIONS = (1, 2)
+#: The second one says the shape of a landing that is no circle, which gives no name.
+BUMPS_FORMATS = ("interposer_pnr.bumps", "interposer_pnr.bumps_shaped")
+BUMPS_VERSION = 1
 
 #: <board>_net_names.json, written only with an export that wrote names.
 REPORT_SCHEMA = "adk-net-names"
@@ -137,11 +137,11 @@ def read_bumps(path, bound_sha256) -> List[Dict[str, Any]]:
         document = json.loads(data)
     except (ValueError, RecursionError):
         raise unreadable("it is not JSON") from None
-    if not isinstance(document, dict) or document.get("format") != BUMPS_FORMAT:
-        raise unreadable("its format is not %s" % BUMPS_FORMAT)
-    if document.get("version") not in BUMPS_VERSIONS:
-        raise unreadable("it has version %s, and this export reads versions %s"
-                         % (document.get("version"), " and ".join(map(str, BUMPS_VERSIONS))))
+    if not isinstance(document, dict) or document.get("format") not in BUMPS_FORMATS:
+        raise unreadable("its format is not %s" % " or ".join(BUMPS_FORMATS))
+    if document.get("version") != BUMPS_VERSION:
+        raise unreadable("it has version %s, and this export reads version %s"
+                         % (document.get("version"), BUMPS_VERSION))
     bumps, seen = document.get("bumps"), set()
     if not isinstance(bumps, list):
         raise unreadable("it has no list of bumps")

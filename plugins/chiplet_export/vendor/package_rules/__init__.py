@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """chiplet-spec's rules on what a technology package states, for the export.
 
-The two modules here are copies (``package_rules.SOURCE``, VENDORED.md) of files of
+The modules here are copies (``package_rules.SOURCE``, VENDORED.md) of files of
 ``chiplet_format_io``. That package needs PyYAML, which KiCad's Python does not have, so
 the copies cannot be imported from it there. This file gives them the four names they take
 from it, with the version policy as far as a package needs it.
