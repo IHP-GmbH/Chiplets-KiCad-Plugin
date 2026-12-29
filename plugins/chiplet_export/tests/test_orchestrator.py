@@ -3078,14 +3078,22 @@ def test_a_given_file_that_is_not_there_is_refused(tmp_path, monkeypatch, states
         "were used in its place. Check the path given to --assembly-rules." % given)
 
 
-@pytest.mark.parametrize("board, option", [("intm4tm2", ""), ("my_kit", "intm4tm2")])
-def test_another_adapter_than_the_packages_is_refused(tmp_path, monkeypatch, board, option):
-    _kit(tmp_path, monkeypatch)
-    result, _used = _export_with_rules(
-        tmp_path, monkeypatch, board=board, adapter=option)
+@pytest.mark.parametrize("states", [OWN_RULES, "adk"])
+def test_another_adapter_than_the_packages_is_refused(tmp_path, monkeypatch, states):
+    root = _kit(tmp_path, monkeypatch, states=states)
+    result, _used = _export_with_rules(tmp_path, monkeypatch, adapter="intm4tm2")
     assert result.error == (
-        "The interposer package my_kit states its own distances for its adapter my_kit, and "
-        "the adapter in use is intm4tm2. The two belong together. Use the adapter my_kit.")
+        "--interposer-adapter is intm4tm2, and the interposer package my_kit (%s) states the "
+        "adapter my_kit. The assembly check takes its layers from the adapter, so it would check "
+        "for another interposer. Set the option to my_kit. If the design is for another "
+        "interposer, set INTERPOSER_PDK_ROOT to the package of that one instead.\n"
+        "Then export again." % root)
+    assert _export_with_rules(tmp_path, monkeypatch, adapter="my_kit")[0].error == ""
+
+
+def test_another_adapter_than_a_package_of_1_x_states_is_used(tmp_path, monkeypatch):
+    _kit(tmp_path, monkeypatch, states=None)
+    assert _export_with_rules(tmp_path, monkeypatch, adapter="other")[0].error == ""
 
 
 def test_a_rules_file_the_package_lacks_is_refused(tmp_path, monkeypatch):

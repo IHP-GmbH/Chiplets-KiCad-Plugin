@@ -3,8 +3,9 @@
 assembly check, and the layer sheet.
 
 The interposer package in use says all three. A board may repeat them in its text
-variables INTERPOSER_ADAPTER and INTERPOSER_LYP; what it says against the package is
-refused here, before the export writes anything. Without a package the names are
+variables INTERPOSER_ADAPTER and INTERPOSER_LYP, and a command line in the option
+--interposer-adapter; what they say against the package is refused here, before the export
+writes anything. Without a package the names are
 IntM4TM2's, as in the exporter in C++, which knows no package.
 """
 
@@ -23,16 +24,17 @@ else:
     from writers.intermediate_chiplet import DEFAULT_INTERPOSER_ADAPTER, INTERPOSER_TECH_ID
 
 ADAPTER_VAR = "INTERPOSER_ADAPTER"
+ADAPTER_OPTION = "--interposer-adapter"
 LAYER_SHEET_VAR = "INTERPOSER_LYP"
 
 _OF_THE_BOARD = "A text variable of the board cannot be used: "
-_OTHER_INTERPOSER = ("If the board is for another interposer, set INTERPOSER_PDK_ROOT to the "
+_OTHER_INTERPOSER = ("If the %s is for another interposer, set INTERPOSER_PDK_ROOT to the "
                      "package of that one instead.\nThen export again.")
 
 
 class NamesRefused(ValueError):
-    """A variable names another interposer than the package in use. The message is
-    whole: it says what to correct."""
+    """A variable or an option names another interposer than the package in use. The message
+    is whole: it says what to correct."""
 
 
 def technology(package):
@@ -45,15 +47,28 @@ def adapter(variable, package):
     else what ``package`` states, else IntM4TM2's. NamesRefused for a variable that differs
     from the adapter a package of 2.0 or later states; ValueError for a malformed one."""
     validate_adapter_id(variable, "%s text variable" % ADAPTER_VAR)
+    _hold_to_the_package(_OF_THE_BOARD + ADAPTER_VAR, variable, package,
+                         "Remove the variable, or set it to %s.", "board")
+    return variable or _stated_adapter(package) or DEFAULT_INTERPOSER_ADAPTER
+
+
+def check_adapter_option(value, package):
+    """Refuse (NamesRefused) ``value``, the option --interposer-adapter or "", when it differs
+    from the adapter a package of 2.0 or later states. The routed export needs the option, so
+    the words do not say to leave it out."""
+    _hold_to_the_package(ADAPTER_OPTION, value, package,
+                         "Set the option to %s.", "design")
+
+
+def _hold_to_the_package(name, value, package, correction, input_kind):
     stated = _stated_adapter(package)
-    if variable and stated and variable != stated and package.major >= 2:
-        raise NamesRefused(
-            "%s%s is %s, and the interposer package %s (%s) states the adapter %s. The assembly "
-            "check takes its layers from the adapter, so it would check for another interposer. "
-            "Remove the variable, or set it to %s. %s"
-            % (_OF_THE_BOARD, ADAPTER_VAR, variable, package.id, package.root, stated, stated,
-               _OTHER_INTERPOSER))
-    return variable or stated or DEFAULT_INTERPOSER_ADAPTER
+    if not (value and stated and value != stated and package.major >= 2):
+        return
+    raise NamesRefused(
+        "%s is %s, and the interposer package %s (%s) states the adapter %s. The assembly "
+        "check takes its layers from the adapter, so it would check for another interposer. "
+        "%s %s" % (name, value, package.id, package.root, stated,
+                   correction % stated, _OTHER_INTERPOSER % input_kind))
 
 
 def adapter_note(used, package):
@@ -70,8 +85,9 @@ def adapter_note(used, package):
 
 def check_layer_sheet(package, board_value, env=None):
     """Refuse (NamesRefused) an INTERPOSER_LYP, of the board or of the environment ``env``
-    (None: this process's), that names another file than the layer sheet of ``package``. The files are compared by
-    content. IntM4TM2, and an export without a package, keep the file the variable names."""
+    (None: this process's), that names another file than the layer sheet of ``package``. The
+    files are compared by content. IntM4TM2, and an export without a package, keep the file
+    the variable names."""
     if package is None or package.id == CARRIER_TECHNOLOGY:
         return
     env = os.environ if env is None else env
@@ -90,7 +106,7 @@ def check_layer_sheet(package, board_value, env=None):
                given, package.id, package.root, own,
                "The .chiplet would show this interposer with the layers of another."
                if of_the_board else "The layers of another interposer do not fit this one.",
-               _OTHER_INTERPOSER))
+               _OTHER_INTERPOSER % "board"))
 
 
 def _stated_adapter(package):

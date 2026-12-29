@@ -2001,7 +2001,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
     from ..pad_domains import PadDomainError, validate_export_pad_sources
     from ..layer_map import (
         CarrierPackageRefused, LayerMap, find_carrier_package, resolve_lyp_path)
-    from ..carrier_names import NamesRefused
+    from ..carrier_names import NamesRefused, check_adapter_option
     from .assembly_rules import AssemblyRulesRefused, assembly_rules_file
     import dataclasses
 
@@ -2107,8 +2107,9 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
     except ValueError as exc:
         return ExportResult(error="IO pad carriers refused: %s" % exc)
     try:
-        stated_adapter = source.preflight_adapters(
+        source.preflight_adapters(
             interconnect_manifest, package=carrier_package(), env=carrier_env())
+        check_adapter_option(options.interposer_adapter, carrier_package())
     except (CarrierPackageRefused, NamesRefused) as exc:
         return ExportResult(error=str(exc))
     except ValueError as exc:
@@ -2116,8 +2117,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
             error="A text variable of the board cannot be used: %s\n"
                   "Correct the variable in the board, then export again." % exc)
     try:
-        assembly_rules = assembly_rules_file(
-            carrier_package(), options.assembly_rules, options.interposer_adapter or stated_adapter)
+        assembly_rules = assembly_rules_file(carrier_package(), options.assembly_rules)
     except (AssemblyRulesRefused, CarrierPackageRefused) as exc:
         return ExportResult(error=str(exc))
 

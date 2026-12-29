@@ -18,6 +18,7 @@ import os
 import shutil
 import warnings
 
+from ..carrier_names import check_adapter_option
 from ..pipeline.export_source import ExportSource
 from .document import RoutedRefused, bound_files
 from ..writers.connection_stacks import (
@@ -228,8 +229,10 @@ class RoutedSource(ExportSource):
         self.prepared
 
     def preflight_adapters(self, interconnect_manifest, *, package, env):
-        """The interposer adapter; both adapters are given explicitly, and
-        preflight checked them. The routed documents name no layer sheet."""
+        """The interposer adapter, held to the one ``package`` states. Both
+        adapters are given explicitly, and preflight checked them. The routed
+        documents name no layer sheet."""
+        check_adapter_option(self._interposer_adapter, package)
         return self._interposer_adapter
 
     # The intermediates the worker reads.

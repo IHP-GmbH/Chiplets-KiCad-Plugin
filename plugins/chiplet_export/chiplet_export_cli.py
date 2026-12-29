@@ -123,7 +123,8 @@ def _build_parser():
         "--interposer-adapter", default=None,
         help="Interposer adapter override. Empty = read interposer.adapter from "
              "the .chiplet (final fallback intm4tm2). Required, not empty, "
-             "with --routed-geometry.",
+             "with --routed-geometry. An interposer package of 2.0 or later "
+             "states the adapter, and any other is refused.",
     )
     parser.add_argument(
         "--interconnect-adapter", default=None,

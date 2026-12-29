@@ -473,8 +473,9 @@ The interposer's names in the `.chiplet` come from the package too: its id as
 the technology, and the adapter of the assembly check it states
 (`adapters.interposer`). A board needs no text variable for them. When the board
 has `INTERPOSER_ADAPTER` all the same, and a package of 2.0 or later states
-another adapter, the export is refused; with a package of 1.x the board's value
-is used and the log says so. Without a package, or with one that states no
+another adapter, the export is refused, and so is one with another
+`--interposer-adapter`; with a package of 1.x the board's value is used and the
+log says so. Without a package, or with one that states no
 adapter, a board without the variable gets `intm4tm2`. `INTERPOSER_LYP`, in the
 board or in the environment, must have the content of the package's own layer
 file, unless the interposer is IntM4TM2; any other file is refused.
