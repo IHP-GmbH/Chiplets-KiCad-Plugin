@@ -76,6 +76,7 @@ try:
     from . import carrier_pads as _carrier_pads
     from . import carrier_tables as _carrier_tables
     from . import device_metal as _device_metal
+    from . import landing_check as _landing_check
     from . import net_names as _net_names
     from . import via_landings as _via_landings
     from . import via_rules as _via_rules
@@ -89,6 +90,7 @@ except ImportError:  # Standalone worker script.
     import carrier_pads as _carrier_pads
     import carrier_tables as _carrier_tables
     import device_metal as _device_metal
+    import landing_check as _landing_check
     import net_names as _net_names
     import via_landings as _via_landings
     import via_rules as _via_rules
@@ -836,7 +838,8 @@ class BboxOffOrigin(Exception):
         return ["[%s] %s" % (BBOX_OFF_ORIGIN, self)]
 
 
-def check_bbox_at_origin(layout: "db.Layout", top: "db.Cell") -> None:
+def check_bbox_at_origin(layout: "db.Layout", top: "db.Cell",
+                         outline_layer: Optional[Tuple[int, int]] = None) -> None:
     """Refuse (BboxOffOrigin) a top cell whose bbox lower-left is not (0, 0)
     in integer dbu, exactly.
 
@@ -845,13 +848,14 @@ def check_bbox_at_origin(layout: "db.Layout", top: "db.Cell") -> None:
     without a shift. That holds only while the composed interposer's bbox
     starts there too, so the run checks it rather than assuming it. The
     message names both lower-left corners and the layer and cell of the
-    shape lying farthest outside the origin.
+    shape lying farthest outside the origin. ``outline_layer`` is IntM4TM2's
+    when not given.
     """
     box = top.bbox()
     if box.empty() or (box.left, box.bottom) == (0, 0):
         return
     dbu = layout.dbu
-    outline = layout.find_layer(*GDSGenerator.PRBOUNDARY_LAYER)
+    outline = layout.find_layer(*(outline_layer or GDSGenerator.PRBOUNDARY_LAYER))
     outline_box = top.bbox(outline) if outline is not None else db.Box()
     worst = None
     for index in layout.layer_indexes():
@@ -3965,8 +3969,9 @@ class GDSGenerator:
         counted afresh at each layer's space rule.
         """
         foreign = list(self._foreign_cell_set())
-        keepout = db.Region(
-            self.top_cell.begin_shapes_rec(
+        keepout = db.Region()
+        if self.NOTCH_HEAL_KEEPOUT is not None:  # None: a carrier without pad marks
+            keepout.insert(self.top_cell.begin_shapes_rec(
                 self.layout.layer(*self.NOTCH_HEAL_KEEPOUT)))
         # A patch on a carrier device would change its value.
         keepout += self._carrier_device_extents()
@@ -5696,7 +5701,7 @@ def _connection_to_body_diameter(connection_type, manifest=None):
 class LandingCell(NamedTuple):
     """The pad cell bump_mirror draws one fab anchor's landings with."""
     anchor: str
-    pcell: str               # the IntM4TM2 PCell, or "square pad"
+    pcell: str               # the IntM4TM2 PCell, or carrier_pads' own pad
     group_prefix: str        # of each die's group cell, as CUPILLARS_<ref>
     openings: frozenset      # the (layer, datatype) UBM openings it draws
     table_6_1: bool          # the body diameter picks the opening (Cu pillar)
@@ -6070,11 +6075,11 @@ def _import_bump_mirror():
 
 def _pad_drawer(tables):
     """What draws the landing pads: IntM4TM2's bump_mirror, or None when it is
-    not reachable; for a carrier with ``tables`` of its own, squares from the
-    numbers of the bump method (carrier_pads)."""
+    not reachable; for a carrier with ``tables`` of its own, the shapes its
+    package states at the numbers of the bump method (carrier_pads)."""
     if tables is None:
         return _import_bump_mirror()
-    return _carrier_pads.MethodPads(_import_interconnect_manifest(), tables.pad_metal)
+    return _carrier_pads.MethodPads(_import_interconnect_manifest(), tables)
 
 
 @_intm4tm2_scope()
@@ -6086,7 +6091,7 @@ def _add_device_pillars(bm, pillar_gen, ref: str, bumps,
     ensure_lib = getattr(bm, '_ensure_pcell_lib', None)
     if ensure_lib is not None:
         ensure_lib()
-    if not getattr(bm, "draws_squares", False):
+    if getattr(bm, "draws_a_pcell", True):
         _check_intm4tm2_cni(pcell)
     return pillar_gen.add_device_bumps(ref, bumps, body_diameter_um)
 
@@ -6167,6 +6172,8 @@ def _method_landing(bm, im, method, cell, manifest):
     generator = bm.CuPillarGenerator(
         enclosure_um=params.min_enclosure_um, bodies=bodies,
         passiv_opening_um=opening, **cell.generator_kwargs)
+    if getattr(generator, "opening_shape", None):  # the package states it
+        params.opening_shape = generator.opening_shape
     print(f"\nGenerating {cell.pcell} landings (connection={method}, "
           f"body diameter={diameter} um, pitch {params.min_pitch_um} um / "
           f"spacing {params.min_spacing_um} um) with DRC validation...")
@@ -6780,6 +6787,9 @@ def convert_hyp_to_gds(
     try:
         package = _layer_map.find_carrier_package(start=__file__)
         tables = _carrier_tables.read(package, layer_map) if package else None
+        if tables is None and package:
+            _carrier_tables.check_outline(
+                package, layer_map, GDSGenerator.PRBOUNDARY_LAYER)
         via_rules = (_read_via_rules(tech_json_path) if tables is None
                      else tables.via_rules)
     except (ViaRulesRefused, _layer_map.CarrierPackageRefused) as exc:
@@ -7343,6 +7353,13 @@ def convert_hyp_to_gds(
             merged = 0
             for m in methods_in_use:
                 m_layout = per_method[m][0].layout
+                try:
+                    _landing_check.check(package, m, m_layout,
+                                         layer_map.get_layer(generator.METAL_LAYERS[-1]),
+                                         method_cells[m].openings)
+                except _layer_map.CarrierPackageRefused as exc:
+                    print("ERROR: %s" % exc, file=sys.stderr)
+                    return False
                 group_prefix = method_cells[m].group_prefix
                 # Iterate valid cells only: a generator that instantiates a
                 # PCell and prunes the leftover proxy (as the IntM4TM2
@@ -7509,7 +7526,8 @@ def convert_hyp_to_gds(
     # in memory, before the GDS or a sidecar exists.
     if routed_geometry_path:
         try:
-            check_bbox_at_origin(generator.layout, generator.top_cell)
+            check_bbox_at_origin(generator.layout, generator.top_cell,
+                                 generator.PRBOUNDARY_LAYER)
         except BboxOffOrigin as exc:
             _remove_files(early_files)
             _report_bbox_refusal(exc)

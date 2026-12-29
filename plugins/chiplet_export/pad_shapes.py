@@ -56,6 +56,24 @@ def outline(shape, width_um, grid_nm):
     return polygon
 
 
+def space(shape, width_um, dx_um, dy_um):
+    """The distance in um between two pads of this shape and width whose centres are
+    ``dx_um`` and ``dy_um`` apart; 0 where they touch or overlap."""
+    dx, dy = abs(dx_um), abs(dy_um)
+    if shape == "circle":
+        return max(math.hypot(dx, dy) - width_um, 0.0)
+    if shape == "square":
+        return math.hypot(max(dx - width_um, 0.0), max(dy - width_um, 0.0))
+    # Two octagons are as far apart as a point is from one of twice the width.
+    along, across = max(dx, dy), min(dx, dy)
+    flat = width_um * math.tan(math.pi / 8)
+    if across <= flat:
+        return max(along - width_um, 0.0)
+    if (along - across) * math.sqrt(0.5) <= flat:
+        return max((along + across) * math.sqrt(0.5) - width_um, 0.0)
+    return math.hypot(along - width_um, across - flat)
+
+
 def _half_nm(shape, width_um, grid_nm):
     """Half of ``width_um``, a whole number of grid steps."""
     if (type(width_um) not in (int, float) or not math.isfinite(width_um)

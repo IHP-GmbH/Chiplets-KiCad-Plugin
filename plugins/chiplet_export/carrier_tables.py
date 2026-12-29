@@ -4,10 +4,11 @@ technology package.
 
 The metals, the cuts between them and their rules come from the package's
 routing file (its default variant), the layer numbers from the layer sheet of
-the run, the outline and pad mark layers from the package's default wire-bond
-profile, the metal under a landing pad from its stack file. IntM4TM2
-(CARRIER_TECHNOLOGY) is drawn with the export's own tables and the rule file of
-its decks (via_rules), and nothing here is read for it.
+the run, the outline's layer from the manifest (for a package of 1.x from the
+default wire-bond profile), the pad mark's from that profile, and the metal under
+a landing pad from its stack file. IntM4TM2 (CARRIER_TECHNOLOGY) is drawn with
+the export's own tables and the rule file of its decks (via_rules); of its package
+only the outline's layer is read here, and compared.
 
 Everything a drawing needs is checked here, before anything is drawn: a cut or
 a metal that is missing later would leave a layout without its vias.
@@ -15,13 +16,15 @@ a metal that is missing later would leave a layout without its vias.
 
 import json
 import math
-from typing import Dict, List, NamedTuple, Optional, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 
 try:
     from .layer_map import CARRIER_TECHNOLOGY, CarrierPackageRefused
+    from .vendor.package_rules.technology_package_landings import Landing
     from .via_rules import ViaRule, ViaRules
 except ImportError:  # Standalone worker script.
     from layer_map import CARRIER_TECHNOLOGY, CarrierPackageRefused
+    from vendor.package_rules.technology_package_landings import Landing
     from via_rules import ViaRule, ViaRules
 
 
@@ -33,9 +36,12 @@ class CarrierTables(NamedTuple):
     #: cut: how far the metal below and the metal above reach past it
     enclosures: Dict[str, Tuple[float, float]]
     outline: Tuple[int, int]
-    pad_mark: Tuple[int, int]
+    pad_mark: Optional[Tuple[int, int]]       # None: a carrier without wire-bond pads
     pad_metal: Tuple[int, int]                # under every landing pad
     grid_nm: int                              # every vertex drawn is on it
+    #: method: the shapes its landing has (Landing), or None where the package
+    #: is of 1.x; CarrierPackageRefused for a method the package does not list
+    landing: Callable[[str], Optional[Landing]]
 
 
 def _read(package, *keys):
@@ -127,14 +133,7 @@ def _tables(package, layer_map) -> CarrierTables:
         raise ValueError("the top metal is %s in its stack file and %s in its routing file"
                          % (package.top_metal(), metals[-1]))
 
-    external = package.manifest.get("external") or {}
-    if not external.get("default_profile"):
-        raise ValueError("no external.default_profile, whose gds_layers name the "
-                         "outline and the pad mark")
-    marks = _read(package, "external", "wire_bond", "profiles",
-                  external["default_profile"])["gds_layers"]
-    outline, pad_mark = (layer_map.get_layer(*marks[key].split("."))
-                         for key in ("boundary", "pad_mark"))
+    outline, pad_mark = _marks(package, layer_map)
     return CarrierTables(
         technology=package.id, metals=metals, via_layers=via_layers,
         enclosures=enclosures,
@@ -143,4 +142,37 @@ def _tables(package, layer_map) -> CarrierTables:
             for metal in routing["routing_layers"]}),
         outline=outline, pad_mark=pad_mark,
         pad_metal=layer_map.get_layer(metals[-1]),
-        grid_nm=_grid_nm(routing["identity"]))
+        grid_nm=_grid_nm(routing["identity"]), landing=package.landing)
+
+
+def _marks(package, layer_map):
+    """The layers of the outline and of the wire-bond pad mark; None for the mark of a
+    carrier that describes no wire-bond pads."""
+    profile = (package.manifest.get("external") or {}).get("default_profile")
+    if profile is None and package.outline_layer is None:
+        raise ValueError("no external.default_profile, whose gds_layers name the "
+                         "outline and the pad mark")
+    marks = (_read(package, "external", "wire_bond", "profiles", profile)["gds_layers"]
+             if profile else {})
+    outline = package.outline_layer or marks["boundary"]
+    return tuple(layer_map.get_layer(*name.split(".")) if name else None
+                 for name in (outline, marks.get("pad_mark")))
+
+
+def check_outline(package, layer_map, drawn):
+    """Refuse a package of IntM4TM2 whose outline is on another layer than ``drawn``,
+    the one the PDK's own fill and seal ring read. A package of 1.x states none."""
+    name = package.outline_layer
+    if name is None:
+        return
+    try:
+        stated = layer_map.get_layer(name)
+    except (KeyError, ValueError) as exc:
+        raise CarrierPackageRefused("PACKAGE_OUTLINE_LAYER", "the outline_layer of the "
+                                    "technology package: %s" % exc.args[0]) from None
+    if stated != drawn:
+        raise CarrierPackageRefused(
+            "PACKAGE_OUTLINE_LAYER",
+            "The interposer package %s names %s (%d/%d) as the layer of its outline, but the "
+            "cells of the PDK read the outline on %d/%d. Correct outline_layer in the "
+            "package. Nothing was written." % ((package.id, name) + stated + drawn))

@@ -82,7 +82,8 @@ def ids_in_source(text):
 
     found = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and _callee(node).endswith("Refused"):
+        if isinstance(node, ast.Call) and _callee(node).endswith(
+                ("Refused", "TechnologyPackageError")):
             given = node.args[:1] + [k.value for k in node.keywords
                                      if k.arg == "message_id"]
             found |= {i for i in map(as_id, given) if i}
@@ -165,7 +166,8 @@ def test_rows_without_meaning_are_worded_by_chiplet_spec_at_the_pin():
     root = spec_root()
     if root is None:
         pytest.skip("no chiplet-spec checkout")
-    commit, _, _ = chiplet_spec_pin()
+    # The package's own faults are worded where the vendored package rules come from.
+    commit, _, _ = chiplet_spec_pin(EXPORT / "vendor" / "package_rules.SOURCE")
     worded = spec_message_ids(spec_blob(root, commit, SPEC_IDS_FILE).decode())
     borrowed = {row["id"] for row in load_catalog()["refusals"] if "meaning" not in row}
     assert sorted(borrowed - worded) == []

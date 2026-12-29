@@ -3,17 +3,19 @@
 
 import json
 import os
+from types import SimpleNamespace
 
 import klayout.db as db
 import pytest
 import yaml
 
-from chiplet_export import carrier_pads, carrier_tables
+from chiplet_export import carrier_pads, carrier_tables, landing_check
 from chiplet_export import hyp_to_gds as h
 from chiplet_export.carrier_profile import FabParamsRefused
 from chiplet_export.layer_map import CarrierPackageRefused, LayerMap, read_carrier_package
+from chiplet_export.vendor.package_rules.technology_package_landings import Landing
 
-from .conftest import write_carrier_package
+from .conftest import use_sibling_checkouts, write_carrier_package
 
 LAYERS = {"LOW": 10, "CUT": 11, "HIGH": 12, "OPEN": 20, "EDGE": 30, "NOTE": 31}
 VIA = {"name": "v1", "emitter_name": "CUT", "connects": ["m1", "m2"],
@@ -22,9 +24,9 @@ VIA = {"name": "v1", "emitter_name": "CUT", "connects": ["m1", "m2"],
 
 
 def _kit(tmp_path, *, ident="made_up", profile=True, vias=(VIA,), space=1.0,
-         stack=("LOW", "HIGH"), grid=0.005, drop=()):
+         stack=("LOW", "HIGH"), grid=0.005, drop=(), stated=None):
     """The package of a made-up carrier: two metals, one cut. ``drop`` names
-    member files to leave out."""
+    member files to leave out; ``stated`` makes it a package of 2.0 with these keys."""
     manifest = write_carrier_package(tmp_path, ident=ident, lyp="kit.lyp",
                                      stack="stack.json")
     (tmp_path / "stack.json").write_text(json.dumps(
@@ -46,6 +48,8 @@ def _kit(tmp_path, *, ident="made_up", profile=True, vias=(VIA,), space=1.0,
     if profile:
         data["external"] = {"default_profile": "p",
                             "wire_bond": {"profiles": {"p": "profile.json"}}}
+    if stated is not None:
+        data.update({"schema_version": "2.0", "assembly_rules": "adk", **stated})
     manifest.write_text(json.dumps(data))
     for name in drop:
         (tmp_path / name).unlink()
@@ -60,6 +64,31 @@ def test_the_tables_are_the_packages(tmp_path):
     assert tuple(tables.via_rules.vias["CUT"]) == (2.0, 2.0, 1.0)
     assert (tables.outline, tables.pad_mark, tables.pad_metal) == ((30, 0), (31, 0), (12, 0))
     assert tables.grid_nm == 5
+
+
+@pytest.mark.parametrize("profile, pad_mark", [(True, (31, 0)), (False, None)])
+def test_a_package_of_2_names_its_outline_itself(tmp_path, profile, pad_mark):
+    """The wire-bond profile names an outline too, and is not asked for it; a
+    carrier without wire-bond pads has no profile and no pad mark."""
+    tables = carrier_tables.read(*_kit(tmp_path, profile=profile,
+                                       stated={"outline_layer": "NOTE"}))
+    assert (tables.outline, tables.pad_mark) == ((31, 0), pad_mark)
+
+
+def test_an_outline_layer_the_sheet_does_not_have_is_refused(tmp_path):
+    with pytest.raises(CarrierPackageRefused, match="^PACKAGE_SCHEMA_INVALID: .*Layer 'ABSENT'"):
+        carrier_tables.read(*_kit(tmp_path, stated={"outline_layer": "ABSENT"}))
+
+
+def test_the_outline_of_intm4tm2_is_on_the_layer_its_cells_read(tmp_path):
+    package, sheet = _kit(tmp_path, ident="intm4tm2", stated={"outline_layer": "EDGE"})
+    carrier_tables.check_outline(package, sheet, (30, 0))
+    with pytest.raises(CarrierPackageRefused) as refused:
+        carrier_tables.check_outline(package, sheet, (235, 0))
+    assert str(refused.value) == (
+        "PACKAGE_OUTLINE_LAYER: The interposer package intm4tm2 names EDGE (30/0) as the "
+        "layer of its outline, but the cells of the PDK read the outline on 235/0. Correct "
+        "outline_layer in the package. Nothing was written.")
 
 
 def test_nothing_is_read_for_intm4tm2(tmp_path):
@@ -151,18 +180,85 @@ class _Methods:
         return [("ball", 50, 1)]
 
 
-def test_a_pad_is_drawn_from_its_method():
-    pads = carrier_pads.MethodPads(_Methods(), (12, 0))
-    made = pads.CuPillarGenerator(enclosure_um=5.0, bodies=[("ball", 50, 1)],
+def _pads(landing=None, grid_nm=5):
+    return carrier_pads.MethodPads(_Methods(), SimpleNamespace(
+        pad_metal=(12, 0), grid_nm=grid_nm, landing=lambda _method: landing))
+
+
+def _drawn(pads, enclosure=5.0):
+    made = pads.CuPillarGenerator(enclosure_um=enclosure, bodies=[("ball", 50, 1)],
                                   passiv_opening_um=40.0, fab_anchor_id="a",
                                   **pads.method_kwargs("m"))
     assert made.add_device_bumps(
         "U1", [carrier_pads._Bump("U1", "P", 100.0, 200.0)], 60.0) == 1
-    cell = made.layout.cell("BUMPS_U1")
-    assert {layer: cell.dbbox(made.layout.layer(*layer)).width()
+    return made.layout, made.layout.cell("BUMPS_U1")
+
+
+#: What the package states, None for a package of 1.x: the shape of the pad metal, of
+#: the opening and of the anchor's other layer.
+LANDINGS = [(None, "square", "square"),
+            (Landing("square", "circle"), "square", "circle"),
+            (Landing("octagon", "square"), "octagon", "square"),
+            (Landing("circle", "octagon"), "circle", "octagon")]
+
+
+@pytest.mark.parametrize("landing, metal, opening", LANDINGS)
+def test_a_pad_is_drawn_from_its_method_and_the_package(landing, metal, opening):
+    layout, cell = _drawn(_pads(landing))
+    assert {layer: cell.dbbox(layout.layer(*layer)).width()
             for layer in ((12, 0), (20, 0), (21, 0), (50, 1))} == {
                 (12, 0): 50.0, (20, 0): 40.0, (21, 0): 48.0, (50, 1): 60.0}
     assert cell.dbbox().center() == db.DPoint(100.0, 200.0)
+    pad = layout.cell("BUMP_60um")
+    assert {layer: landing_check.drawn_shape(pad.shapes(layout.layer(*layer)))
+            for layer in ((12, 0), (20, 0), (21, 0))} == {
+                (12, 0): metal, (20, 0): opening, (21, 0): opening}
+
+
+def test_a_landing_whose_half_is_off_the_grid_is_refused():
+    with pytest.raises(ValueError) as refused:
+        _drawn(_pads(Landing("square", "circle")), enclosure=5.0025)
+    assert str(refused.value) == (
+        "The landing of m is 50.005 um wide, and half of that is not on the manufacturing "
+        "grid of 0.005 um. Give a width whose half is on the grid.")
+
+
+@pytest.mark.parametrize("drawn", carrier_pads.pad_shapes.SHAPES)
+@pytest.mark.parametrize("stated", carrier_pads.pad_shapes.SHAPES)
+def test_a_pad_cell_is_held_to_the_packages_shapes(stated, drawn):
+    """Every wrong pair of shapes is told apart, on the metal and on the opening."""
+    layout, _cell = _drawn(_pads(Landing(drawn, "square")))
+    package = SimpleNamespace(id="kit", landing=lambda _m: Landing(stated, "square"))
+    swapped = SimpleNamespace(id="kit", landing=lambda _m: Landing("square", stated))
+    if stated == drawn:
+        landing_check.check(package, "m", layout, (12, 0), [(20, 0), (21, 0)])
+        landing_check.check(swapped, "m", layout, (20, 0), [(12, 0)])
+        return
+    for kit, metal, openings, what in ((package, (12, 0), [(20, 0)], "pad metal"),
+                                       (swapped, (20, 0), [(12, 0)], "passivation opening")):
+        with pytest.raises(CarrierPackageRefused) as refused:
+            landing_check.check(kit, "m", layout, metal, openings)
+        assert str(refused.value) == (
+            'PACKAGE_LANDINGS: The interposer package kit states "%s" for the %s of m, but '
+            "the pad cell of the PDK draws %s %s. Correct attach.landings in the package. "
+            "Nothing was written." % (stated, what, "an" if drawn == "octagon" else "a", drawn))
+
+
+@pytest.mark.parametrize("box", [db.Box(0, 0, 100, 90), db.Box(0, 0, 0, 0)])
+def test_a_shape_with_another_name_has_none(box):
+    assert landing_check.drawn_shape([db.Polygon(box)]) is None
+
+
+def test_the_space_of_two_pads_is_between_their_openings():
+    params = carrier_pads._Params()
+    params.min_spacing_um = 20.0
+    bumps = [carrier_pads._Bump("U1", name, at, at) for name, at in (("A", 0.0), ("B", 50.0))]
+    passed = {}
+    for params.opening_shape in carrier_pads.pad_shapes.SHAPES:
+        passed[params.opening_shape] = carrier_pads._Validator(params).validate(
+            bumps, 40.0, 5.0).passed
+    # On the diagonal: the squares' corners are 14.1 um apart, the round ones' sides 30.7.
+    assert passed == {"square": False, "octagon": True, "circle": True}
 
 
 @pytest.fixture
@@ -255,6 +351,31 @@ def test_an_export_is_drawn_from_the_package(tmp_path, kit):
                       (450000, -600000, 40000), (450000, -400000, 40000)]
 
 
+STATED = {"outline_layer": "EDGE", "attach": {"side": "top", "methods": ["m"], "landings": {
+    "m": {"pad_metal_shape": "octagon", "passivation_opening_shape": "circle"}}}}
+
+
+def test_a_carrier_without_wire_bond_pads_is_drawn_with_the_shapes_it_states(tmp_path, kit):
+    _kit(kit[0], profile=False, stated=STATED)
+    done, out = _export(tmp_path, kit[0])
+    assert done is True
+    layout = db.Layout()
+    layout.read(str(out / "b.gds"))
+    pad = layout.cell("BUMP_60um")
+    assert [landing_check.drawn_shape(pad.shapes(layout.layer(*layer)))
+            for layer in ((12, 0), (20, 0), (21, 0))] == ["octagon", "circle", "circle"]
+    assert layout.top_cell().dbbox(layout.layer(30, 0)).width() == 1000.0
+
+
+def test_a_method_the_package_does_not_list_is_refused(tmp_path, kit, capsys):
+    attach = {**STATED["attach"], "methods": ["other"],
+              "landings": {"other": STATED["attach"]["landings"]["m"]}}
+    _kit(kit[0], stated={**STATED, "attach": attach})
+    done, out = _export(tmp_path, kit[0])
+    assert done is False and os.listdir(out) == []
+    assert "does not list the attachment method m, so" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("option, kwargs", [
     ("--seal-ring", {"seal_ring": True}),
     ("--insert-metal-fill", {"insert_metal_fill": True}),
@@ -330,3 +451,31 @@ def test_the_chiplet_must_name_the_carrier_in_use(tmp_path, kit, capsys, technol
     if refusal:
         assert "CARRIER_UNSUPPORTED_TECHNOLOGY: " + refusal in error
         assert os.listdir(out) == [] and chiplet.read_bytes() == before
+
+
+def test_every_pad_cell_of_intm4tm2_is_a_circle():
+    """The PDK's own cells, held to the right statement and to each wrong one."""
+    use_sibling_checkouts("INTERPOSER_PDK_ROOT", "INTERCONNECT_PDK_ROOT")
+    im, bm = h._import_interconnect_manifest(), h._import_bump_mirror()
+    manifest = im.load_manifest()
+    drawn = {}
+    for method in im.list_methods(manifest):
+        cell = h._check_landing_anchor(method, bm, manifest)
+        generator, _params, diameter = h._method_landing(bm, im, method, cell, manifest)
+        h._add_device_pillars(bm, generator, "U1", [bm.BumpLocation("U1", "p", 0.0, 0.0)],
+                              diameter, pcell=cell.pcell)
+
+        def refused(metal, opening):
+            package = SimpleNamespace(id="intm4tm2",
+                                      landing=lambda _m: Landing(metal, opening))
+            try:
+                landing_check.check(package, method, generator.layout, (134, 0), cell.openings)
+            except CarrierPackageRefused:
+                return True
+            return False
+
+        drawn[method] = [refused(*pair) for pair in (
+            ("circle", "circle"), ("octagon", "circle"), ("square", "circle"),
+            ("circle", "octagon"), ("circle", "square"))]
+    assert len(drawn) >= 5
+    assert set(map(tuple, drawn.values())) == {(False, True, True, True, True)}, drawn

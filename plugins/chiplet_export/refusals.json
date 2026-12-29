@@ -9,6 +9,9 @@
       "meaning": "The interposer technology is not the one of the interposer PDK in use, that PDK does not say which metals and vias to draw, or the export was asked for something it draws on IntM4TM2 only: wire-bond pads, a seal ring, metal fill, no-fill regions, MIM capacitors. Also: the .chiplet names IntM4TM2's assembly check for another carrier, or the design has copper on a layer that is none of the carrier's metals."
     },
     {
+      "id": "PACKAGE_LANDINGS"
+    },
+    {
       "id": "PACKAGE_MANIFEST_MISSING"
     },
     {
@@ -28,6 +31,9 @@
     },
     {
       "id": "PACKAGE_METHODS_FAB_PARAMS_MISSING"
+    },
+    {
+      "id": "PACKAGE_OUTLINE_LAYER"
     },
     {
       "id": "PACKAGE_ROLE_NOT_MODELLED"

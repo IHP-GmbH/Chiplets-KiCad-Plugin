@@ -5,7 +5,7 @@ import math
 import klayout.db as db
 import pytest
 
-from chiplet_export.pad_shapes import SHAPES, outline
+from chiplet_export.pad_shapes import SHAPES, outline, space
 
 CORNERS = {"square": 4, "octagon": 8, "circle": 64}
 
@@ -88,3 +88,24 @@ def test_what_cannot_be_drawn_is_refused(shape, width, said):
     with pytest.raises(ValueError) as refused:
         outline(shape, width, 5)
     assert str(refused.value) == said
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_the_space_is_the_one_between_the_drawn_shapes(shape):
+    """Against KLayout's own measure, in every direction around a pad."""
+    pad = outline(shape, 40, 1)
+    for angle in range(0, 360, 7):
+        dx, dy = (round(70000 * part(math.radians(angle))) for part in (math.cos, math.sin))
+        edges = db.Region(pad).edges()
+        apart = min(a.euclidian_distance(p) for a in edges.each()
+                    for e in db.Region(pad.moved(dx, dy)).edges().each() for p in (e.p1, e.p2))
+        back = min(e.euclidian_distance(p) for e in db.Region(pad.moved(dx, dy)).edges().each()
+                   for a in edges.each() for p in (a.p1, a.p2))
+        # A drawn circle's sides run inside the circle, by up to 0.12 % of its radius each.
+        assert space(shape, 40, dx / 1000, dy / 1000) == pytest.approx(
+            min(apart, back) / 1000, abs=0.05 if shape == "circle" else 0.003)
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_pads_that_touch_or_overlap_have_no_space(shape):
+    assert space(shape, 40, 40, 0) == space(shape, 40, 10, 10) == 0
