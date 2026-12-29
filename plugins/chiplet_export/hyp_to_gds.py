@@ -7272,7 +7272,7 @@ def convert_hyp_to_gds(
                     m, m_params.min_spacing_um, m_params.min_pitch_um,
                     m_params.diameter_um)
             device_map = {dev.ref: dev for dev in parser.devices}
-            total_pillars = 0
+            pads_placed = Counter()
             device_reports = {}
             for dev_ref, pin_json in pad_locations.items():
                 method = device_methods.get(dev_ref)
@@ -7313,7 +7313,7 @@ def convert_hyp_to_gds(
                 dev_report = report.to_dict()
                 dev_report["connection"] = method
                 device_reports[dev_ref] = dev_report
-                total_pillars += _add_device_pillars(
+                pads_placed[method] += _add_device_pillars(
                     bm, pillar_gen, dev_ref, resolved, body_diameter,
                     pcell=method_cells[method].pcell)
                 # Record the as-drawn centers for the pillar manifest: the
@@ -7354,9 +7354,11 @@ def convert_hyp_to_gds(
             for m in methods_in_use:
                 m_layout = per_method[m][0].layout
                 try:
-                    _landing_check.check(package, m, m_layout,
-                                         layer_map.get_layer(generator.METAL_LAYERS[-1]),
-                                         method_cells[m].openings)
+                    # The dies of a method can all be skipped above, with a warning.
+                    if pads_placed[m]:
+                        _landing_check.check(package, m, m_layout,
+                                             layer_map.get_layer(generator.METAL_LAYERS[-1]),
+                                             method_cells[m].openings)
                 except _layer_map.CarrierPackageRefused as exc:
                     print("ERROR: %s" % exc, file=sys.stderr)
                     return False
@@ -7373,7 +7375,7 @@ def convert_hyp_to_gds(
                         generator.top_cell.insert(
                             db.DCellInstArray(new_cell, db.DTrans()))
                         merged += 1
-            print(f"Total landing pads placed: {total_pillars} "
+            print(f"Total landing pads placed: {sum(pads_placed.values())} "
                   f"({merged} device group(s))")
 
             # Persist a complete DRC report next to the interposer GDS so

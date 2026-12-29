@@ -244,6 +244,22 @@ def test_a_pad_cell_is_held_to_the_packages_shapes(stated, drawn):
             "Nothing was written." % (stated, what, "an" if drawn == "octagon" else "a", drawn))
 
 
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("empty, what", [((12, 0), "pad metal"), ((21, 0), "passivation opening")])
+def test_a_pad_cell_that_draws_nothing_on_a_stated_layer_is_refused(empty, what, known):
+    """With the layer known to the layout or not, and beside an opening that is drawn."""
+    layout, _cell = _drawn(_pads(Landing("circle", "circle")))
+    package = SimpleNamespace(id="kit", landing=lambda _m: Landing("circle", "circle"))
+    landing_check.check(package, "m", layout, (12, 0), [(20, 0), (21, 0)])
+    (layout.clear_layer if known else layout.delete_layer)(layout.find_layer(*empty))
+    with pytest.raises(CarrierPackageRefused) as refused:
+        landing_check.check(package, "m", layout, (12, 0), [(20, 0), (21, 0)])
+    assert str(refused.value) == (
+        'PACKAGE_LANDINGS: The interposer package kit states "circle" for the %s of m, but the '
+        "pad cell of the PDK draws nothing on layer %d/0. Nothing was written. Correct the pad "
+        "cell, or what the package states." % (what, empty[0]))
+
+
 @pytest.mark.parametrize("box", [db.Box(0, 0, 100, 90), db.Box(0, 0, 0, 0)])
 def test_a_shape_with_another_name_has_none(box):
     assert landing_check.drawn_shape([db.Polygon(box)]) is None
@@ -365,6 +381,14 @@ def test_a_carrier_without_wire_bond_pads_is_drawn_with_the_shapes_it_states(tmp
     assert [landing_check.drawn_shape(pad.shapes(layout.layer(*layer)))
             for layer in ((12, 0), (20, 0), (21, 0))] == ["octagon", "circle", "circle"]
     assert layout.top_cell().dbbox(layout.layer(30, 0)).width() == 1000.0
+
+
+def test_a_method_whose_dies_are_all_skipped_has_no_pad_to_check(tmp_path, kit, capsys):
+    _kit(kit[0], profile=False, stated=STATED)
+    done, _out = _export(tmp_path, kit[0], hyp=_HYP.replace('REF="U1"', 'REF="U2"'))
+    said = capsys.readouterr()
+    assert (done, said.err.count("PACKAGE_LANDINGS")) == (True, 0)
+    assert "Device U1 not in HYP, skipping" in said.out
 
 
 def test_a_method_the_package_does_not_list_is_refused(tmp_path, kit, capsys):

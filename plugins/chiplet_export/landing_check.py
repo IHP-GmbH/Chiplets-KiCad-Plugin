@@ -35,8 +35,9 @@ def check(package, method, layout, pad_metal, openings):
     ``package`` states for ``method``. A package of 1.x states none, and so does an
     interposer PDK without a package (None).
 
-    ``layout`` holds the pads of ``method`` alone; ``pad_metal`` is the (layer, datatype)
-    of the top metal and ``openings`` those of the anchor's other layers."""
+    ``layout`` holds the pads of ``method`` alone, one at least; ``pad_metal`` is the
+    (layer, datatype) of the top metal and ``openings`` those of the anchor's other
+    layers."""
     landing = package.landing(method) if package is not None else None
     if landing is None:
         return
@@ -45,10 +46,15 @@ def check(package, method, layout, pad_metal, openings):
                for pair in sorted(openings)]
     for what, shape, pair in stated:
         index = layout.find_layer(*pair)
-        for cell in layout.each_cell() if index is not None else ():
-            shapes = cell.shapes(index)
-            if shapes.is_empty():
-                continue
+        pads = [] if index is None else [
+            cell.shapes(index) for cell in layout.each_cell() if not cell.shapes(index).is_empty()]
+        if not pads:
+            raise CarrierPackageRefused(
+                "PACKAGE_LANDINGS",
+                'The interposer package %s states "%s" for the %s of %s, but the pad cell '
+                "of the PDK draws nothing on layer %d/%d. Nothing was written. Correct the pad "
+                "cell, or what the package states." % (package.id, shape, what, method, *pair))
+        for shapes in pads:
             drawn = drawn_shape(shapes)
             if drawn != shape:
                 raise CarrierPackageRefused(
