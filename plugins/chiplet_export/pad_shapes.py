@@ -26,7 +26,7 @@ def outline(shape, width_um, grid_nm):
     it needs a wider pad.
 
     ValueError for a shape that is not known, and for a width that has no such
-    outline on the grid.
+    outline on the grid. The caller puts the file and the entry in front.
     """
     if shape not in SHAPES:
         raise ValueError("a pad's shape is %r; known are %s" % (
@@ -60,7 +60,8 @@ def _half_nm(shape, width_um, grid_nm):
     """Half of ``width_um``, a whole number of grid steps."""
     if (type(width_um) not in (int, float) or not math.isfinite(width_um)
             or width_um <= 0):
-        raise ValueError("a pad's width is %r, not a length" % (width_um,))
+        raise ValueError("a pad's width is %r; it has to be a number greater than 0"
+                         % (width_um,))
     steps = width_um * NM_PER_UM / 2 / grid_nm
     # 1e-4 nm is far above what adding lengths in um leaves behind.
     if abs(steps - round(steps)) * grid_nm > 1e-4:

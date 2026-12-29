@@ -70,10 +70,10 @@ def test_a_width_whose_half_is_off_the_grid_is_refused_by_name(shape):
 @pytest.mark.parametrize("shape,width,said", [
     ("round", 80, "a pad's shape is 'round'; known are square, octagon, circle"),
     (None, 80, "a pad's shape is None; known are square, octagon, circle"),
-    ("circle", 0, "a pad's width is 0, not a length"),
-    ("circle", math.nan, "a pad's width is nan, not a length"),
-    ("circle", True, "a pad's width is True, not a length"),
-    ("circle", "80", "a pad's width is '80', not a length"),
+    ("circle", 0, "a pad's width is 0; it has to be a number greater than 0"),
+    ("circle", math.nan, "a pad's width is nan; it has to be a number greater than 0"),
+    ("circle", True, "a pad's width is True; it has to be a number greater than 0"),
+    ("circle", "80", "a pad's width is '80'; it has to be a number greater than 0"),
     ("circle", 0.1, "no circle of 0.1 um can be drawn: it is too small for the "
                     "manufacturing grid of 0.005 um"),
     # Its 64 corners are there, but on the grid they turn inwards.
