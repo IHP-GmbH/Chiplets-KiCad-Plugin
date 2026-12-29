@@ -89,7 +89,8 @@ def main(argv=None):
         description=__doc__.splitlines()[0],
         epilog="INTERCONNECT_PDK_ROOT and INTERPOSER_PDK_ROOT select the PDKs, "
                "as for hyp_to_gds.py. Exit 0 with the report on stdout; 5 or 6 "
-               "when the interconnect manifest is present but unusable.")
+               "when the interconnect manifest is present but unusable, 5 also "
+               "when the interposer PDK is.")
     parser.parse_args(argv)
     # Imported here, not at module level: hyp_to_gds exits without klayout,
     # and --help must work without it.

@@ -73,6 +73,8 @@ try:
     from . import carrier_entries as _carrier_entries
     from . import carrier_devices as _carrier_devices
     from . import carrier_record as _carrier_record
+    from . import carrier_pads as _carrier_pads
+    from . import carrier_tables as _carrier_tables
     from . import device_metal as _device_metal
     from . import net_names as _net_names
     from . import via_landings as _via_landings
@@ -84,6 +86,8 @@ except ImportError:  # Standalone worker script.
     import carrier_entries as _carrier_entries
     import carrier_devices as _carrier_devices
     import carrier_record as _carrier_record
+    import carrier_pads as _carrier_pads
+    import carrier_tables as _carrier_tables
     import device_metal as _device_metal
     import net_names as _net_names
     import via_landings as _via_landings
@@ -785,8 +789,8 @@ def check_routed_via_table(generator: "GDSGenerator",
         return int(round(value / dbu))
 
     for net, drawn in drawn_vias:
-        cut = GDSGenerator.VIA_LAYERS.get((drawn["bottom_layer"], drawn["top_layer"]))
-        kind = _via_rules.KIND_OF_CUT.get(cut)
+        cut = generator.VIA_LAYERS.get((drawn["bottom_layer"], drawn["top_layer"]))
+        kind = generator.KIND_OF_CUT.get(cut)
         where = "net %s via %s at (%g, %g)" % (net, drawn["via"], drawn["x"], drawn["y"])
         if kind is None:
             raise ViaTableRefused("%s: the engine has no via table entry for %s to %s"
@@ -1050,6 +1054,8 @@ class GDSGenerator:
     INCH_TO_UM = 25400.0  # 1 inch = 25,400 micrometers
     METER_TO_UM = 1e6     # 1 meter = 1,000,000 micrometers
 
+    TECHNOLOGY = _layer_map.CARRIER_TECHNOLOGY
+
     # Metal layer order for via_stack mapping
     METAL_LAYERS = ['Metal1', 'Metal2', 'Metal3', 'Metal4', 'Metal5', 'TopMetal1', 'TopMetal2']
 
@@ -1059,13 +1065,20 @@ class GDSGenerator:
         ('Metal5', 'TopMetal1'): 'TopVia1',
         ('TopMetal1', 'TopMetal2'): 'TopVia2',
     }
+    KIND_OF_CUT = _via_rules.KIND_OF_CUT
+    # cut: enclosure by the metal (below, above), where the two differ from
+    # the one value of the via rules.
+    VIA_ENCLOSURES: Dict[str, Tuple[float, float]] = {}
 
     def __init__(self, layer_map: LayerMap, cell_name: str = "INTERPOSER", units: str = "ENGLISH",
                  stackup_order: List[str] = None, *, via_rules: "_via_rules.ViaRules",
                  annotate_boundaries: bool = False,
                  boundary_viz_layer: Tuple[int, int] = (1000, 0),
-                 grid_nm: int = MANUFACTURING_GRID_NM):
+                 grid_nm: int = MANUFACTURING_GRID_NM,
+                 tables: Optional["_carrier_tables.CarrierTables"] = None):
         self.layer_map = layer_map
+        if tables is not None:
+            self._use_tables(tables)
         self.units = units
         self.stackup_order = stackup_order or []  # Layer order from HYP STACKUP (top to bottom)
         self.via_rules = via_rules
@@ -1142,7 +1155,21 @@ class GDSGenerator:
         self._carrier_device_cells: set = set()
         # Their metal by net, when a terminal is on one (device_metal.Piece).
         self._device_metal: List[_device_metal.Piece] = []
-        self._pcells_available = self._check_pcells_available()
+        # The via_stack cell draws SG13G2's cuts, which are IntM4TM2's.
+        self._pcells_available = tables is None and self._check_pcells_available()
+
+    def _use_tables(self, tables: "_carrier_tables.CarrierTables") -> None:
+        """Draw with the layers of the carrier's package, not the class's,
+        which are IntM4TM2's."""
+        self.TECHNOLOGY = tables.technology
+        self.METAL_LAYERS = tables.metals
+        self.VIA_LAYERS = tables.via_layers
+        self.PRBOUNDARY_LAYER = tables.outline
+        self.NOTCH_HEAL_KEEPOUT = tables.pad_mark
+        self.VIA_ENCLOSURES = tables.enclosures
+        self.KIND_OF_CUT = {cut: cut for cut in tables.via_layers.values()}
+        self.METAL_SPACE_RULES = {self.layer_map.get_layer(metal): metal
+                                  for metal in tables.metals}
 
     # Subpath from $PDK_ROOT to the KLayout tech of the SG13G2 base PDK
     # (where the SG13_dev via_stack PCell library lives).
@@ -2364,15 +2391,18 @@ class GDSGenerator:
             return False
 
         # n x n arrays of PDK-sized cuts per via level.
-        # landings: via layer -> the pad its array needs, in x and in y.
-        landings: Dict[str, Tuple[float, float]] = {}
+        # landings: (via layer, 0 for the metal below and 1 for the one above)
+        # -> the pad its array needs there, in x and in y.
+        landings: Dict[Tuple[str, int], Tuple[float, float]] = {}
         for via_layer in via_layer_names:
-            kind = _via_rules.KIND_OF_CUT[via_layer]
+            kind = self.KIND_OF_CUT[via_layer]
             size, _space, enclosure = self.via_rules.vias[kind]
             n = self._calculate_via_array(target_size_um, kind)
             pitches = [size + space for space in self.via_rules.spaces(kind, n)]
-            landings[via_layer] = tuple(
-                (n - 1) * pitch + size + 2.0 * enclosure for pitch in pitches)
+            for side, reach in enumerate(
+                    self.VIA_ENCLOSURES.get(via_layer, (enclosure, enclosure))):
+                landings[via_layer, side] = tuple(
+                    (n - 1) * pitch + size + 2.0 * reach for pitch in pitches)
             try:
                 layer_idx = self._get_gds_layer(via_layer)
             except KeyError:
@@ -2395,8 +2425,9 @@ class GDSGenerator:
         span_metals = self.METAL_LAYERS[min(b_idx, t_idx):max(b_idx, t_idx) + 1]
         drawn: Dict[str, db.DBox] = {}
         for metal_layer in span_metals:
-            adjacent = [landings[name] for pair, name in self.VIA_LAYERS.items()
-                        if metal_layer in pair and name in landings]
+            adjacent = [landings[name, pair.index(metal_layer)]
+                        for pair, name in self.VIA_LAYERS.items()
+                        if metal_layer in pair and (name, 0) in landings]
             # x from the widest array, y from the tallest. With no adjacent
             # via geometry (e.g. pair outside VIA_LAYERS) keep a pad at the
             # padstack size so the landing exists.
@@ -3738,7 +3769,7 @@ class GDSGenerator:
         try:
             self.via_check = _via_landings.check(
                 landings, metal, dbu, self._metal_space_um,
-                technology=_layer_map.CARRIER_TECHNOLOGY,
+                technology=self.TECHNOLOGY,
                 notice=lambda text: print(text, file=sys.stderr),
                 no_net=NO_NET)._replace(unnamed_pads=tuple(sorted(unnamed)))
         except ViaLandingRefused as exc:
@@ -5665,7 +5696,7 @@ def _connection_to_body_diameter(connection_type, manifest=None):
 class LandingCell(NamedTuple):
     """The pad cell bump_mirror draws one fab anchor's landings with."""
     anchor: str
-    pcell: str               # the IntM4TM2 PCell
+    pcell: str               # the IntM4TM2 PCell, or "square pad"
     group_prefix: str        # of each die's group cell, as CUPILLARS_<ref>
     openings: frozenset      # the (layer, datatype) UBM openings it draws
     table_6_1: bool          # the body diameter picks the opening (Cu pillar)
@@ -5699,7 +5730,10 @@ def _landing_cell(connection_type, anchor, bm):
         try:
             return LandingCell(anchor, pad.pcell, pad.cell_prefix + "S_",
                                frozenset(openings.values()), pad.table_6_1,
-                               {"fab_anchor_id": anchor})
+                               {"fab_anchor_id": anchor,
+                                **getattr(bm, "method_kwargs", lambda _m: {})(connection_type)})
+        except ValueError as exc:  # the method leaves out a number
+            raise ValueError("%s: %s" % (connection_type, exc)) from exc
         except Exception as exc:
             raise _bump_mirror_refusal(connection_type, bm, exc) from exc
     # An interposer PDK from before its per-anchor pad cells draws CuPillarPad
@@ -5771,6 +5805,16 @@ def _landings_manifest(what):
         raise _manifest_refusal(exc, what)
 
 
+def _own_tables():
+    """The tables of the carrier package in use, read with the package's own
+    layer sheet; None for IntM4TM2, or without a package."""
+    package = _layer_map.find_carrier_package(start=__file__)
+    if package is None or package.id == _layer_map.CARRIER_TECHNOLOGY:
+        return None
+    return _carrier_tables.read(
+        package, LayerMap(package.member("layer_properties", "lyp")))
+
+
 def connection_method_availability():
     """Every manifest method id, mapped to None or the reason it is refused.
 
@@ -5787,7 +5831,10 @@ def connection_method_availability():
         methods = _import_interconnect_manifest().list_methods(manifest)
     except Exception as exc:
         raise _manifest_refusal(exc, "the method list")
-    bm = _import_bump_mirror() if methods else None
+    try:
+        bm = _pad_drawer(_own_tables()) if methods else None
+    except _layer_map.CarrierPackageRefused as exc:
+        raise SourceRefused(str(exc)) from exc
     availability = {}
     for method in methods:
         try:
@@ -6021,16 +6068,26 @@ def _import_bump_mirror():
         return None
 
 
+def _pad_drawer(tables):
+    """What draws the landing pads: IntM4TM2's bump_mirror, or None when it is
+    not reachable; for a carrier with ``tables`` of its own, squares from the
+    numbers of the bump method (carrier_pads)."""
+    if tables is None:
+        return _import_bump_mirror()
+    return _carrier_pads.MethodPads(_import_interconnect_manifest(), tables.pad_metal)
+
+
 @_intm4tm2_scope()
 def _add_device_pillars(bm, pillar_gen, ref: str, bumps,
                         body_diameter_um: float, *, pcell: str) -> int:
-    """Draw one device's landings with bump_mirror, whose pad geometry is
-    the IntM4TM2 PCell ``pcell`` the generator was built for. Returns the
-    number of pads placed."""
+    """Draw one device's landings with ``bm`` (_pad_drawer). bump_mirror's pad
+    geometry is the IntM4TM2 PCell ``pcell`` the generator was built for.
+    Returns the number of pads placed."""
     ensure_lib = getattr(bm, '_ensure_pcell_lib', None)
     if ensure_lib is not None:
         ensure_lib()
-    _check_intm4tm2_cni(pcell)
+    if not getattr(bm, "draws_squares", False):
+        _check_intm4tm2_cni(pcell)
     return pillar_gen.add_device_bumps(ref, bumps, body_diameter_um)
 
 
@@ -6469,6 +6526,58 @@ def _report_via_refusal(exc: Exception) -> None:
           file=sys.stderr)
 
 
+def _other_carrier_refusal(technology, asked, chiplet, system) -> Optional[str]:
+    """Why a carrier other than IntM4TM2 cannot be exported as asked, or None.
+
+    ``asked`` is (option, given) for each thing the export draws with
+    IntM4TM2's own cells and layers. ``chiplet`` is the .chiplet to update: the
+    board writer names IntM4TM2 and its adapter there, whatever the carrier.
+    With a ``system`` file the technologies are that file's."""
+    options = [option for option, given in asked if given]
+    if options:
+        return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the export draws what %s asks for "
+                "with IntM4TM2's cells and layers, and the interposer PDK in use "
+                "is %r. Export without it." % (", ".join(options), technology))
+    chiplet = chiplet or {}
+    if (chiplet.get("interposer") or {}).get("adapter") == _layer_map.CARRIER_TECHNOLOGY:
+        return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the .chiplet names the assembly "
+                "check of IntM4TM2 (interposer.adapter), and the interposer PDK in "
+                "use is %r. Set the board's text variable INTERPOSER_ADAPTER to "
+                "that carrier's adapter." % technology)
+    for component in () if system else chiplet.get("components") or ():
+        named = component.get("technology")
+        if component.get("type") == "interposer" and named not in (None, technology):
+            return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the .chiplet says the carrier's "
+                    "technology is %r, but INTERPOSER_PDK_ROOT holds the package %r. "
+                    "Give the system file with --system-chiplet, which names the "
+                    "technologies. In a board export without one, take the text "
+                    "variable INTERPOSER_LYP out of the board: the board writer names "
+                    "IntM4TM2 for it." % (named, technology))
+    return None
+
+
+def _other_carrier_layer_refusal(tables, parser, layer_map, marked) -> Optional[str]:
+    """Why the design's layers do not fit the carrier with ``tables``, or None.
+
+    Copper on a layer that is none of the carrier's metals would lose its vias.
+    ``marked`` is the layer --annotate-boundaries paints on, None without it."""
+    padstacks = [parser.padstacks[via.padstack_index] for via in parser.vias
+                 if via.padstack_index in parser.padstacks]
+    used = {trace.layer for trace in parser.segments + parser.arcs}.union(
+        layer for padstack in padstacks
+        for layer in padstack.layers if layer in parser.stackup_layers)
+    unknown = sorted(used - set(tables.metals))
+    if unknown:
+        return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the design has copper on %s, and the "
+                "routing file of %r has the metals %s. Name the board's copper layers "
+                "after them." % (", ".join(unknown), tables.technology,
+                                 ", ".join(tables.metals)))
+    if marked in set(layer_map.layers.values()):
+        return ("--boundary-viz-layer %d/%d is a layer of %r. Choose one its layer "
+                "sheet does not have." % (*marked, tables.technology))
+    return None
+
+
 def _remove_files(paths: List[str]) -> None:
     for path in paths:
         if os.path.exists(path):
@@ -6554,7 +6663,7 @@ def convert_hyp_to_gds(
     boundary_viz_layer: Tuple[int, int] = (1000, 0),
     die_connections: Optional[Dict[str, str]] = None,
     die_thicknesses: Optional[Dict[str, float]] = None,
-    grid_nm: int = MANUFACTURING_GRID_NM,
+    grid_nm: Optional[int] = None,
     nofill_regions_json: Optional[str] = None,
     insert_metal_fill: bool = False,
     fill_mode: str = "single-pass",
@@ -6667,14 +6776,21 @@ def convert_hyp_to_gds(
     # The rules every via is drawn with, once for the whole export. They are
     # needed even by a design without vias: the notch heal and the seal ring
     # check read their metal spaces from the same file.
+    layer_map = LayerMap(lyp_path)
     try:
-        via_rules = _read_via_rules(tech_json_path)
-    except ViaRulesRefused as exc:
+        package = _layer_map.find_carrier_package(start=__file__)
+        tables = _carrier_tables.read(package, layer_map) if package else None
+        via_rules = (_read_via_rules(tech_json_path) if tables is None
+                     else tables.via_rules)
+    except (ViaRulesRefused, _layer_map.CarrierPackageRefused) as exc:
         _report_via_refusal(exc)
         return False
-
-    # Load layer mapping
-    layer_map = LayerMap(lyp_path)
+    if tables is not None and tech_json_path:
+        _report_via_refusal("the via rules of %r are read from its technology "
+                            "package. Export without --tech-json." % tables.technology)
+        return False
+    if grid_nm is None:
+        grid_nm = MANUFACTURING_GRID_NM if tables is None else tables.grid_nm
     print(f"Loaded {layer_map}")
 
     # Parse the HYP file, or read the routed geometry into the same model.
@@ -6744,8 +6860,8 @@ def convert_hyp_to_gds(
             return False
     head_io_pad_refs = (_io_pad_refs(head_io_pads)
                         if chiplet_file_path else [])
+    head_chiplet = None
     if chiplet_file_path or with_chiplets:
-        head_chiplet = None
         if chiplet_file_path:
             try:
                 head_chiplet = _vendored_cfio().load(
@@ -6914,6 +7030,19 @@ def convert_hyp_to_gds(
         print(f"Parsed {len(cmim_devices)} cap_cmim device(s) from "
               f"{cmim_devices_json}")
 
+    if tables is not None:
+        refusal = _other_carrier_refusal(tables.technology, (
+            ("--seal-ring", seal_ring), ("--insert-metal-fill", insert_metal_fill),
+            ("--io-pads", head_io_pads), ("--cmim-devices", cmim_devices),
+            ("--nofill-regions", nofill_regions_json
+             and load_nofill_regions(nofill_regions_json) != []),
+        ), head_chiplet, system_chiplet) or _other_carrier_layer_refusal(
+            tables, parser, layer_map,
+            tuple(boundary_viz_layer) if annotate_boundaries else None)
+        if refusal:
+            _report_via_refusal(refusal)
+            return False
+
     if not parser.segments and not parser.vias:
         if cmim_devices:
             print("No trace/via geometry found in HYP file; continuing for the "
@@ -6936,7 +7065,7 @@ def convert_hyp_to_gds(
     generator = GDSGenerator(layer_map, cell_name, parser.units, parser.stackup_layers,
                              via_rules=via_rules, annotate_boundaries=annotate_boundaries,
                              boundary_viz_layer=boundary_viz_layer,
-                             grid_nm=grid_nm)
+                             grid_nm=grid_nm, tables=tables)
 
     if routed_geometry_path:
         # The routed path draws the document's cut arrays: held against the
@@ -6949,7 +7078,9 @@ def convert_hyp_to_gds(
                   "written.", file=sys.stderr)
             return False
 
-    if generator._pcells_available:
+    if tables is not None:
+        print(f"Vias drawn from the routing file of {tables.technology}")
+    elif generator._pcells_available:
         print("PDK PCells available - using via_stack PCell for vias")
     else:
         print("PDK PCells not available - using simple rectangles for vias")
@@ -7024,7 +7155,7 @@ def convert_hyp_to_gds(
     if parser.perimeter_segments:
         n_loops = generator.add_board_outline(parser.perimeter_segments)
         if n_loops:
-            pl, pd = GDSGenerator.PRBOUNDARY_LAYER
+            pl, pd = generator.PRBOUNDARY_LAYER
             print(f"Board outline: {len(parser.perimeter_segments)} perimeter "
                   f"segment(s) -> {n_loops} closed loop(s) on prBoundary "
                   f"{pl}/{pd}")
@@ -7074,7 +7205,7 @@ def convert_hyp_to_gds(
         requested = resolve_die_methods(pad_locations, die_connections,
                                         connection_type)
         connections_requested = bool(requested)
-        bm = _import_bump_mirror() if requested else None
+        bm = _pad_drawer(tables) if requested else None
         manifest = (_landings_manifest("the fab anchors of %s" % ", ".join(
             sorted(set(requested.values())))) if requested else None)
         device_methods = {}
@@ -7668,7 +7799,7 @@ Examples:
         type=str,
         metavar="JSON_FILE",
         help="Read the via rules from this file instead of the interposer "
-             "PDK's own interposer_tech_default.json."
+             "PDK's own interposer_tech_default.json. IntM4TM2 only."
     )
     parser.add_argument(
         "--with-chiplets",
@@ -7886,10 +8017,11 @@ Examples:
     parser.add_argument(
         "--grid-nm",
         type=int,
-        default=MANUFACTURING_GRID_NM,
+        default=None,
         help=f"Manufacturing grid in nanometers for the drawn geometry "
-             f"(default {MANUFACTURING_GRID_NM}, the value the interposer "
-             f"PDK's own offgrid deck enforces). 0 disables snapping and "
+             f"(default {MANUFACTURING_GRID_NM}, the value IntM4TM2's own "
+             f"offgrid deck enforces; for another carrier the grid of its "
+             f"routing file). 0 disables snapping and "
              f"keeps traces as paths; that output will not pass the carrier "
              f"DRC and is for debugging the raw conversion only."
     )

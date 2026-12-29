@@ -331,12 +331,9 @@ def read_carrier_package(root) -> CarrierPackage:
 
     Checks what the export relies on, not the whole schema (chiplet-spec's
     validator does that): a JSON object inside the root, of schema
-    ``technology-package`` major 1, with the carrier role and an id, and
-    that id IntM4TM2's: the sheet and stack are the package's, but pads and
-    connections still land on IntM4TM2's TopMetal2, so another carrier is
-    refused with ``CARRIER_UNSUPPORTED_TECHNOLOGY``, the id packaging-flow
-    and chiplet-spec refuse it with. That refusal goes when the layer a
-    connection lands on is read from the package.
+    ``technology-package`` major 1, with the carrier role and an id. Whether
+    the export can draw that carrier is decided where its metals and vias are
+    read, in carrier_tables.
     """
     root = str(root)
     where = "/".join(PACKAGE_MANIFEST)
@@ -380,12 +377,6 @@ def read_carrier_package(root) -> CarrierPackage:
     if not isinstance(data.get("id"), str) or not data["id"]:
         raise CarrierPackageRefused(
             "PACKAGE_SCHEMA_INVALID", "%s has no id" % path)
-    if data["id"] != CARRIER_TECHNOLOGY:
-        raise CarrierPackageRefused(
-            "CARRIER_UNSUPPORTED_TECHNOLOGY",
-            "%s is the package %r; IntM4TM2 (%r) is the only carrier the "
-            "export draws until the layer a connection lands on is read from "
-            "the technology package" % (path, data["id"], CARRIER_TECHNOLOGY))
     return CarrierPackage(root, data)
 
 
@@ -395,8 +386,8 @@ def find_carrier_package(*, env=None, start=None) -> Optional[CarrierPackage]:
 
     A set variable that holds no package is refused, not passed over for
     the sibling: the export would draw with a carrier other than the one
-    named. A package found either way is refused when the export does not
-    draw it (:func:`read_carrier_package`).
+    named. Whether the export can draw the package is decided where its
+    metals and vias are read (carrier_tables).
     """
     selected = (os.environ if env is None else env).get("INTERPOSER_PDK_ROOT")
     if selected and not Path(selected).joinpath(*PACKAGE_MANIFEST).is_file():

@@ -265,19 +265,14 @@ def test_default_resolution_keeps_worker_env_then_walk_rules(tmp_path):
 
 
 @pytest.mark.parametrize("selected", [True, False], ids=["env", "walk"])
-def test_a_package_of_another_carrier_is_refused_at_discovery(
-        tmp_path, selected):
-    """Its pads and connections would still land on IntM4TM2's TopMetal2."""
+def test_a_package_of_another_carrier_is_found(tmp_path, selected):
+    """Whether it can be drawn is decided where its tables are read."""
     worker = tmp_path / "plugin/hyp_to_gds.py"
     root = tmp_path / "OpenIntM4TM2"
     write_lyp(root / "libs.tech/klayout/tech/carrier.lyp")
     write_carrier_package(root, ident="interposer_x")
     env = {"INTERPOSER_PDK_ROOT": str(root)} if selected else {}
-    with pytest.raises(CarrierPackageRefused,
-                       match=r"^CARRIER_UNSUPPORTED_TECHNOLOGY: .*technology"
-                             r"\.json is the package 'interposer_x'; IntM4TM2 "
-                             r"\('intm4tm2'\) is the only carrier"):
-        discover_path_var("INTERPOSER_PDK_ROOT", env=env, start=worker)
+    assert discover_path_var("INTERPOSER_PDK_ROOT", env=env, start=worker) == str(root)
 
 
 def test_a_sheet_the_package_names_and_lacks_is_refused(tmp_path):

@@ -678,9 +678,10 @@ def test_an_undefined_orientation_leaves_the_output_dir_byte_identical(
 
 def test_a_second_carrier_is_refused_without_a_system(tmp_path, monkeypatch):
     """The KiCad dialog passes no --system-chiplet and the sheet by path, so
-    neither reads the root; the worker reads it anyway, and a package other
-    than IntM4TM2 stops the run before anything is written. The control is
-    test_declared_run_does_write, the same run on the IntM4TM2 root."""
+    neither reads the root; the worker reads it anyway, and a package of
+    another technology without a routing file stops the run before anything
+    is written. The control is test_declared_run_does_write, the same run on
+    the IntM4TM2 root."""
     hyp, _unused, out, chiplet = _board(tmp_path)
     root = tmp_path / "interposer_x"
     write_carrier_package(root, ident="interposer_x")
@@ -690,8 +691,8 @@ def test_a_second_carrier_is_refused_without_a_system(tmp_path, monkeypatch):
                          ["--die-outline-layers", "U1=%d/%d" % OUTLINE])
     assert result.returncode == 1, result.stderr
     assert _tree_state(str(tmp_path)) == before
-    assert "CARRIER_UNSUPPORTED_TECHNOLOGY: %s is the package 'interposer_x'" % (
-        root / "libs.tech" / "adk" / "technology.json") in result.stderr
+    assert ("CARRIER_UNSUPPORTED_TECHNOLOGY: the technology package "
+            "'interposer_x' under %s names no routing file" % root) in result.stderr
 
 
 @pytest.mark.parametrize("ident, code", [("intm4tm2", 0),
@@ -711,8 +712,8 @@ def test_a_second_carrier_is_refused_without_a_chiplet(tmp_path, monkeypatch,
          "-o", str(out / "layout" / "demo_interposer.gds"), "-l", _LYP],
         cwd=str(tmp_path), capture_output=True, text=True, timeout=300)
     assert result.returncode == code, result.stderr
-    refusal = "CARRIER_UNSUPPORTED_TECHNOLOGY: %s is the package %r" % (
-        root / "libs.tech" / "adk" / "technology.json", ident)
+    refusal = ("CARRIER_UNSUPPORTED_TECHNOLOGY: the technology package %r under "
+               "%s names no routing file" % (ident, root))
     assert (refusal in result.stderr) == bool(code)
     assert (_tree_state(str(tmp_path)) == before) == bool(code)
 
