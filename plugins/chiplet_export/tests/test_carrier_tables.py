@@ -15,7 +15,7 @@ from chiplet_export.carrier_profile import FabParamsRefused
 from chiplet_export.layer_map import CarrierPackageRefused, LayerMap, read_carrier_package
 from chiplet_export.vendor.package_rules.technology_package_landings import Landing
 
-from .conftest import use_sibling_checkouts, write_carrier_package
+from .conftest import write_carrier_package
 
 LAYERS = {"LOW": 10, "CUT": 11, "HIGH": 12, "OPEN": 20, "EDGE": 30, "NOTE": 31}
 VIA = {"name": "v1", "emitter_name": "CUT", "connects": ["m1", "m2"],
@@ -451,31 +451,3 @@ def test_the_chiplet_must_name_the_carrier_in_use(tmp_path, kit, capsys, technol
     if refusal:
         assert "CARRIER_UNSUPPORTED_TECHNOLOGY: " + refusal in error
         assert os.listdir(out) == [] and chiplet.read_bytes() == before
-
-
-def test_every_pad_cell_of_intm4tm2_is_a_circle():
-    """The PDK's own cells, held to the right statement and to each wrong one."""
-    use_sibling_checkouts("INTERPOSER_PDK_ROOT", "INTERCONNECT_PDK_ROOT")
-    im, bm = h._import_interconnect_manifest(), h._import_bump_mirror()
-    manifest = im.load_manifest()
-    drawn = {}
-    for method in im.list_methods(manifest):
-        cell = h._check_landing_anchor(method, bm, manifest)
-        generator, _params, diameter = h._method_landing(bm, im, method, cell, manifest)
-        h._add_device_pillars(bm, generator, "U1", [bm.BumpLocation("U1", "p", 0.0, 0.0)],
-                              diameter, pcell=cell.pcell)
-
-        def refused(metal, opening):
-            package = SimpleNamespace(id="intm4tm2",
-                                      landing=lambda _m: Landing(metal, opening))
-            try:
-                landing_check.check(package, method, generator.layout, (134, 0), cell.openings)
-            except CarrierPackageRefused:
-                return True
-            return False
-
-        drawn[method] = [refused(*pair) for pair in (
-            ("circle", "circle"), ("octagon", "circle"), ("square", "circle"),
-            ("circle", "octagon"), ("circle", "square"))]
-    assert len(drawn) >= 5
-    assert set(map(tuple, drawn.values())) == {(False, True, True, True, True)}, drawn

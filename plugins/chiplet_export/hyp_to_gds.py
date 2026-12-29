@@ -4676,7 +4676,7 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
                     # bbox otherwise (legacy GDS without an outline).
                     if outline_bbox:
                         dim_w, dim_h = outline_bbox[2], outline_bbox[3]
-                        dim_src = "board outline, prBoundary 235/0"
+                        dim_src = "board outline"
                     else:
                         dim_w, dim_h = width, height
                         dim_src = "drawn-geometry bbox"
@@ -7167,7 +7167,7 @@ def convert_hyp_to_gds(
         if n_loops:
             pl, pd = generator.PRBOUNDARY_LAYER
             print(f"Board outline: {len(parser.perimeter_segments)} perimeter "
-                  f"segment(s) -> {n_loops} closed loop(s) on prBoundary "
+                  f"segment(s) -> {n_loops} closed loop(s) on layer "
                   f"{pl}/{pd}")
     else:
         print("No board perimeter in HYP; prBoundary not drawn (interposer "

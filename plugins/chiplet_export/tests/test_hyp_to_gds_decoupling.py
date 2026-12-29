@@ -19,6 +19,7 @@ if str(PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT))
 
 import hyp_to_gds as h  # noqa: E402
+from vendor.package_rules.technology_package_landings import Landing  # noqa: E402
 
 from .conftest import (  # noqa: E402
     FIXTURE_PDK_ROOT, sibling_workspace, use_sibling_checkouts,
@@ -1374,3 +1375,30 @@ def test_update_chiplet_missing_outline_flags_legacy_189(tmp_path, capsys):
     data = yaml.safe_load(p.read_text())
     ip = next(c for c in data["components"] if c["id"] == "interposer")
     assert ip["dimensions"]["width"] == 3000.0
+
+
+def test_every_pad_cell_of_intm4tm2_is_a_circle():
+    """The PDK's own cells, held to the right statement and to each wrong one."""
+    im, bm = h._import_interconnect_manifest(), h._import_bump_mirror()
+    manifest = im.load_manifest()
+    drawn = {}
+    for method in im.list_methods(manifest):
+        cell = h._check_landing_anchor(method, bm, manifest)
+        generator, _params, diameter = h._method_landing(bm, im, method, cell, manifest)
+        h._add_device_pillars(bm, generator, "U1", [bm.BumpLocation("U1", "p", 0.0, 0.0)],
+                              diameter, pcell=cell.pcell)
+
+        def refused(metal, opening):
+            package = SimpleNamespace(id="intm4tm2",
+                                      landing=lambda _m: Landing(metal, opening))
+            try:
+                h._landing_check.check(package, method, generator.layout, (134, 0), cell.openings)
+            except h._layer_map.CarrierPackageRefused:
+                return True
+            return False
+
+        drawn[method] = [refused(*pair) for pair in (
+            ("circle", "circle"), ("octagon", "circle"), ("square", "circle"),
+            ("circle", "octagon"), ("circle", "square"))]
+    assert len(drawn) >= 5
+    assert set(map(tuple, drawn.values())) == {(False, True, True, True, True)}, drawn
