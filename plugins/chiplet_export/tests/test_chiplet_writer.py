@@ -34,7 +34,7 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 if str(PLUGIN_ROOT.parent) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT.parent))
 
-from chiplet_export.writers.chiplet_writer import write_chiplet  # noqa: E402
+from chiplet_export.tests.standalone_writer import write_chiplet  # noqa: E402
 
 
 def _candidate_boards():
@@ -170,6 +170,7 @@ def test_writer_forwards_the_preflight_manifest_to_every_query(
         fixture_board_path, tmp_path, monkeypatch):
     """The writer cannot rediscover a different catalogue mid-export."""
     import chiplet_export.writers.chiplet_writer as writer
+    from chiplet_export.carrier_names import Names
 
     manifest = {"schema_version": "1.0", "methods": {"method_a": {}}}
     seen_validation = []
@@ -188,7 +189,8 @@ def test_writer_forwards_the_preflight_manifest_to_every_query(
     board = pcbnew.LoadBoard(fixture_board_path)
     output = tmp_path / "snapshot.chiplet"
     assert writer.write_chiplet(
-        board, str(output), interconnect_manifest=manifest) is True
+        board, str(output), interconnect_manifest=manifest,
+        names=Names("intm4tm2", "intm4tm2", "")) is True
     assert seen_validation == [manifest]
     assert seen_validation[0] is manifest
     assert seen_emission == [manifest]

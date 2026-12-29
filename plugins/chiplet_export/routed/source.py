@@ -148,6 +148,7 @@ class RoutedSource(ExportSource):
         if not self._interposer_adapter:
             raise RoutedRefused("the interposer adapter is empty")
         try:
+            validate_adapter_id(self._interposer_adapter, "interposer adapter")
             validate_adapter_id(self._interconnect_adapter, "interconnect adapter")
             validate_interconnect_ids(adapter=self._interconnect_adapter,
                                       manifest=interconnect_manifest)
@@ -156,9 +157,7 @@ class RoutedSource(ExportSource):
                                     on_warn=on_warn, cancel_event=cancel_event)
             prepared = prepare_intermediates(
                 *inputs, board_name=self._name, interconnect_manifest=interconnect_manifest,
-                interposer_adapter=self._interposer_adapter,
-                interconnect_adapter="",
-                method_specs=interconnect_manifest.methods)
+                interconnect_adapter="", method_specs=interconnect_manifest.methods)
         except ValueError as exc:
             # An adapter id the board path refuses too.
             raise RoutedRefused(str(exc)) from exc
@@ -233,10 +232,9 @@ class RoutedSource(ExportSource):
 
     def write_chiplet(self, path, *, interconnect_manifest, export_report,
                       die_methods, names):
-        from ..writers.intermediate_chiplet import emit_intermediate_chiplet, with_names
+        from ..writers.intermediate_chiplet import emit_intermediate_chiplet
         prepared = self.prepared
-        emit_intermediate_chiplet(with_names(prepared.facts, names), path,
-                                  prepared.stacks, die_methods)
+        emit_intermediate_chiplet(prepared.facts, names, path, prepared.stacks, die_methods)
         return True
 
     def write_io_pads_json(self, path, *, export_report):

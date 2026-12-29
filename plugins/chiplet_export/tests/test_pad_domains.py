@@ -430,6 +430,7 @@ def test_archived_die_bbox_is_authoritative_not_courtyard(dbu):
 
 def test_marked_writer_uses_unrotated_archived_dimensions(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "pcbnew", PCBNEW)
+    from chiplet_export.tests.standalone_writer import write_chiplet
     from chiplet_export.writers import chiplet_writer
     monkeypatch.setattr(chiplet_writer, "pcbnew", PCBNEW)
     monkeypatch.setattr(chiplet_writer, "validate_interconnect_ids", lambda **kw: None)
@@ -450,7 +451,7 @@ def test_marked_writer_uses_unrotated_archived_dimensions(tmp_path, monkeypatch)
         GetDesignSettings=Mock(return_value=SimpleNamespace(GetBoardThickness=lambda: 13830)),
     )
     output = tmp_path / "out.chiplet"
-    assert chiplet_writer.write_chiplet(board, output)
+    assert write_chiplet(board, output)
     die_text = output.read_text().split("  - id: U1\n", 1)[1]
     assert "width: 140.000000" in die_text
     assert "height: 100.000000" in die_text
@@ -465,7 +466,7 @@ def test_marked_writer_uses_unrotated_archived_dimensions(tmp_path, monkeypatch)
     _props[PROPERTY] = json.dumps(doc)
     accepted_bytes = output.read_bytes()
     with pytest.raises(PadDomainError, match="die_bbox_dbu"):
-        chiplet_writer.write_chiplet(board, output)
+        write_chiplet(board, output)
     assert output.read_bytes() == accepted_bytes
 
 

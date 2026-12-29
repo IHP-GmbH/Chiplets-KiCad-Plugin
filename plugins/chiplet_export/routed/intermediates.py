@@ -28,8 +28,7 @@ from ..writers.connection_stacks import (
     emit_connection_stacks_block, validate_adapter_id, validate_interconnect_ids,
 )
 from ..writers.intermediate_chiplet import (
-    DEFAULT_INTERPOSER_ADAPTER, INTERPOSER_TECH_ID, IO_CLASSES, IO_PAD_LAYER,
-    IU_PER_UM, CarrierFacts, ChipletFacts, DieFacts, FrameFacts,
+    IO_CLASSES, IO_PAD_LAYER, IU_PER_UM, CarrierFacts, ChipletFacts, DieFacts, FrameFacts,
     emit_intermediate_chiplet,
 )
 from ..writers._units import _size_um, parse_thickness_um
@@ -147,23 +146,20 @@ def _frame(document):
 
 
 def facts_from_documents(document, chiplet, io_pads, *, board_name,
-                         interconnect_manifest=None,
-                         interposer_adapter=DEFAULT_INTERPOSER_ADAPTER,
-                         interconnect_adapter="", interposer_lyp=""):
+                         interconnect_manifest=None, interconnect_adapter=""):
     """The ChipletFacts read_board_facts returns for the board these
     documents describe.
 
     ``document`` is a checked routed-geometry document, ``chiplet`` the
     parsed .chiplet it binds, ``io_pads`` the routed io_pads manifest's
-    entries in its order. The adapters and the interposer layer sheet are the
-    board's project text variables on the board path, so they are arguments
-    here; a flow draft's project has none, hence the defaults. Raises
-    RoutedRefused, or ValueError for an adapter id the board path refuses too.
+    entries in its order. The interconnect adapter is the board's project text
+    variable on the board path, so it is an argument here; a flow draft's
+    project has none, hence the default. Raises RoutedRefused, or ValueError
+    for an adapter id the board path refuses too.
     """
     validate_adapter_id(interconnect_adapter, "interconnect adapter")
     validate_interconnect_ids(adapter=interconnect_adapter,
                               manifest=interconnect_manifest)
-    validate_adapter_id(interposer_adapter, "interposer adapter")
 
     x_lo, y_lo, width, height = _frame(document)
 
@@ -206,10 +202,8 @@ def facts_from_documents(document, chiplet, io_pads, *, board_name,
 
     return ChipletFacts(
         board_name=board_name,
-        interposer_adapter=interposer_adapter,
         interconnect_adapter=interconnect_adapter,
-        interposer_technology=INTERPOSER_TECH_ID,
-        tech_map={INTERPOSER_TECH_ID: interposer_lyp} if interposer_lyp else {},
+        die_technologies={},
         frame=FrameFacts(width_iu=width, height_iu=height),
         thickness_iu=_iu(document["interposer"]["body_thickness_um"]),
         carriers=tuple(carriers),
@@ -289,9 +283,7 @@ class PreparedIntermediates:
 
 
 def prepare_intermediates(document, chiplet, io_pads, *, board_name,
-                          interconnect_manifest=None,
-                          interposer_adapter=DEFAULT_INTERPOSER_ADAPTER,
-                          interconnect_adapter="", interposer_lyp="",
+                          interconnect_manifest=None, interconnect_adapter="",
                           method_specs=None):
     """Compute the intermediates from the three inputs as read_inputs gives
     them (the document checked and bound to the .chiplet).
@@ -304,8 +296,7 @@ def prepare_intermediates(document, chiplet, io_pads, *, board_name,
     facts = facts_from_documents(
         document, chiplet, io_pads, board_name=board_name,
         interconnect_manifest=interconnect_manifest,
-        interposer_adapter=interposer_adapter,
-        interconnect_adapter=interconnect_adapter, interposer_lyp=interposer_lyp)
+        interconnect_adapter=interconnect_adapter)
     return PreparedIntermediates(
         document=document, chiplet=chiplet, io_pads=io_pads, facts=facts,
         stacks=emit_connection_stacks_block(interconnect_manifest),
@@ -326,13 +317,12 @@ def write_pin_lists(pin_lists, pins_dir):
 
 
 def write_intermediates(document_path, chiplet_path, io_pads_path, *,
-                        chiplet_output, pins_dir, board_name,
-                        interconnect_manifest=None,
-                        interposer_adapter=DEFAULT_INTERPOSER_ADAPTER,
-                        interconnect_adapter="", interposer_lyp="",
+                        chiplet_output, pins_dir, board_name, names,
+                        interconnect_manifest=None, interconnect_adapter="",
                         cmim_devices_json=None, method_specs=None, on_warn=None):
     """Write the intermediate .chiplet to ``chiplet_output`` and one
-    ``<ref>_pins.json`` per device into ``pins_dir``.
+    ``<ref>_pins.json`` per device into ``pins_dir``. ``names`` is what the
+    interposer is called (carrier_names.Names).
 
     Reads the inputs in this process (read_inputs), so only where PyYAML is.
     Refuses (RoutedRefused), before any file is written: what read_inputs and
@@ -347,13 +337,11 @@ def write_intermediates(document_path, chiplet_path, io_pads_path, *,
     prepared = prepare_intermediates(
         *read_inputs(document_path, chiplet_path, io_pads_path, on_warn=on_warn),
         board_name=board_name, interconnect_manifest=interconnect_manifest,
-        interposer_adapter=interposer_adapter,
-        interconnect_adapter=interconnect_adapter, interposer_lyp=interposer_lyp,
-        method_specs=method_specs)
+        interconnect_adapter=interconnect_adapter, method_specs=method_specs)
     if not os.path.isdir(pins_dir):
         raise RoutedRefused("the pin list folder %s does not exist" % pins_dir)
 
-    emit_intermediate_chiplet(prepared.facts, chiplet_output, prepared.stacks,
+    emit_intermediate_chiplet(prepared.facts, names, chiplet_output, prepared.stacks,
                               prepared.die_connections)
     paths = write_pin_lists(prepared.pin_lists, pins_dir)
     return RoutedIntermediates(

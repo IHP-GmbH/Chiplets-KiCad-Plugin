@@ -42,9 +42,8 @@ if not hasattr(pcbnew, "ExportBoardToChipletFile") or \
         allow_module_level=True,
     )
 
-from chiplet_export.writers.chiplet_writer import (  # noqa: E402
-    list_flip_chip_refs, write_chiplet as _write_chiplet,
-)
+from chiplet_export.tests import standalone_writer  # noqa: E402
+from chiplet_export.writers.chiplet_writer import list_flip_chip_refs  # noqa: E402
 from chiplet_export.writers.hyperlynx_writer import (  # noqa: E402
     board_outlines,
     write_hyperlynx,
@@ -151,7 +150,7 @@ def _assert_byte_exact(label, baseline_path, candidate_path):
 def write_chiplet(board, path):
     """The writer with the C++ exporter's rule for the method of a die, which
     writes one fixed name for every flip chip."""
-    return _write_chiplet(board, path, die_methods=dict.fromkeys(
+    return standalone_writer.write_chiplet(board, path, die_methods=dict.fromkeys(
         list_flip_chip_refs(board), "cupillar_opt2"))
 
 

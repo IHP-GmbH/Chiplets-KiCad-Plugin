@@ -26,6 +26,7 @@ if str(PLUGINS) not in sys.path:
 
 from chiplet_export.draft_net_names import read_export_report  # noqa: E402
 from chiplet_export.routed import facts_from_documents  # noqa: E402
+from chiplet_export.tests.standalone_writer import names_of  # noqa: E402
 from chiplet_export.writers.chiplet_writer import read_board_facts  # noqa: E402
 
 from . import test_routed_intermediates as host  # noqa: E402
@@ -40,7 +41,7 @@ POSITION_TOL_IU = 1
 def board_facts(board_path):
     board = pcbnew.LoadBoard(str(board_path))
     report = read_export_report(str(INPUTS / "export.json"))
-    return read_board_facts(board, host.manifest_snapshot(), report)
+    return read_board_facts(board, names_of(board), host.manifest_snapshot(), report)
 
 
 def routed_facts(document=None):

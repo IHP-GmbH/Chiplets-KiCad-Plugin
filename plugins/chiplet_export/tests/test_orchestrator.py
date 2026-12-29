@@ -1443,8 +1443,8 @@ def _install_run_export_fakes(monkeypatch, writer_probe=None,
     }
     writer = types.ModuleType("chiplet_export.writers.chiplet_writer")
 
-    def write_chiplet(_board, path, interconnect_manifest=None, export_report=None,
-                      die_methods=None, names=None):
+    def write_chiplet(_board, path, *, names, interconnect_manifest=None,
+                      export_report=None, die_methods=None):
         seams["writer_manifests"].append(interconnect_manifest)
         seams["writer_die_methods"].append(die_methods)
         if writer_probe is not None:

@@ -894,9 +894,10 @@ def read_layer_sheet(board):
     return _lookup_property(board, carrier_names.LAYER_SHEET_VAR)
 
 
-def read_board_facts(board, interconnect_manifest=None, export_report=None,
-                     names=None):
+def read_board_facts(board, names, interconnect_manifest=None, export_report=None):
     """Everything write_chiplet takes from `board`, as plain ChipletFacts.
+    ``names`` is what the interposer is called: a die whose technology id is the
+    interposer's, from another layer sheet, gets an id of its own.
 
     Every pcbnew call of the intermediate .chiplet is here; the emitter
     (intermediate_chiplet.emit_intermediate_chiplet) makes none. Refuses, as
@@ -910,11 +911,7 @@ def read_board_facts(board, interconnect_manifest=None, export_report=None,
     else:
         from pad_domains import archived_die_dimensions
 
-    interconnect_adapter, stated_adapter = read_adapters(
-        board, interconnect_manifest)
-    if names is None:
-        names = carrier_names.resolve(None, carrier_names.Stated(
-            stated_adapter, read_layer_sheet(board)))
+    interconnect_adapter, _interposer = read_adapters(board, interconnect_manifest)
     tech_map = names.technologies
     if not tech_map:
         sys.stderr.write(
@@ -1063,10 +1060,8 @@ def read_board_facts(board, interconnect_manifest=None, export_report=None,
 
     return ChipletFacts(
         board_name=board_name,
-        interposer_adapter=names.adapter,
-        interposer_technology=names.technology,
         interconnect_adapter=interconnect_adapter,
-        tech_map=tech_map,
+        die_technologies={tech_id: tech_map[tech_id] for tech_id in tech_named_by},
         frame=FrameFacts(width_iu=board_bbox.GetWidth(),
                          height_iu=board_bbox.GetHeight()),
         thickness_iu=thickness_iu,
@@ -1074,13 +1069,14 @@ def read_board_facts(board, interconnect_manifest=None, export_report=None,
         dies=tuple(dies))
 
 
-def write_chiplet(board, output_path, interconnect_manifest=None, export_report=None,
-                  die_methods=None, names=None):
+def write_chiplet(board, output_path, *, names, interconnect_manifest=None,
+                  export_report=None, die_methods=None):
     """Write `board` to `output_path` as an intermediate .chiplet file.
 
     Args:
         board:        pcbnew.BOARD instance.
         output_path:  Filesystem path for the YAML output.
+        names: What the interposer is called (carrier_names.Names).
         interconnect_manifest: Optional authoritative manifest snapshot from
             the export preflight.  ``None`` preserves the standalone writer's
             historical discovery behavior.
@@ -1091,9 +1087,6 @@ def write_chiplet(board, output_path, interconnect_manifest=None, export_report=
             them; None takes the board's CONNECTION fields. A flip-chip
             die without one is written without a connection; run_export
             refuses it before it comes here.
-        names: What the interposer is called (carrier_names.Names), as the
-            export resolved it; None takes the board's own variables and
-            IntM4TM2's names, as the C++ exporter does.
 
     Returns:
         True on success.
@@ -1102,7 +1095,7 @@ def write_chiplet(board, output_path, interconnect_manifest=None, export_report=
         OSError if the output path is not writable; ValueError for a board
         it refuses (a carrier read_io_pads refuses, before the output opens).
     """
-    facts = read_board_facts(board, interconnect_manifest, export_report, names)
+    facts = read_board_facts(board, names, interconnect_manifest, export_report)
     return emit_intermediate_chiplet(
-        facts, output_path, emit_connection_stacks_block(interconnect_manifest),
+        facts, names, output_path, emit_connection_stacks_block(interconnect_manifest),
         read_die_connections(board) if die_methods is None else die_methods)

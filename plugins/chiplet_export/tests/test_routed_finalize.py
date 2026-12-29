@@ -293,6 +293,7 @@ def test_the_board_path_does_not_name_its_snaps(tmp_path, capsys):
 
 
 def _intermediate_chiplet(tmp_path):
+    from chiplet_export import carrier_names
     from chiplet_export.routed import write_intermediates
     from chiplet_export.writers.connection_stacks import (
         InterconnectManifestSnapshot, _manifest_reader,
@@ -307,7 +308,7 @@ def _intermediate_chiplet(tmp_path):
         str(stage(tmp_path / "intermediates")), str(CHIPLET), str(IO_PADS),
         chiplet_output=str(tmp_path / ("%s.chiplet" % NAME)), pins_dir=str(pins),
         board_name=NAME, interconnect_manifest=InterconnectManifestSnapshot(manifest),
-        interposer_adapter="intm4tm2", interconnect_adapter="")
+        names=carrier_names.resolve(None, env={}), interconnect_adapter="")
     return result.chiplet
 
 

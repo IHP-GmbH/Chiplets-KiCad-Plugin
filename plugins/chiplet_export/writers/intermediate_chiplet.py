@@ -13,7 +13,7 @@ bottom edge. The emitter converts them as the C++ exporter does (iu2um).
 """
 
 import os
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Mapping, Optional, Tuple
 
 from .connection_stacks import emit_interconnect_block
@@ -21,12 +21,6 @@ from ._yaml import escape_yaml_dq, yaml_scalar
 
 #: Internal units per micrometer, pcbnew.PCB_IU_PER_MM / 1000.
 IU_PER_UM = 1000.0
-
-#: The interposer's technology id when no package says it, as in the C++ exporter.
-INTERPOSER_TECH_ID = "intm4tm2"
-
-#: The interposer adapter when neither the project nor a package names one.
-DEFAULT_INTERPOSER_ADAPTER = "intm4tm2"
 
 #: The PDK layer the worker draws every io_pad on, as both files name it.
 IO_PAD_LAYER = "TopMetal2"
@@ -79,24 +73,16 @@ class DieFacts:
 
 @dataclass(frozen=True)
 class ChipletFacts:
-    """Everything the intermediate .chiplet says, in emission order."""
+    """Everything the intermediate .chiplet says, in emission order, but for the
+    interposer's own names, which carrier_names.resolve decides."""
     board_name: str
-    interposer_adapter: str
-    #: The id the interposer has in ``tech_map``, when that names its layer sheet.
-    interposer_technology: str
     interconnect_adapter: str
-    tech_map: Mapping[str, str]
+    #: {technology id: layer sheet} of the dies.
+    die_technologies: Mapping[str, str]
     frame: FrameFacts
     thickness_iu: int
     carriers: Tuple[CarrierFacts, ...]
     dies: Tuple[DieFacts, ...]
-
-
-def with_names(facts, names):
-    """``facts`` with the interposer called as ``names`` (carrier_names.Names) says."""
-    return replace(facts, interposer_adapter=names.adapter,
-                   interposer_technology=names.technology,
-                   tech_map={**facts.tech_map, **names.technologies})
 
 
 def assembly_name(facts, output_path):
@@ -108,9 +94,10 @@ def assembly_name(facts, output_path):
     return name or "assembly"
 
 
-def emit_intermediate_chiplet(facts, output_path, connection_stacks,
+def emit_intermediate_chiplet(facts, names, output_path, connection_stacks,
                               die_methods):
-    """Write ``facts`` to ``output_path`` as an intermediate .chiplet.
+    """Write ``facts`` to ``output_path`` as an intermediate .chiplet, its
+    interposer called as ``names`` (carrier_names.Names) says.
 
     ``connection_stacks`` is the block connection_stacks.
     emit_connection_stacks_block wrote from the run's interconnect manifest.
@@ -122,6 +109,7 @@ def emit_intermediate_chiplet(facts, output_path, connection_stacks,
     open, as the C++ exporter does).
     """
     board_name = assembly_name(facts, output_path)
+    technologies = {**facts.die_technologies, **names.technologies}
 
     with open(output_path, "w", encoding="utf-8") as f:
         # Header
@@ -145,7 +133,7 @@ def emit_intermediate_chiplet(facts, output_path, connection_stacks,
         # DRC should resolve when this design is checked. Validated by the
         # fact source, so a malformed id fails before this file is opened.
         f.write("interposer:\n")
-        f.write('  adapter: "%s"\n' % escape_yaml_dq(facts.interposer_adapter))
+        f.write('  adapter: "%s"\n' % escape_yaml_dq(names.adapter))
         f.write("\n")
 
         # Interconnect adapter (optional second axis); emitted only when
@@ -156,7 +144,7 @@ def emit_intermediate_chiplet(facts, output_path, connection_stacks,
         # is a std::map (sorted iteration); a plain dict here would emit in
         # insertion order and break byte-exact parity for multi-PDK assemblies.
         f.write("technologies:\n")
-        for tech_id, lyp_path in sorted(facts.tech_map.items()):
+        for tech_id, lyp_path in sorted(technologies.items()):
             f.write("  %s:\n" % yaml_scalar(tech_id))
             f.write('    description: "Imported from KiCad"\n')
             f.write('    layer_properties: "%s"\n' % escape_yaml_dq(lyp_path))
@@ -182,8 +170,8 @@ def emit_intermediate_chiplet(facts, output_path, connection_stacks,
         f.write("    type: interposer\n")
         # See coord_frame_contract.md section 2.
         f.write("    anchor: bbox_center\n")
-        if facts.interposer_technology in facts.tech_map:
-            f.write("    technology: %s\n" % yaml_scalar(facts.interposer_technology))
+        if names.technology in technologies:
+            f.write("    technology: %s\n" % yaml_scalar(names.technology))
 
         gds_name = "%s.gds" % board_name
         f.write('    layout: "%s"\n' % escape_yaml_dq(gds_name))

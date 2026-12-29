@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from chiplet_export.connection_methods import no_method_refusal
+from chiplet_export.carrier_names import Names
 from chiplet_export.pad_domains import PROPERTY as PAD_DOMAINS_PROPERTY
 from chiplet_export.pipeline import orchestrator
 from chiplet_export.pipeline.discovery import WorkerPythonNotFoundError
@@ -201,11 +202,11 @@ def die(ref, orientation="flip_chip"):
 
 def test_the_chiplet_names_the_method_each_die_was_given(tmp_path):
     facts = ChipletFacts(
-        board_name="b", interposer_adapter="intm4tm2", interconnect_adapter="",
-        interposer_technology="intm4tm2", tech_map={}, frame=FrameFacts(width_iu=1, height_iu=1), thickness_iu=1,
+        board_name="b", interconnect_adapter="", die_technologies={},
+        frame=FrameFacts(width_iu=1, height_iu=1), thickness_iu=1,
         carriers=(), dies=(die("U1"), die("U2"), die("U3"), die("U4", "face_up")))
     out = tmp_path / "b.chiplet"
-    emit_intermediate_chiplet(facts, str(out), "connection_stacks: {}\n",
+    emit_intermediate_chiplet(facts, Names("intm4tm2", "intm4tm2", ""), str(out), "connection_stacks: {}\n",
                               {"U1": "bump", "U2": "a: b", "U4": "bump"})
     components = out.read_text(encoding="utf-8").split("  - id: ")
     said = {part.split("\n")[0]: [line.strip() for line in part.split("\n")

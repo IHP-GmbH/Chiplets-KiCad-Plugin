@@ -24,6 +24,7 @@ PLUGINS = Path(__file__).resolve().parents[2]
 if str(PLUGINS) not in sys.path:
     sys.path.insert(0, str(PLUGINS))
 
+from chiplet_export import carrier_names  # noqa: E402
 from chiplet_export.routed import write_intermediates  # noqa: E402
 from chiplet_export.routed.source import INPUTS_SCRIPT  # noqa: E402
 from chiplet_export.writers.connection_stacks import (  # noqa: E402
@@ -164,7 +165,7 @@ def test_the_staged_intermediates_are_the_routed_ones(tmp_path, no_kicad, worker
         chiplet_output=str(ref / "x.chiplet"), pins_dir=str(ref / "pins"),
         board_name=NAME,
         interconnect_manifest=InterconnectManifestSnapshot(_manifest_reader().load_manifest()),
-        interposer_adapter="intm4tm2", interconnect_adapter="")
+        names=carrier_names.resolve(None, env={}), interconnect_adapter="")
     staged_files = {Path(p).name: data for p, data in call.files.items()}
     for ref_name, path in expected.pin_lists.items():
         assert staged_files["%s_pins.json" % ref_name] == Path(path).read_bytes()
@@ -337,13 +338,22 @@ def test_the_given_interposer_adapter_is_held_to_the_package():
         resolve(kit, stated, env={})
 
 
-def test_the_facts_take_the_interposers_names():
-    """Another interposer is named as on the board path; the dies keep their own sheets."""
-    from chiplet_export.carrier_names import Names
-    from chiplet_export.writers.intermediate_chiplet import ChipletFacts, FrameFacts, with_names
-    facts = ChipletFacts("b", "intm4tm2", "intm4tm2", "", {"die": "die.lyp"},
-                         FrameFacts(1, 1), 1, (), ())
-    named = with_names(facts, Names("my_kit", "my_adapter", "kit.lyp"))
-    assert (named.interposer_technology, named.interposer_adapter, named.tech_map) == (
-        "my_kit", "my_adapter", {"die": "die.lyp", "my_kit": "kit.lyp"})
-    assert with_names(facts, Names("intm4tm2", "intm4tm2", "")) == facts
+@pytest.mark.parametrize("names,adapter,technology,sheets", [
+    (("my_kit", "my_adapter", "kit.lyp"), "my_adapter", "my_kit",
+     {"die": "die.lyp", "my_kit": "kit.lyp"}),
+    # Without a sheet of its own the interposer names no technology.
+    (("intm4tm2", "intm4tm2", ""), "intm4tm2", None, {"die": "die.lyp"})])
+def test_the_chiplet_names_its_interposer_as_it_is_told(
+        tmp_path, names, adapter, technology, sheets):
+    yaml = pytest.importorskip("yaml")
+    from chiplet_export.writers.intermediate_chiplet import (
+        ChipletFacts, FrameFacts, emit_intermediate_chiplet)
+    facts = ChipletFacts("b", "", {"die": "die.lyp"}, FrameFacts(1, 1), 1, (), ())
+    out = tmp_path / "b.chiplet"
+    emit_intermediate_chiplet(facts, carrier_names.Names(*names), str(out),
+                              "connection_stacks: {}\n", {})
+    said = yaml.safe_load(out.read_text(encoding="utf-8"))
+    interposer, = said["components"]
+    assert (said["interposer"]["adapter"], interposer.get("technology")) == (adapter, technology)
+    assert {ident: entry["layer_properties"]
+            for ident, entry in said["technologies"].items()} == sheets

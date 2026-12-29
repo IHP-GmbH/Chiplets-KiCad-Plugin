@@ -946,6 +946,7 @@ def test_the_writer_exports_exactly_the_dies_the_preflight_names(
     preflight's two lists, and nothing else is: one footprint per role on
     one board, through the real writer loop."""
     monkeypatch.setitem(sys.modules, "pcbnew", PAD_DOMAINS_PCBNEW)
+    from chiplet_export.tests.standalone_writer import write_chiplet
     from chiplet_export.writers import chiplet_writer
     monkeypatch.setattr(chiplet_writer, "pcbnew", PAD_DOMAINS_PCBNEW)
     monkeypatch.setattr(chiplet_writer, "validate_interconnect_ids",
@@ -979,7 +980,7 @@ def test_the_writer_exports_exactly_the_dies_the_preflight_names(
             GetBoardThickness=lambda: 400_000)),
     )
     output = tmp_path / "design.chiplet"
-    assert chiplet_writer.write_chiplet(board, output)
+    assert write_chiplet(board, output)
     text = output.read_text(encoding="utf-8")
     dies = re.findall(r"^  - id: (\S+)\n    type: die$", text, re.M)
     io_pads = re.findall(r"^      - id: (\S+)\n        io_class:", text, re.M)
@@ -998,6 +999,7 @@ def test_the_writer_refuses_a_carrier_of_no_size_before_its_output(
     """write_chiplet reads its carriers as the preflight does: one with no
     size is refused, and no .chiplet is left behind."""
     monkeypatch.setitem(sys.modules, "pcbnew", PAD_DOMAINS_PCBNEW)
+    from chiplet_export.tests.standalone_writer import write_chiplet
     from chiplet_export.writers import chiplet_writer
     monkeypatch.setattr(chiplet_writer, "pcbnew", PAD_DOMAINS_PCBNEW)
     monkeypatch.setattr(chiplet_writer, "validate_interconnect_ids",
@@ -1012,7 +1014,7 @@ def test_the_writer_refuses_a_carrier_of_no_size_before_its_output(
     )
     output = tmp_path / "design.chiplet"
     with pytest.raises(ValueError, match="P1 has no pad size"):
-        chiplet_writer.write_chiplet(board, output)
+        write_chiplet(board, output)
     assert not output.exists()
 
 
@@ -1025,7 +1027,7 @@ def _regen_driver(monkeypatch, board):
     runs, written = [], []
     monkeypatch.setitem(sys.modules, "pcbnew", _StrictModule(
         **vars(PCBNEW), LoadBoard=lambda path: board))
-    writer = ModuleType("chiplet_export.writers.chiplet_writer")
+    writer = ModuleType("chiplet_export.tests.standalone_writer")
 
     def write_chiplet(_board, path):
         written.append(path)

@@ -18,12 +18,13 @@ if __package__:
     from .layer_map import PACKAGE_MANIFEST, CarrierPackageRefused, LayerMapError
     from .layer_map import expand_path_vars, is_other_carrier, technology_of
     from .writers.connection_stacks import validate_adapter_id
-    from .writers.intermediate_chiplet import DEFAULT_INTERPOSER_ADAPTER
 else:
     from layer_map import PACKAGE_MANIFEST, CarrierPackageRefused, LayerMapError
     from layer_map import expand_path_vars, is_other_carrier, technology_of
     from writers.connection_stacks import validate_adapter_id
-    from writers.intermediate_chiplet import DEFAULT_INTERPOSER_ADAPTER
+
+#: The adapter when neither the source nor a package names one, as in the exporter in C++.
+DEFAULT_ADAPTER = "intm4tm2"
 
 ADAPTER_VAR = "INTERPOSER_ADAPTER"
 ADAPTER_OPTION = "--interposer-adapter"
@@ -121,7 +122,7 @@ def resolve(package, stated=Stated(), *, adapter_option="", sheet_given="", fold
                        (SHEET_OF_ENVIRONMENT, env.get(LAYER_SHEET_VAR)),
                        (SHEET_OF_EXPORT, sheet_given)):
         check_layer_sheet(way, value, package, env)
-    adapter = stated.adapter or _packages_adapter(package) or DEFAULT_INTERPOSER_ADAPTER
+    adapter = stated.adapter or _packages_adapter(package) or DEFAULT_ADAPTER
     return Names(
         technology=technology_of(package), adapter=adapter,
         layer_sheet=_written_sheet(package, stated.layer_sheet),

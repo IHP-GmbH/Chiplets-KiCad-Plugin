@@ -58,9 +58,7 @@ from chiplet_export.pipeline.orchestrator import (  # noqa: E402
     ExportOptions, run_export, describe_assembly_drc,
     describe_die_outline_layers, layout_dir, layout_path,
 )
-from chiplet_export.writers.chiplet_writer import (  # noqa: E402
-    write_chiplet,
-)
+from chiplet_export.tests.standalone_writer import write_chiplet  # noqa: E402
 
 
 def _run_with_existing_hyp(board_path, hyp_path, lyp_path,

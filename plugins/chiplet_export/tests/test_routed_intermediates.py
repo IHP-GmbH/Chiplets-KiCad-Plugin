@@ -113,6 +113,7 @@ def run_routed(tmp_path, **overrides):
     (out / "pins").mkdir(parents=True)
     kwargs = dict(chiplet_output=str(out / oracle.CHIPLET), pins_dir=str(out / "pins"),
                   board_name=oracle.BOARD_NAME,
+                  names=carrier_names.resolve(None, env={}),
                   interconnect_manifest=manifest_snapshot())
     kwargs.update(overrides)
     document = kwargs.pop("document", str(DOCUMENT))
@@ -403,6 +404,7 @@ class Recorder:
         return None
 
 sys.meta_path.insert(0, Recorder())
+from chiplet_export import carrier_names
 from chiplet_export.routed import write_intermediates
 from chiplet_export.writers.connection_stacks import (
     InterconnectManifestSnapshot, _manifest_reader)
@@ -411,7 +413,7 @@ os.makedirs(os.path.join(out, "pins"))
 result = write_intermediates(
     sys.argv[2], sys.argv[3], sys.argv[4],
     chiplet_output=os.path.join(out, "x.chiplet"), pins_dir=os.path.join(out, "pins"),
-    board_name="t", interconnect_manifest=InterconnectManifestSnapshot(
+    board_name="t", names=carrier_names.resolve(None, env={}), interconnect_manifest=InterconnectManifestSnapshot(
         _manifest_reader().load_manifest()))
 print(json.dumps({"pcbnew": seen, "loaded": "pcbnew" in sys.modules,
                   "pin_lists": sorted(result.pin_lists)}))

@@ -27,8 +27,9 @@ if str(PLUGIN_ROOT.parent) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT.parent))
 
 from chiplet_export.writers.chiplet_writer import (  # noqa: E402
-    board_carrier, carrier_identities, io_pad_carriers, preflight_carriers, write_chiplet,
+    board_carrier, carrier_identities, io_pad_carriers, preflight_carriers,
     write_io_pads_json)
+from chiplet_export.tests.standalone_writer import write_chiplet  # noqa: E402
 from chiplet_export.draft_net_names import BoardReportError, read_export_report  # noqa: E402
 from chiplet_export.vendor.round_trip_names import (  # noqa: E402
     BoardCarrier, CarrierIdError, ExportReport, RoundTripNames, RoundTripNamesError)

@@ -81,8 +81,9 @@ def compute(board_path=BOARD, export_report=EXPORT_REPORT, interconnect_root="")
     import pcbnew
     from chiplet_export.draft_net_names import read_export_report
     from chiplet_export.pipeline.orchestrator import _preflight_interconnect_manifest
+    from chiplet_export.tests.standalone_writer import write_chiplet
     from chiplet_export.writers.chiplet_writer import (
-        read_die_connections, read_die_thicknesses, write_chiplet,
+        read_die_connections, read_die_thicknesses,
         write_cmim_devices_json, write_die_pin_lists, write_io_pads_json,
         write_nofill_regions_json,
     )
