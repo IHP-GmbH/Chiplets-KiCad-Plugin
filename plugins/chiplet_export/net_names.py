@@ -84,8 +84,8 @@ def read(design, design_path, drawing, bumps_path, bumps_sha256) -> Optional[Wir
     device is held against the wires. ``drawing`` is carrier_record.Drawing.
 
     Which devices a wire can reach is the router's to decide, from their drawn
-    metal. It writes no routed geometry for a design it refuses, and the bumps
-    file read here is bound by one, so no kind of device is refused here."""
+    metal, when it routes. No kind of device is refused here, and the export
+    does not check that the router accepted this design."""
     bumps = read_bumps(bumps_path, bumps_sha256) if bumps_path else None
     devices = {str(c.get("id")) for c in carrier_components(design)}
     nets: Dict[str, Dict[str, str]] = {}

@@ -38,9 +38,11 @@ TEXT = {"TopMetal1": (126, 25), "TopMetal2": (134, 25)}
 CAP, RES = {"w": 10, "l": 5}, {"w": 4, "l": 20}
 
 #: Two equal capacitors turned 90 and 270 on different nets, a resistor, two
-#: capacitors joined by a net without a die pad, and one on no net.
+#: capacitors joined by a net without a die pad, and one on no net. The
+#: resistor's name is made up: the export has no list of the kinds it accepts.
 DEVICES = [("C1", "cap_cmim", CAP, [600, 200], 90), ("C2", "cap_cmim", CAP, [650, 200], 270),
-           ("R1", "tfr", RES, [700, 200], None), ("C3", "cap_cmim", CAP, [750, 200], None),
+           ("R1", "other_resistor", RES, [700, 200], None),
+           ("C3", "cap_cmim", CAP, [750, 200], None),
            ("C4", "cap_cmim", CAP, [800, 200], None), ("C5", "cap_cmim", CAP, [850, 200], 180)]
 ENDS = [("VDD", "C1", "PLUS"), ("VSS", "C1", "MINUS"), ("U1_ext[0]", "C2", "PLUS"),
         ("VSS", "C2", "MINUS"), ("VDD", "R1", "PLUS"), ("U2_ext[1]", "R1", "MINUS"),
@@ -53,7 +55,6 @@ BUMPS = [("VSS", "U1", 7, 1280.0, 177.561), ("VSS", "U1", 8, 1290.0, 177.56),
          ("lane0", "U1", 3, 1075.0, 528.0), ("lane0", "U2", 0, 1488.0, 528.0)]
 #: Of each terminal the middle, from the device's centre, unturned, in um.
 MIDDLES = {("cap_cmim", "PLUS"): (-2.0, 0.0), ("cap_cmim", "MINUS"): (6.6, 0.0),
-           ("tfr", "PLUS"): (0.0, -12.0), ("tfr", "MINUS"): (0.0, 12.0),
            ("other_resistor", "PLUS"): (0.0, -12.0), ("other_resistor", "MINUS"): (0.0, 12.0)}
 
 
@@ -178,14 +179,6 @@ def test_the_layout_holds_the_names_of_the_design(wired, capsys):
         "layout": {"sha256": sha256(made.layout / "carrier.gds")}, "nets": 6,
         "names": [{"layer": "TopMetal1", "kind": "device_terminal", "count": 10},
                   {"layer": "TopMetal2", "kind": "bump", "count": 6}]}
-
-
-def test_a_device_of_any_kind_gets_its_names(wired, capsys):
-    """The router decides which devices a net can end on, not a list here."""
-    made = wired([("R1", "other_resistor", RES, [700, 200], 90)],
-                 [("VDD", "R1", "PLUS"), ("U2_ext[1]", "R1", "MINUS")])
-    assert made.run(), capsys.readouterr().err
-    assert made.names() == made.expected()
 
 
 def sibling(name):

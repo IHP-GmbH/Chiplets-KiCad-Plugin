@@ -13,11 +13,6 @@
       "terminals": {"PLUS": {"layer": "TopMetal1"}, "MINUS": {"layer": "TopMetal1"}},
       "params": {"w": {"unit": "um", "default": 10}, "l": {"unit": "um", "default": 10}}
     },
-    "tfr": {
-      "pcell": {"library": "TerminalDevices", "cell": "Resistor"},
-      "terminals": {"PLUS": {"layer": "TopMetal1"}, "MINUS": {"layer": "TopMetal1"}},
-      "params": {"w": {"unit": "um", "default": 4}, "l": {"unit": "um", "default": 20}}
-    },
     "other_resistor": {
       "pcell": {"library": "TerminalDevices", "cell": "Resistor"},
       "terminals": {"PLUS": {"layer": "TopMetal1"}, "MINUS": {"layer": "TopMetal1"}},
