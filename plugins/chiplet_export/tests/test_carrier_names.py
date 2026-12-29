@@ -37,6 +37,7 @@ def package(root, ident="my_kit", *, version="2.0", adapter="my_adapter"):
     data["schema_version"] = version
     if version >= "2":
         data.update(outline_layer="Outline", assembly_rules="adk")
+    data.pop("adapters", None)
     if adapter:
         data["adapters"] = {"interposer": adapter, "interconnect": "my_bumps"}
     manifest.write_text(json.dumps(data), encoding="utf-8")
@@ -127,15 +128,31 @@ def test_intm4tm2_is_written_as_without_a_package(tmp_path, source, variables):
         assert written(source(**variables), own, tmp_path / "with") == without
 
 
-def test_a_package_that_states_no_adapter_leaves_the_default(tmp_path, source):
-    kit = package(tmp_path / "kit", version="1.5", adapter=None)
-    assert resolved(source(), kit).adapter == "intm4tm2"
-    own = resolved(source(INTERPOSER_ADAPTER="own_adapter"), kit)
-    assert (own.adapter, own.note) == ("own_adapter", "")
+def test_intm4tm2s_package_without_an_adapter_leaves_the_boards(tmp_path, source):
+    own = package(tmp_path / "i", "intm4tm2", version="1.0", adapter=None)
+    assert resolved(source(), own).adapter == "intm4tm2"
+    named = resolved(source(INTERPOSER_ADAPTER="own_adapter"), own)
+    assert (named.adapter, named.note) == ("own_adapter", "")
 
 
-def test_another_adapter_than_a_package_of_2_x_states_is_refused(tmp_path, source):
-    kit = package(tmp_path / "kit")
+@pytest.mark.parametrize("ident, version", [
+    ("my_kit", "1.0"), ("my_kit", "2.0"), ("intm4tm2", "2.0")])
+@pytest.mark.parametrize("variables", [{}, {"INTERPOSER_ADAPTER": "own_adapter"}])
+def test_a_package_that_has_to_say_its_adapter_and_does_not_is_refused(
+        tmp_path, source, ident, version, variables):
+    kit = package(tmp_path / "kit", ident, version=version, adapter=None)
+    with pytest.raises(carrier_names.NamesRefused) as refused:
+        resolved(source(**variables), kit)
+    assert str(refused.value) == (
+        "The interposer package %s (%s) does not say which adapter the assembly check takes "
+        "for it. The adapter gives the check its layers, and without a name the check would "
+        "use the ones of IntM4TM2. State the id of its adapter as adapters.interposer in the "
+        "package's libs.tech/adk/technology.json, then export again." % (ident, kit.root))
+
+
+@pytest.mark.parametrize("version", ["1.5", "2.0"])
+def test_another_adapter_than_the_packages_is_refused(tmp_path, source, version):
+    kit = package(tmp_path / "kit", version=version)
     with pytest.raises(carrier_names.NamesRefused) as refused:
         resolved(source(INTERPOSER_ADAPTER="intm4tm2"), kit)
     assert str(refused.value) == (
@@ -146,15 +163,25 @@ def test_another_adapter_than_a_package_of_2_x_states_is_refused(tmp_path, sourc
         "INTERPOSER_PDK_ROOT to the package of that one instead.\nThen export again." % kit.root)
 
 
-def test_a_package_of_1_x_keeps_the_boards_adapter_and_says_so(tmp_path, source):
-    kit = package(tmp_path / "kit", version="1.5")
-    own = resolved(source(INTERPOSER_ADAPTER="own_adapter"), kit)
+def test_intm4tm2s_package_under_another_id_takes_its_own_adapter(tmp_path, source):
+    kit = package(tmp_path / "kit", version="1.5", adapter="intm4tm2")
+    for variables in ({}, {"INTERPOSER_ADAPTER": "intm4tm2"}):
+        assert resolved(source(**variables), kit).adapter == "intm4tm2"
+
+
+def test_intm4tm2s_package_of_1_x_keeps_the_boards_adapter_and_says_so(tmp_path, source):
+    kit = package(tmp_path / "kit", "intm4tm2", version="1.5")
+    board = source(INTERPOSER_ADAPTER="own_adapter")
+    own = resolved(board, kit)
     assert own.adapter == "own_adapter"
     assert own.note == (
         "The interposer adapter is own_adapter, from the board's text variable "
-        "INTERPOSER_ADAPTER. The interposer package my_kit (%s) states my_adapter. The board's "
-        "value is used, because the package is of schema_version 1.5. With a package of 2.0 or "
-        "later such a board is refused." % kit.root)
+        "INTERPOSER_ADAPTER. The interposer package intm4tm2 (%s) states my_adapter. The "
+        "board's value is used, because the package is of schema_version 1.5. With a package "
+        "of 2.0 or later such a board is refused." % kit.root)
+    # That a board can say it ends with the package, by its version alone.
+    with pytest.raises(carrier_names.NamesRefused, match="^A text variable of the board"):
+        resolved(board, package(tmp_path / "next", "intm4tm2", version="2.0"))
 
 
 #: What a refusal says for each way to give a layer sheet, with the path given, the
@@ -167,7 +194,7 @@ OF_A_VARIABLE = (
 SAID = {
     "board": OF_A_VARIABLE % (
         "A text variable of the board cannot be used: INTERPOSER_LYP",
-        "The .chiplet would show this interposer with the layers of another."),
+        "The .chiplet could show this interposer with the layers of another."),
     "environment": OF_A_VARIABLE % (
         "INTERPOSER_LYP of the environment",
         "The layers of another interposer do not fit this one."),
@@ -177,19 +204,33 @@ SAID = {
         "drawn on other layers. Use the file of the package. If the design is for another "
         "interposer, set INTERPOSER_PDK_ROOT to the package of that one instead.\n"
         "Then export again."),
+    "system": (
+        "The system file names the layer file {given} for its interposer, and the interposer "
+        "package my_kit ({root}) has its own, {own}. The .chiplet could show this interposer "
+        "with the layers of another. In the system file, name the package's file in the entry "
+        "my_kit under technologies, or remove layer_properties from it. If the design is for "
+        "another interposer, set INTERPOSER_PDK_ROOT to the package of that one instead.\n"
+        "Then export again."),
 }
 
 
-def with_sheet(source, way, path, in_use, **given):
-    """The names of an export that is given the layer sheet ``path`` in ``way``."""
-    board = source(**({"INTERPOSER_LYP": path} if way == "board" else {}))
-    env = {"INTERPOSER_PDK_ROOT": str(in_use.root),
-           **({"INTERPOSER_LYP": path} if way == "environment" else {})}
-    return resolved(board, in_use, env=env, sheet_given=path if way == "export" else "", **given)
+@pytest.fixture
+def with_sheet(source, monkeypatch):
+    """A function: the names of an export that is given the layer sheet ``path`` in ``way``."""
+    def make(way, path, in_use, *, folder=""):
+        env = {"INTERPOSER_PDK_ROOT": str(in_use.root),
+               **({"INTERPOSER_LYP": path} if way == "environment" else {})}
+        if way == "system":
+            monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(in_use.root))
+            sheet = carrier_names.sheet_of_system(path, in_use, folder=folder)
+            return carrier_names.Names(in_use.id, "", sheet)
+        return resolved(source(**({"INTERPOSER_LYP": path} if way == "board" else {})), in_use,
+                        env=env, sheet_given=path if way == "export" else "", folder=folder)
+    return make
 
 
 @pytest.mark.parametrize("way", SAID)
-def test_another_layer_sheet_than_the_packages_is_refused(tmp_path, source, way):
+def test_another_layer_sheet_than_the_packages_is_refused(tmp_path, with_sheet, way):
     kit = package(tmp_path / "kit")
     other = tmp_path / "other.lyp"
     own = Path(kit.root) / SHEET
@@ -200,13 +241,13 @@ def test_another_layer_sheet_than_the_packages_is_refused(tmp_path, source, way)
             assert content != own.read_text()
             other.write_text(content)
         with pytest.raises(carrier_names.NamesRefused) as refused:
-            with_sheet(source, way, str(other), kit)
+            with_sheet(way, str(other), kit)
         assert str(refused.value) == SAID[way].format(given=other, root=kit.root, own=own)
     # IntM4TM2 too: a variable forgotten in the shell would change the layer numbers of its
     # layout without a word.
     own = package(tmp_path / "i", "intm4tm2", version="1.5", adapter="intm4tm2")
     with pytest.raises(carrier_names.NamesRefused):
-        with_sheet(source, way, str(other), own)
+        with_sheet(way, str(other), own)
 
 
 def test_an_export_without_a_package_takes_any_layer_sheet(source):
@@ -215,35 +256,49 @@ def test_an_export_without_a_package_takes_any_layer_sheet(source):
     assert given.technologies == {"intm4tm2": "/pdk/other.lyp"}
 
 
-def test_the_sheet_of_an_intm4tm2_board_is_written_as_the_board_has_it(tmp_path, source):
+def test_the_sheet_of_an_intm4tm2_board_is_written_as_the_board_has_it(tmp_path, with_sheet):
     own = package(tmp_path / "i", "intm4tm2", version="1.5", adapter="intm4tm2")
-    assert with_sheet(source, "export", "", own).technologies == {}
+    assert with_sheet("export", "", own).technologies == {}
     named = "${INTERPOSER_PDK_ROOT}/" + SHEET
-    assert with_sheet(source, "board", named, own).technologies == {"intm4tm2": named}
+    assert with_sheet("board", named, own).technologies == {"intm4tm2": named}
+
+
+def test_the_sheet_a_system_file_names_for_intm4tm2_is_written_as_there(
+        tmp_path, with_sheet):
+    own = package(tmp_path / "i", "intm4tm2", version="1.5", adapter="intm4tm2")
+    (tmp_path / "copy.lyp").write_bytes((Path(own.root) / SHEET).read_bytes())
+    for value, wanted in (("", ""), (str(tmp_path / "copy.lyp"),) * 2,
+                          ("copy.lyp", "${INTERPOSER_PDK_ROOT}/" + SHEET)):
+        assert with_sheet("system", value, own, folder=str(tmp_path)).layer_sheet == wanted
 
 
 @pytest.mark.parametrize("way", SAID)
-def test_a_copy_of_the_packages_sheet_and_a_path_with_its_root_are_taken(tmp_path, source, way):
+def test_a_copy_of_the_packages_sheet_and_a_path_with_its_root_are_taken(tmp_path, with_sheet, way):
     kit = package(tmp_path / "kit")
     copy = tmp_path / "copy.lyp"
     copy.write_bytes((Path(kit.root) / SHEET).read_bytes())
     for value in (str(copy), "${INTERPOSER_PDK_ROOT}/" + SHEET):
-        assert with_sheet(source, way, value, kit).layer_sheet == (
+        assert with_sheet(way, value, kit).layer_sheet == (
             "${INTERPOSER_PDK_ROOT}/" + SHEET)
     with pytest.raises(carrier_names.NamesRefused, match=r"file \$\{NO_SUCH_ROOT\}/a.lyp"):
-        with_sheet(source, way, "${NO_SUCH_ROOT}/a.lyp", kit)
+        with_sheet(way, "${NO_SUCH_ROOT}/a.lyp", kit)
 
 
-def test_a_relative_path_of_the_board_starts_where_the_chiplet_is(tmp_path, source, monkeypatch):
+@pytest.mark.parametrize("way", ["board", "system"])
+@pytest.mark.parametrize("written", ["carrier.lyp", "../carrier.lyp"])
+def test_a_relative_path_starts_at_the_folder_of_its_file(
+        tmp_path, with_sheet, monkeypatch, way, written):
+    """Of the .chiplet for the board, which need not exist yet, and of the system file."""
     kit = package(tmp_path / "kit")
-    (tmp_path / "out").mkdir()
     monkeypatch.chdir(tmp_path)
-    copy = tmp_path / "out" / "carrier.lyp"
+    copy = (tmp_path / "work/out" / written).resolve()
+    copy.parent.mkdir(parents=True)
     copy.write_bytes((Path(kit.root) / SHEET).read_bytes())
-    with_sheet(source, "board", "carrier.lyp", kit, folder="out")
+    assert (tmp_path / "work/out").exists() is (written == "carrier.lyp")
+    with_sheet(way, written, kit, folder="work/out")
     copy.rename(tmp_path / "carrier.lyp")
-    with pytest.raises(carrier_names.NamesRefused, match="names the layer file out/carrier.lyp,"):
-        with_sheet(source, "board", "carrier.lyp", kit, folder="out")
+    with pytest.raises(carrier_names.NamesRefused, match="names the layer file %s" % copy):
+        with_sheet(way, written, kit, folder="work/out")
 
 
 def test_the_environment_of_this_process_counts_when_the_export_changes_none(

@@ -9,10 +9,13 @@ every component, so the finalizer takes them from there by component id:
 - the interposer and every die of the exported document get the technology
   of the System component with the same id;
 - ``technologies`` becomes the System's entries for exactly the ids bound,
-  copied as written.
+  copied as written. Only the layer sheet of the interposer's entry follows
+  the package in use (carrier_names.sheet_of_system): another file is
+  refused, and an entry that names none, or a System without the entry, is
+  written as an export without a System file writes it.
 
-Nothing is inferred. No LYP is looked up, and an id the System does not
-declare is refused rather than invented. A System component the exported
+Nothing is inferred for a die. No LYP is looked up, and an id the System does
+not declare is refused rather than invented. A System component the exported
 document does not have (a build that stopped before placing it) is ignored,
 and so is a component that is a wire-bond pad (an --io-pads reference), which
 the finalizer folds under the interposer and does not treat as a die.
@@ -26,12 +29,13 @@ Every offender is collected before raising, so one run names them all.
 """
 
 import copy
-import os
 
 try:
-    from .layer_map import CARRIER_TECHNOLOGY, find_carrier_package
+    from . import carrier_names
+    from .layer_map import CarrierPackageRefused, find_carrier_package, technology_of
 except ImportError:  # Standalone worker script.
-    from layer_map import CARRIER_TECHNOLOGY, find_carrier_package
+    import carrier_names
+    from layer_map import CarrierPackageRefused, find_carrier_package, technology_of
 
 #: Fields of a technology entry that hold a resource path.
 PATH_FIELDS = ("layer_properties", "stackup")
@@ -55,17 +59,12 @@ class TechnologyRefused(Exception):
         return ["Technology refused: %s: %s" % item for item in self.offenders]
 
 
-def _anchored(path):
-    """True for a path whose meaning does not depend on the .chiplet's
-    directory: absolute, or rooted at an environment variable."""
-    return os.path.isabs(path) or path.startswith("${")
-
-
-def plan(document, system, pads=()):
+def plan(document, system, pads=(), folder=""):
     """Return (bindings, technologies) for ``document`` from ``system``.
 
-    ``bindings`` maps each component id of ``document``, other than the
-    wire-bond pad references in ``pads``, to its technology id;
+    ``folder`` is the one the System file is in. ``bindings`` maps each
+    component id of ``document``, other than the wire-bond pad references in
+    ``pads``, to its technology id;
     ``technologies`` maps each bound id to a copy of the System's entry,
     sorted by id like the writers emit them. Raises TechnologyRefused.
     """
@@ -79,7 +78,7 @@ def plan(document, system, pads=()):
     catalog = system.get("technologies") or {}
 
     package = find_carrier_package()
-    carrier = package.id if package else CARRIER_TECHNOLOGY
+    carrier = technology_of(package)
     pads = set(pads)
     offenders = []
     bindings = {}
@@ -101,11 +100,12 @@ def plan(document, system, pads=()):
             offenders.append((ident, "its System component has no "
                                      "technology"))
             continue
-        if tech not in catalog:
+        is_carrier = source.get("type") == "interposer"
+        if tech not in catalog and not (is_carrier and tech == carrier):
             offenders.append((ident, "technology %r is not declared in the "
                                      "System's technologies" % tech))
             continue
-        if source.get("type") == "interposer" and tech != carrier:
+        if is_carrier and tech != carrier:
             offenders.append((ident, "CARRIER_UNSUPPORTED_TECHNOLOGY: the "
                                      "carrier's technology is %r, but "
                                      "INTERPOSER_PDK_ROOT holds the package %r. "
@@ -124,23 +124,39 @@ def plan(document, system, pads=()):
 
     technologies = {}
     for tech in sorted(set(bindings.values())):
-        entry = catalog[tech] if catalog[tech] is not None else {}
+        entry = copy.deepcopy(catalog.get(tech))
+        entry = {} if entry is None else entry
         if not isinstance(entry, dict):
             offenders.append((tech, "its System entry is not a mapping"))
             continue
+        if tech == carrier:
+            try:
+                _name_carriers_sheet(entry, package, folder)
+            except (carrier_names.NamesRefused, CarrierPackageRefused) as exc:
+                offenders.append((tech, str(exc)))
+                continue
         for field in PATH_FIELDS:
             value = entry.get(field)
             if value is None or value == "":
                 continue
-            if not isinstance(value, str) or not _anchored(value):
+            if not isinstance(value, str) or not carrier_names.is_anchored(value):
                 offenders.append((tech, "%s %r is a relative path, which "
                                         "cannot be anchored to the exported "
                                         ".chiplet" % (field, value)))
-        technologies[tech] = copy.deepcopy(entry)
+        technologies[tech] = entry
 
     if offenders:
         raise TechnologyRefused(offenders)
     return bindings, technologies
+
+
+def _name_carriers_sheet(entry, package, folder):
+    """Give the interposer's ``entry`` the layer sheet its .chiplet names."""
+    given = entry.get("layer_properties") or ""
+    if isinstance(given, str):
+        sheet = carrier_names.sheet_of_system(given, package, folder=folder)
+        if sheet and sheet != given:
+            _put(entry, "layer_properties", sheet, ("description",))
 
 
 def has_unknown_fields(technologies):

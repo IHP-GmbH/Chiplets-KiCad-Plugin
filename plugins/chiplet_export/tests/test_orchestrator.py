@@ -32,13 +32,12 @@ from chiplet_export import board_file  # noqa: E402
 from chiplet_export.pipeline import orchestrator  # noqa: E402
 from chiplet_export.pipeline.export_source import BoardSource  # noqa: E402
 from chiplet_export.pipeline.orchestrator import (  # noqa: E402
-    DEFAULT_INTERPOSER_ADAPTER,
     DEFAULT_INTERCONNECT_ADAPTER,
     DEPENDENCY_ROOT_MARKERS,
     ExportOptions, ExportResult, describe_assembly_drc,
     adapter_id_rejection,
     build_adk_drc_argv, build_cli_args, build_worker_env,
-    load_interposer_adapter, load_interconnect_adapter,
+    load_interconnect_adapter,
     available_connection_types, discover_dependency_root,
     discover_interposer_lyp,
     connection_method_specs, format_connection_label,
@@ -404,7 +403,7 @@ def test_export_result_default_assembly_drc_fields():
 
 
 # ---------------------------------------------------------------------------
-# load_interposer_adapter
+# load_interconnect_adapter
 # ---------------------------------------------------------------------------
 
 def _write_chiplet(tmp_path, body):
@@ -413,73 +412,73 @@ def _write_chiplet(tmp_path, body):
     return str(path)
 
 
-def test_load_interposer_adapter_field_present_double_quoted(tmp_path):
+def test_load_interconnect_adapter_field_present_double_quoted(tmp_path):
     p = _write_chiplet(tmp_path,
-                       'interposer:\n  adapter: "custom_adapter"\n')
-    assert load_interposer_adapter(p) == "custom_adapter"
+                       'interconnect:\n  adapter: "custom_adapter"\n')
+    assert load_interconnect_adapter(p) == "custom_adapter"
 
 
-def test_load_interposer_adapter_field_present_single_quoted(tmp_path):
+def test_load_interconnect_adapter_field_present_single_quoted(tmp_path):
     p = _write_chiplet(tmp_path,
-                       "interposer:\n  adapter: 'another_one'\n")
-    assert load_interposer_adapter(p) == "another_one"
+                       "interconnect:\n  adapter: 'another_one'\n")
+    assert load_interconnect_adapter(p) == "another_one"
 
 
-def test_load_interposer_adapter_field_present_unquoted(tmp_path):
+def test_load_interconnect_adapter_field_present_unquoted(tmp_path):
     p = _write_chiplet(tmp_path,
-                       "interposer:\n  adapter: bare_value\n")
-    assert load_interposer_adapter(p) == "bare_value"
+                       "interconnect:\n  adapter: bare_value\n")
+    assert load_interconnect_adapter(p) == "bare_value"
 
 
-def test_load_interposer_adapter_missing_file_returns_default(tmp_path):
-    assert (load_interposer_adapter(str(tmp_path / "nope.chiplet"))
-            == DEFAULT_INTERPOSER_ADAPTER)
+def test_load_interconnect_adapter_missing_file_returns_default(tmp_path):
+    assert (load_interconnect_adapter(str(tmp_path / "nope.chiplet"))
+            == DEFAULT_INTERCONNECT_ADAPTER)
 
 
-def test_load_interposer_adapter_missing_block_returns_default(tmp_path):
+def test_load_interconnect_adapter_missing_block_returns_default(tmp_path):
     p = _write_chiplet(tmp_path, "assembly:\n  name: x\n")
-    assert load_interposer_adapter(p) == DEFAULT_INTERPOSER_ADAPTER
+    assert load_interconnect_adapter(p) == DEFAULT_INTERCONNECT_ADAPTER
 
 
-def test_load_interposer_adapter_block_without_adapter_returns_default(
+def test_load_interconnect_adapter_block_without_adapter_returns_default(
         tmp_path):
-    p = _write_chiplet(tmp_path, "interposer:\n  other_key: foo\n")
-    assert load_interposer_adapter(p) == DEFAULT_INTERPOSER_ADAPTER
+    p = _write_chiplet(tmp_path, "interconnect:\n  other_key: foo\n")
+    assert load_interconnect_adapter(p) == DEFAULT_INTERCONNECT_ADAPTER
 
 
-def test_load_interposer_adapter_inline_comment_stripped(tmp_path):
+def test_load_interconnect_adapter_inline_comment_stripped(tmp_path):
     p = _write_chiplet(tmp_path,
-                       'interposer:\n  adapter: "x"  # trailing\n')
-    assert load_interposer_adapter(p) == "x"
+                       'interconnect:\n  adapter: "x"  # trailing\n')
+    assert load_interconnect_adapter(p) == "x"
 
 
-def test_load_interposer_adapter_ignores_indented_lookalike(tmp_path):
-    # `interposer:` only counts at column 0; a key with the same name
+def test_load_interconnect_adapter_ignores_indented_lookalike(tmp_path):
+    # `interconnect:` only counts at column 0; a key with the same name
     # nested under another block must not enter the parser state.
     body = (
         "components:\n"
         "  - id: foo\n"
-        "    interposer: not-a-block\n"
+        "    interconnect: not-a-block\n"
         "    adapter: trap_value\n"
     )
     p = _write_chiplet(tmp_path, body)
-    assert load_interposer_adapter(p) == DEFAULT_INTERPOSER_ADAPTER
+    assert load_interconnect_adapter(p) == DEFAULT_INTERCONNECT_ADAPTER
 
 
-def test_load_interposer_adapter_block_followed_by_other_top_level(tmp_path):
+def test_load_interconnect_adapter_block_followed_by_other_top_level(tmp_path):
     body = (
-        'interposer:\n'
+        'interconnect:\n'
         '  adapter: "winner"\n'
         'components:\n'
         '  - id: a\n'
     )
     p = _write_chiplet(tmp_path, body)
-    assert load_interposer_adapter(p) == "winner"
+    assert load_interconnect_adapter(p) == "winner"
 
 
-def test_load_interposer_adapter_empty_value_returns_default(tmp_path):
-    p = _write_chiplet(tmp_path, 'interposer:\n  adapter: ""\n')
-    assert load_interposer_adapter(p) == DEFAULT_INTERPOSER_ADAPTER
+def test_load_interconnect_adapter_empty_value_returns_default(tmp_path):
+    p = _write_chiplet(tmp_path, 'interconnect:\n  adapter: ""\n')
+    assert load_interconnect_adapter(p) == DEFAULT_INTERCONNECT_ADAPTER
 
 
 # ---------------------------------------------------------------------------
@@ -545,20 +544,6 @@ def test_build_adk_drc_argv_threads_zero_passes_through():
 def test_export_options_default_interconnect_adapter_empty():
     assert ExportOptions().interconnect_adapter == ""
     assert DEFAULT_INTERCONNECT_ADAPTER == ""
-
-
-def test_load_interconnect_adapter_present(tmp_path):
-    p = _write_chiplet(tmp_path, 'interconnect:\n  adapter: "ihp_cupillar"\n')
-    assert load_interconnect_adapter(p) == "ihp_cupillar"
-
-
-def test_load_interconnect_adapter_missing_block_returns_empty(tmp_path):
-    p = _write_chiplet(tmp_path, "interposer:\n  adapter: x\n")
-    assert load_interconnect_adapter(p) == ""
-
-
-def test_load_interconnect_adapter_missing_file_returns_empty(tmp_path):
-    assert load_interconnect_adapter(str(tmp_path / "nope.chiplet")) == ""
 
 
 def test_build_adk_drc_argv_omits_interconnect_by_default():
@@ -2604,11 +2589,11 @@ def test_drc_without_emit_chiplet_reads_this_runs_adapters(tmp_path,
     out = tmp_path / "out"
     out.mkdir()
     (out / "demo.chiplet").write_text(
-        'format_version: "1.0"\ninterposer:\n  adapter: stale\n'
+        'format_version: "1.0"\ninterconnect:\n  adapter: stale\n'
         'components: []\n', encoding="utf-8")
     calls, _seams = _install_staged_finalize_fakes(
         monkeypatch,
-        chiplet_body=('format_version: "1.0"\ninterposer:\n  adapter: fresh\n'
+        chiplet_body=('format_version: "1.0"\ninterconnect:\n  adapter: fresh\n'
                       'components: []\n'))
     result = orchestrator.run_export(
         _RunExportBoard(), _drc_options(tmp_path), "/unused/plugin")
@@ -2616,7 +2601,9 @@ def test_drc_without_emit_chiplet_reads_this_runs_adapters(tmp_path,
     assert result.error == ""
     assert len(calls) == 2
     drc = calls[1]
-    assert drc[drc.index("--interposer-adapter") + 1] == "fresh"
+    assert drc[drc.index("--interconnect-adapter") + 1] == "fresh"
+    # The interposer's is the one this export decided, not one it reads back.
+    assert drc[drc.index("--interposer-adapter") + 1] == "intm4tm2"
 
 
 @pytest.mark.parametrize("change", ["edited", "created"])
@@ -2990,13 +2977,18 @@ def test_a_name_against_the_package_is_refused_in_its_own_words(tmp_path, monkey
     assert error().startswith("PACKAGE_MEMBER_MISSING: layer_properties.lyp in ")
 
 
-def test_the_boards_sheet_is_read_with_the_interposer_of_the_options(tmp_path, monkeypatch):
-    """The root given to the export counts, not the one of this process."""
+@pytest.mark.parametrize("sheet", [
+    "${INTERPOSER_PDK_ROOT}/libs.tech/klayout/tech/carrier.lyp", "../copy.lyp"])
+def test_the_boards_sheet_is_read_with_the_interposer_of_the_options(
+        tmp_path, monkeypatch, sheet):
+    """The root given to the export counts, not the one of this process, and a relative
+    path starts at the output folder, which is not there yet."""
     calls, _seams = _install_staged_finalize_fakes(monkeypatch)
     root = _kit(tmp_path, monkeypatch)
     monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(tmp_path / "elsewhere"))
     writer = sys.modules["chiplet_export.writers.chiplet_writer"]
-    writer.read_layer_sheet = lambda _board: "${INTERPOSER_PDK_ROOT}/" + KIT_SHEET
+    writer.read_layer_sheet = lambda _board: sheet
+    (tmp_path / "copy.lyp").write_bytes((root / KIT_SHEET).read_bytes())
     result = orchestrator.run_export(
         _RunExportBoard(), dataclasses.replace(
             _staged_finalize_options(tmp_path), interposer_pdk_root=str(root)),
@@ -3124,7 +3116,7 @@ def test_a_given_file_that_is_not_there_is_refused(tmp_path, monkeypatch, states
         "were used in its place. Check the path given to --assembly-rules." % given)
 
 
-@pytest.mark.parametrize("states", [OWN_RULES, "adk"])
+@pytest.mark.parametrize("states", [OWN_RULES, "adk", None])
 def test_another_adapter_than_the_packages_is_refused(tmp_path, monkeypatch, states):
     root = _kit(tmp_path, monkeypatch, states=states)
     result, _used = _export_with_rules(tmp_path, monkeypatch, adapter="intm4tm2")
@@ -3137,9 +3129,27 @@ def test_another_adapter_than_the_packages_is_refused(tmp_path, monkeypatch, sta
     assert _export_with_rules(tmp_path, monkeypatch, adapter="my_kit")[0].error == ""
 
 
-def test_another_adapter_than_a_package_of_1_x_states_is_used(tmp_path, monkeypatch):
-    _kit(tmp_path, monkeypatch, states=None)
-    assert _export_with_rules(tmp_path, monkeypatch, adapter="other")[0].error == ""
+def test_what_the_assembly_check_says_of_the_rules_file_is_in_the_exports_log(
+        tmp_path, monkeypatch):
+    """The export hands the file over and does not read its rules: the check says which
+    rules of it are not checked."""
+    from chiplet_export.pipeline import runner
+    _install_staged_finalize_fakes(monkeypatch)
+    _kit(tmp_path, monkeypatch)
+    said = "rules.json does not state ASM_x, so ASM_x is not checked."
+    run = runner.run_async
+
+    def run_async(command, **kwargs):
+        if command[1] == "/adk/run_drc.py":
+            kwargs["on_stderr"](said)
+        return run(command, **kwargs)
+
+    monkeypatch.setattr(runner, "run_async", run_async)
+    logs = []
+    result = orchestrator.run_export(
+        _RunExportBoard(), _drc_options(tmp_path), "/unused/plugin", on_log=logs.append)
+    assert result.error == ""
+    assert "[stderr] " + said in logs
 
 
 def test_a_rules_file_the_package_lacks_is_refused(tmp_path, monkeypatch):

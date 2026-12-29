@@ -366,7 +366,10 @@ C++ exporter, not the die added last.
 from. The finalizer then gives the interposer and each die the technology of
 the System component with the same id, and writes `technologies` as the
 System's entries for exactly the ids it bound, copied as written. Nothing is
-inferred and no `.lyp` is looked up. The export prints
+inferred for a die, and no `.lyp` of one is looked up. The interposer's entry
+gets the layer file an export without a System file names: for another
+interposer than IntM4TM2 the package's, also when the System file has no such
+entry. The export prints
 `Technologies from <path>:` and one `<id>: <technology>` line per component.
 A source `.chiplet` (one with a top-level `system` block) is refused as
 `--system-chiplet` and nothing is written; pass the elaborated `design.chiplet`.
@@ -374,10 +377,11 @@ A source `.chiplet` (one with a top-level `system` block) is refused as
 The export stops before writing (exit 1, `Technology refused: <id>: ...`)
 when a component has no System component of that id (or more than one), when
 the System component has no technology, when its technology is not declared
-in the System's `technologies`, or when a bound entry's `layer_properties` or
+in the System's `technologies`, when a bound entry's `layer_properties` or
 `stackup` is a relative path (anchored means absolute or starting with
-`${`). A System die the board does not have is not an error, and a
-wire-bond pad component (an `--io-pads` reference) is left alone. Without the
+`${`), or when the interposer's `layer_properties`, which may be relative to
+the System file, is not the package's (*PDK roots*). A System die the board
+does not have is not an error, and a wire-bond pad component (an `--io-pads` reference) is left alone. Without the
 flag the output is unchanged.
 
 ### Full die layouts
@@ -466,30 +470,32 @@ IntM4TM2 only are the wire-bond pads (`--io-pads`), the seal ring, the metal
 fill with its no-fill regions, and the MIM capacitors: on another carrier each
 of them is refused. So are a package without a routing file, and a
 `--system-chiplet` or `.chiplet` whose interposer technology is not the
-package's, or whose `interposer.adapter` is `intm4tm2`. So is copper on a layer
-that is none of the carrier's metals. Every vertex is on the grid of the routing file. All these refusals start with `CARRIER_UNSUPPORTED_TECHNOLOGY`.
+package's. So is copper on a layer that is none of the carrier's metals. Every
+vertex is on the grid of the routing file. All these refusals start with
+`CARRIER_UNSUPPORTED_TECHNOLOGY`.
 
 The interposer's names in the `.chiplet` come from the package too: its id as
 the technology, the adapter of the assembly check it states
 (`adapters.interposer`), and its layer file, written as
 `${INTERPOSER_PDK_ROOT}/` and the path in the package. A program that reads the
 `.chiplet` needs the same variable to find the file. A board needs no text
-variable for them. When the board
-has `INTERPOSER_ADAPTER` all the same, and a package of 2.0 or later states
-another adapter, the export is refused, and so is one with another
-`--interposer-adapter`; with a package of 1.x the board's value is used and the
-log says so. Without a package, or with one that states no
-adapter, a board without the variable gets `intm4tm2`. A relative path in the
-board's `INTERPOSER_LYP` starts at the folder of the `.chiplet`.
+variable for them. Another adapter than the package's is refused, whichever way
+it is given: `INTERPOSER_ADAPTER` in the board, `--interposer-adapter`, or a
+`.chiplet` handed to the worker. So is a package that states no adapter. Only
+with a 1.x package of IntM4TM2 can the board name another one; the log then says
+so when the package states one too, and a board without the variable gets
+`intm4tm2` when it does not.
 
 For every interposer, IntM4TM2 included, a layer file must have the content of
 the package's own, whichever way it is given: `INTERPOSER_LYP` in the board or in
-the environment, the dialog's field, or the worker's `--lyp`. Any other file is
-refused, also a copy that differs only in its colours, since the layout takes its
-layer numbers from it.
+the environment, the dialog's field, the worker's `--lyp`, or the interposer's
+entry in the system file. Any other file is refused, also a copy that differs
+only in its colours, since the layout takes its layer numbers from it. A relative
+path starts at the folder of the `.chiplet` in the board, and at the folder of
+the system file in that file.
 
 IntM4TM2 is drawn with the cells of its own PDK. Its `.chiplet` names a layer file
-only when the board has the variable. When its package is of version
+only when the board has the variable or the system file names one. When its package is of version
 2.x, the shapes of the drawn landings and the layer of the outline are compared
 with what the package states, and another shape or layer is refused.
 

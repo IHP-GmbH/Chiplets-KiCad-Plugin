@@ -4440,6 +4440,7 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
                             '_die_outline.DieGdsReader'] = None,
                         io_pad_refs: Optional[Iterable[str]] = None,
                         system_chiplet: Optional[Dict] = None,
+                        system_folder: str = "",
                         die_layouts: Optional[Dict[
                             str, '_die_layouts.DieLayout']] = None,
                         device_origins_um: Optional[Dict[
@@ -4521,6 +4522,8 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
                  technologies block, come from it by component id
                  (technology_overlay). None leaves both as the writer made
                  them.
+        system_folder: The folder of that file, where a relative path of the
+                 interposer's layer sheet starts.
         die_layouts: {die id: DieLayout} from the --die-layouts sidecar
                  (die_layouts.load). Each such die's layout and top_cell
                  become its full layout's, and its metadata names the
@@ -4632,7 +4635,7 @@ def update_chiplet_file(chiplet_path: str, interposer_gds_path: str,
         # Decided here for the same reason, and repeating the head's decision
         # in a worker run.
         technology_plan = (_technology_overlay.plan(data, system_chiplet,
-                                                    io_pad_refs)
+                                                    io_pad_refs, system_folder)
                            if system_chiplet is not None else None)
         # The same again, and the defence for a direct caller: the flow
         # checks the frame at admission, before the board exists.
@@ -6548,9 +6551,9 @@ def _other_carrier_refusal(package, asked, chiplet, system) -> Optional[str]:
 
     ``asked`` is (option, given) for each thing the export draws with
     IntM4TM2's own cells and layers. ``chiplet`` is the .chiplet to update: the
-    board writer names the package's technology and adapter there, but one written
-    without a package, or for a package that states no adapter, names IntM4TM2's.
-    With a ``system`` file the technologies are that file's."""
+    board writer names the package's technology there, but one written without a
+    package names IntM4TM2's. With a ``system`` file the technologies are that
+    file's."""
     technology = package.id
     options = [option for option, given in asked if given]
     if options:
@@ -6558,15 +6561,6 @@ def _other_carrier_refusal(package, asked, chiplet, system) -> Optional[str]:
                 "with IntM4TM2's cells and layers, and the interposer PDK in use "
                 "is %r. Export without it." % (", ".join(options), technology))
     chiplet = chiplet or {}
-    if (chiplet.get("interposer") or {}).get("adapter") == _layer_map.CARRIER_TECHNOLOGY:
-        return ("CARRIER_UNSUPPORTED_TECHNOLOGY: the .chiplet names the assembly "
-                "check of IntM4TM2 (interposer.adapter), and the interposer PDK in "
-                "use is %r. %s" % (technology, (
-                    "Export the .chiplet again with this package, which states the "
-                    "adapter %s." % package.interposer_adapter
-                    if package.interposer_adapter else
-                    "Set the board's text variable INTERPOSER_ADAPTER to that "
-                    "carrier's adapter.")))
     for component in () if system else chiplet.get("components") or ():
         named = component.get("technology")
         if component.get("type") == "interposer" and named not in (None, technology):
@@ -6911,6 +6905,14 @@ def convert_hyp_to_gds(
                 print("  Refusing to export: no layout, sidecar or .chiplet "
                       "was written.", file=sys.stderr)
                 return False
+            try:
+                _carrier_names.check_adapter(
+                    _carrier_names.ADAPTER_OF_CHIPLET,
+                    (head_chiplet.get("interposer") or {}).get("adapter"), package)
+            except (_layer_map.CarrierPackageRefused,
+                    _carrier_names.NamesRefused) as exc:
+                _report_via_refusal(exc)
+                return False
             # An orientation the frame contract does not define, refused here
             # before anything is written, as the die outlines are;
             # update_chiplet_file repeats the check for a direct caller.
@@ -7036,7 +7038,8 @@ def convert_hyp_to_gds(
             return False
         try:
             bindings, _unused = _technology_overlay.plan(
-                head_chiplet, system_chiplet, head_io_pad_refs)
+                head_chiplet, system_chiplet, head_io_pad_refs,
+                os.path.dirname(system_chiplet_path))
         except TechnologyRefused as exc:
             print("", file=sys.stderr)
             for line in exc.lines():
@@ -7653,6 +7656,7 @@ def convert_hyp_to_gds(
                            outline_reader=outline_reader,
                            io_pad_refs=head_io_pad_refs,
                            system_chiplet=system_chiplet,
+                           system_folder=os.path.dirname(system_chiplet_path or ""),
                            die_layouts=head_die_layouts,
                            device_origins_um=getattr(
                                parser, "device_origins_um", None),

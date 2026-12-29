@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 from types import SimpleNamespace
 
 import klayout.db as db
@@ -465,6 +466,18 @@ def test_an_export_sizes_the_chiplet_by_the_packages_outline(tmp_path, kit):
     assert (done, _width(chiplet)) == (True, 1000.0)
 
 
+def test_a_board_without_an_outline_is_told_of_the_packages_layer(tmp_path, kit, capsys):
+    """A metal on 189/0, where old layouts of IntM4TM2 have their outline, is not one here."""
+    sheet = kit[0] / "kit.lyp"
+    sheet.write_text(sheet.read_text().replace(">%d/0<" % LAYERS["LOW"], ">189/0<"))
+    chiplet = _chiplet_of(tmp_path / "d.chiplet")
+    done, _out = _export(tmp_path, kit[0], method="", chiplet_file_path=str(chiplet),
+                         hyp=re.sub(r"  \(PERIMETER_SEGMENT.*\n", "", _HYP))
+    said = capsys.readouterr().err
+    assert done is True
+    assert "no outline on layer %d/0" % LAYERS["EDGE"] in said and "legacy" not in said
+
+
 def test_the_chiplet_is_sized_by_the_outline_layer_it_is_given(tmp_path, kit, capsys):
     """Another carrier's 235/0 is not its outline, and its layouts have no older layer."""
     layout = db.Layout()
@@ -540,26 +553,20 @@ def test_a_pin_list_without_a_unit_is_in_nm(tmp_path):
     assert tuple(pins["U1"][0]) == ("p", 1.0, -2.0)
 
 
-NAMES_INTM4TM2 = ("the .chiplet names the assembly check of IntM4TM2 (interposer.adapter), and "
-                  "the interposer PDK in use is 'made_up'. ")
-
-
 @pytest.mark.parametrize("technology, adapter, refusal", [
     ("made_up", "made_up", None),
     ("intm4tm2", "made_up", "the .chiplet says the carrier's technology is 'intm4tm2', "
      "but INTERPOSER_PDK_ROOT holds the package 'made_up'. Give the system file with "
      "--system-chiplet, which names the technologies. Without one, export the .chiplet again "
      "with this package, or correct the technology of its component interposer."),
-    ("made_up", "intm4tm2", NAMES_INTM4TM2 + "Set the board's text variable "
-     "INTERPOSER_ADAPTER to that carrier's adapter."),
-    ("made_up", "intm4tm2", NAMES_INTM4TM2 + "Export the .chiplet again with this package, "
-     "which states the adapter my_adapter."),
+    ("made_up", "intm4tm2", "The .chiplet names the adapter intm4tm2, and the interposer "
+     "package made_up (%s) states the adapter made_up. The assembly check takes its layers "
+     "from the adapter, so it would check for another interposer. Write the .chiplet again "
+     "with this package. If the design is for another interposer, set INTERPOSER_PDK_ROOT to "
+     "the package of that one instead.\nThen export again."),
 ])
 def test_the_chiplet_must_name_the_carrier_in_use(tmp_path, kit, capsys, technology,
                                                   adapter, refusal):
-    if refusal and "my_adapter" in refusal:
-        _kit(kit[0], stated={"outline_layer": "EDGE", "adapters": {
-            "interposer": "my_adapter", "interconnect": "my_bumps"}})
     chiplet = tmp_path / "b.chiplet"
     chiplet.write_text(yaml.safe_dump({
         "format_version": "1.0", "assembly": {"name": "t"},
@@ -572,5 +579,6 @@ def test_the_chiplet_must_name_the_carrier_in_use(tmp_path, kit, capsys, technol
     error = capsys.readouterr().err
     assert done is (refusal is None), error
     if refusal:
-        assert "CARRIER_UNSUPPORTED_TECHNOLOGY: " + refusal in error
+        assert (refusal % kit[0] if "%s" in refusal
+                else "CARRIER_UNSUPPORTED_TECHNOLOGY: " + refusal) in error
         assert os.listdir(out) == [] and chiplet.read_bytes() == before

@@ -37,7 +37,7 @@ from chiplet_export.pipeline.orchestrator import (  # noqa: E402
     ExportOptions, build_cli_args,
 )
 
-from .conftest import LAYER_SHEET  # noqa: E402
+from .conftest import LAYER_SHEET, write_carrier_package  # noqa: E402
 from .test_die_outline_finalize import (  # noqa: E402
     OUTLINE, _board, _die, _run_worker, _tree_state,
 )
@@ -333,13 +333,11 @@ def test_another_carrier_without_a_package_says_what_is_missing(tmp_path, monkey
         "the package of gf180mcu."]
 
 
-def test_a_system_without_a_catalog_refuses_every_id(tmp_path):
+def test_a_system_without_a_catalog_refuses_every_die(tmp_path):
     system = _system()
     del system["technologies"]
-    refusal = _refused(tmp_path, system, r"^interposer: technology "
-                                         r"'intm4tm2' is not declared")
-    assert [ident for ident, _cause in refusal.offenders] == [
-        "interposer", "U1", "U2"]
+    refusal = _refused(tmp_path, system, r"^U1: technology 'sg13g2' is not declared")
+    assert [ident for ident, _cause in refusal.offenders] == ["U1", "U2"]
 
 
 @pytest.mark.parametrize("field,value", [
@@ -354,6 +352,60 @@ def test_a_relative_resource_path_refuses(tmp_path, field, value):
              r"^sg13g2: %s '%s' is a relative path, which cannot be "
              r"anchored to the exported \.chiplet$"
              % (field, re.escape(value)))
+
+
+@pytest.fixture
+def kit(tmp_path, monkeypatch):
+    """The package of another carrier as the interposer PDK in use; its folder."""
+    root = tmp_path / "kit"
+    write_carrier_package(root, ident="my_kit")
+    sheet = root / KIT_SHEET
+    sheet.parent.mkdir(parents=True)
+    sheet.write_text("<layer-properties/>", encoding="utf-8")
+    monkeypatch.setenv("INTERPOSER_PDK_ROOT", str(root))
+    return root
+
+
+def _planned(entry, folder=""):
+    """The carrier's entry of an export whose system file has ``entry`` for my_kit, or no
+    entry at all."""
+    system = {"components": [{"id": "interposer", "type": "interposer",
+                              "technology": "my_kit"}],
+              "technologies": {} if entry is ABSENT else {"my_kit": entry}}
+    bindings, technologies = overlay.plan(
+        {"components": [{"id": "interposer"}]}, system, folder=folder)
+    assert bindings == {"interposer": "my_kit"}
+    return technologies["my_kit"]
+
+
+KIT_SHEET, ABSENT = "libs.tech/klayout/tech/carrier.lyp", object()
+
+
+@pytest.mark.parametrize("entry", [
+    ABSENT, None, {}, {"layer_properties": ""}, {"layer_properties": None},
+    {"layer_properties": "${INTERPOSER_PDK_ROOT}/" + KIT_SHEET},
+    {"layer_properties": "kit/" + KIT_SHEET}])
+def test_the_carriers_entry_names_the_packages_layer_sheet(tmp_path, kit, entry):
+    """As an export without a system file does, whatever the system file leaves out."""
+    before = copy.deepcopy(entry)
+    assert _planned(entry, str(tmp_path)) == {
+        "layer_properties": "${INTERPOSER_PDK_ROOT}/" + KIT_SHEET}
+    assert entry is ABSENT or entry == before
+
+
+def test_the_layer_sheet_goes_where_the_writer_puts_it(kit):
+    assert list(_planned({"description": "mine", "dbu": 0.001})) == [
+        "description", "layer_properties", "dbu"]
+
+
+def test_another_layer_sheet_for_the_carrier_refuses(tmp_path, kit):
+    (tmp_path / "other.lyp").write_text("<layer-properties>x</layer-properties>")
+    with pytest.raises(overlay.TechnologyRefused) as refused:
+        _planned({"layer_properties": "other.lyp"}, str(tmp_path))
+    (ident, cause), = refused.value.offenders
+    assert ident == "my_kit"
+    assert cause.startswith("The system file names the layer file %s/other.lyp for its "
+                            "interposer, " % tmp_path)
 
 
 def test_a_duplicated_system_id_refuses(tmp_path):
@@ -416,18 +468,35 @@ def _write_system(tmp_path, edit):
     return str(path)
 
 
+def test_worker_reads_a_relative_sheet_from_the_folder_of_the_system_file(tmp_path):
+    system = _write_system(tmp_path, lambda s: s["technologies"]["intm4tm2"].__setitem__(
+        "layer_properties", "copy.lyp"))
+    shutil.copy(LAYER_SHEET, Path(system).with_name("copy.lyp"))
+    _out, chiplet, run = _worker(tmp_path, system)
+    result = run()
+    assert result.returncode == 0, result.stderr
+    # The exported file is in another folder, so it names the package's.
+    assert yaml.safe_load(Path(chiplet).read_text(encoding="utf-8"))["technologies"][
+        "intm4tm2"]["layer_properties"] == (
+            "${INTERPOSER_PDK_ROOT}/libs.tech/klayout/tech/intm4tm2.lyp")
+
+
 @pytest.mark.parametrize("edit,line", [
     (lambda s: _component(s, "U1").pop("technology"),
      "Technology refused: U1: its System component has no technology"),
     (lambda s: s["technologies"]["intm4tm2"].__setitem__(
-        "layer_properties", "intm4tm2.lyp"),
-     "Technology refused: intm4tm2: layer_properties 'intm4tm2.lyp' is a "
-     "relative path"),
+        "layer_properties", "another.lyp"),
+     "/system/another.lyp for its interposer, and the interposer package "
+     "intm4tm2 ("),
+    (lambda s: s["technologies"]["intm4tm2"].__setitem__(
+        "layer_properties", "${NO_SUCH_ROOT}/intm4tm2.lyp"),
+     "Technology refused: intm4tm2: The system file names the layer file "
+     "${NO_SUCH_ROOT}/intm4tm2.lyp for its interposer, "),
     (lambda s: _carrier(s, "gf180mcu"),
      "Technology refused: interposer: CARRIER_UNSUPPORTED_TECHNOLOGY: the "
      "carrier's technology is 'gf180mcu', but INTERPOSER_PDK_ROOT holds the "
      "package 'intm4tm2'"),
-], ids=["no-technology", "relative-path", "another-carrier"])
+], ids=["no-technology", "no-such-layer-sheet", "unknown-variable", "another-carrier"])
 def test_worker_refusal_writes_nothing(tmp_path, edit, line):
     system = _write_system(tmp_path, edit)
     _out, _chiplet, run = _worker(tmp_path, system)

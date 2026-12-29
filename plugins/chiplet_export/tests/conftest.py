@@ -86,12 +86,15 @@ def write_carrier_package(root, *, ident="intm4tm2",
                           stack="libs.tech/carrier_stack.json"):
     """A schema-valid technology package manifest at ``root``: the carrier
     role, ``ident``, and the member paths ``lyp`` and ``stack`` as given
-    (the member files are the caller's). Returns the manifest."""
+    (the member files are the caller's). Another carrier than IntM4TM2 has to
+    say its adapter: here ``ident``. Returns the manifest."""
+    other = ident != "intm4tm2"
     manifest = Path(root).joinpath("libs.tech", "adk", "technology.json")
     manifest.parent.mkdir(parents=True, exist_ok=True)
     manifest.write_text(json.dumps({
-        "schema": "technology-package", "schema_version": "1.0",
+        "schema": "technology-package", "schema_version": "1.1" if other else "1.0",
         "id": ident, "roles": ["carrier"], "revision": "test",
+        **({"adapters": {"interposer": ident, "interconnect": "my_bumps"}} if other else {}),
         "layer_properties": {"lyp": lyp,
                              "lyt": "libs.tech/klayout/tech/carrier.lyt"},
         "stack": {"path": stack},

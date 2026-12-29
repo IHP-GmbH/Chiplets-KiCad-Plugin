@@ -32,9 +32,8 @@ from ..carrier_profile import FabParamsRefused, method_fab_params
 from ..connection_methods import (
     no_method_refusal, refused_landings, resolve_die_methods)
 from ..layer_map import (
-    PATH_VAR_MARKERS, CarrierPackageRefused, is_other_carrier, read_carrier_package,
+    PATH_VAR_MARKERS, CarrierPackageRefused, read_carrier_package,
 )
-from ..writers.intermediate_chiplet import DEFAULT_INTERPOSER_ADAPTER
 
 # Interconnect axis adapter. Empty = no interconnect axis (behaviour identical
 # to before this axis existed). Deliberately NOT defaulted to a cu-pillar
@@ -248,9 +247,8 @@ class ExportOptions:
     interposer_pdk_root: str = ""
     interconnect_pdk_root: str = ""
     adk_root: str = ""
-    # Explicit adapter override. Empty = read from .chiplet file's
-    # `interposer.adapter` field, with DEFAULT_INTERPOSER_ADAPTER as the
-    # final fallback.
+    # Explicit adapter override for the assembly DRC. Empty = the adapter this
+    # export writes in the .chiplet (carrier_names.resolve).
     interposer_adapter: str = ""
     # The file with the interposer's own distances between dies, for a caller
     # that has read the technology package. Empty = the package in use says
@@ -428,20 +426,6 @@ def adapter_id_rejection(effective_interposer: str,
         except ValueError as exc:
             return str(exc)
     return ""
-
-
-def load_interposer_adapter(chiplet_path: str) -> str:
-    """Return the interposer adapter declared in a ``.chiplet`` YAML file.
-
-    Reads the top-level ``interposer.adapter`` field. Falls back to
-    :data:`DEFAULT_INTERPOSER_ADAPTER` when the file is missing, unreadable,
-    or does not declare the field::
-
-        interposer:
-          adapter: "intm4tm2"
-    """
-    return _read_adapter_from_block(
-        chiplet_path, "interposer", DEFAULT_INTERPOSER_ADAPTER)
 
 
 def load_interconnect_adapter(chiplet_path: str) -> str:
@@ -1991,8 +1975,8 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
     # Check it before output creation, including explicit pin/GDS overrides.
     from ..pad_domains import PadDomainError, validate_export_pad_sources
     from ..layer_map import (
-        CarrierPackageRefused, LayerMap, find_carrier_package, given_pads_refusal,
-        resolve_lyp_path)
+        CarrierPackageRefused, LayerMap, default_lyp, find_carrier_package,
+        given_pads_refusal, resolve_lyp_path)
     from ..carrier_names import NamesRefused, resolve as resolve_names
     from .assembly_rules import AssemblyRulesRefused, assembly_rules_file
     import dataclasses
@@ -2009,11 +1993,9 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
 
     def load_carrier_layer_map():
         nonlocal effective_lyp
-        sheet = options.lyp_override
-        if not sheet and carrier_package() is not None:
-            sheet = carrier_package().layer_sheet()
         effective_lyp = resolve_lyp_path(
-            sheet or None, env=carrier_env(), start=worker_start)
+            options.lyp_override or default_lyp(carrier_package()),
+            env=carrier_env(), start=worker_start)
         return LayerMap(effective_lyp, strict=True)
 
     found_package = []
@@ -2829,19 +2811,18 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
                 except AdkRunnerNotFoundError as exc:
                     _log("Assembly DRC skipped: %s" % exc)
                     adk_runner = ""
-                # The DRC's interposer/interconnect adapters and per-method IXN
-                # scoping come from the .chiplet's declared fields: the canonical
-                # file when this run replaced it; otherwise (emit_chiplet off) the
+                # The DRC's interposer adapter is the one this export writes in the
+                # .chiplet. Its interconnect adapter and per-method IXN scoping
+                # come from the .chiplet's declared fields: the canonical file when
+                # this run replaced it; otherwise (emit_chiplet off) the
                 # intermediate (still in tmpdir, carrying the same adapters and
-                # per-die connections) so the DRC honours the design's real
-                # adapters instead of silently defaulting to intm4tm2. Never an
-                # existing canonical file this run did not write.
+                # per-die connections). Never an existing canonical file this run
+                # did not write.
                 chiplet_for_drc = (
                     chiplet_final if chiplet_ok else chiplet_intermediate
                 )
                 effective_adapter = (
-                    options.interposer_adapter
-                    or load_interposer_adapter(chiplet_for_drc)
+                    options.interposer_adapter or names.adapter
                 )
                 effective_interconnect = (
                     options.interconnect_adapter

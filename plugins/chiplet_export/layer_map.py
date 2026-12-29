@@ -351,6 +351,12 @@ class CarrierPackage(NamedTuple):
         return name
 
 
+def technology_of(package: Optional[CarrierPackage]) -> str:
+    """The technology id of the interposer whose ``package`` is in use. No package means
+    IntM4TM2."""
+    return CARRIER_TECHNOLOGY if package is None else package.id
+
+
 def is_other_carrier(package: Optional[CarrierPackage]) -> bool:
     """Whether ``package`` is of another carrier than IntM4TM2, whose layers, cells and names
     all come from its package. No package means IntM4TM2."""
@@ -435,15 +441,19 @@ def find_carrier_package(*, env=None, start=None) -> Optional[CarrierPackage]:
 
 
 def find_default_lyp(*, env=None, start=None) -> str:
+    """:func:`default_lyp` of :func:`find_carrier_package`."""
+    return default_lyp(find_carrier_package(env=env, start=start))
+
+
+def default_lyp(package: Optional[CarrierPackage]) -> str:
     """Default layer-properties file for the interposer GDS.
 
-    The ``layer_properties.lyp`` member of the carrier package. The file
+    The ``layer_properties.lyp`` member of the carrier ``package``. The file
     belongs to the interposer PDK, not the plugin, so there is no vendored
     copy: when no package resolves, return the unexpanded
     ``${INTERPOSER_PDK_ROOT}`` form of the manifest that names it, which
     :func:`expand_path_vars` then refuses with the variable to set.
     """
-    package = find_carrier_package(env=env, start=start)
     if package is None:
         return "${INTERPOSER_PDK_ROOT}/" + "/".join(PACKAGE_MANIFEST)
     return package.layer_sheet()
