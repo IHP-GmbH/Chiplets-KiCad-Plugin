@@ -12,6 +12,7 @@ import pytest
 
 from chiplet_export.connection_methods import no_method_refusal
 from chiplet_export.pipeline import orchestrator
+from chiplet_export.pipeline.discovery import WorkerPythonNotFoundError
 from chiplet_export.writers.connection_stacks import InterconnectManifestSnapshot
 from chiplet_export.writers.intermediate_chiplet import (
     ChipletFacts, DieFacts, FrameFacts, emit_intermediate_chiplet,
@@ -139,11 +140,12 @@ def test_without_an_interconnect_pdk_the_worker_is_not_asked(tmp_path, monkeypat
     assert outcome[3] == []
 
 
+@pytest.mark.parametrize("no_answer", [
+    orchestrator.ConnectionAvailabilityError("worker exited 1"),
+    WorkerPythonNotFoundError("no Python with klayout")])
 def test_a_worker_that_gives_no_answer_leaves_every_method_in_the_list(
-        tmp_path, monkeypatch):
-    refused(tmp_path, export(
-        tmp_path, monkeypatch,
-        answer=orchestrator.ConnectionAvailabilityError("worker exited 1")),
+        tmp_path, monkeypatch, no_answer):
+    refused(tmp_path, export(tmp_path, monkeypatch, answer=no_answer),
         names("U1, U2") + NO_PADS + SET_IT + OFFER)
 
 
