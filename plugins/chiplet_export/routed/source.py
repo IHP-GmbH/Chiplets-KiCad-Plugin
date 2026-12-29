@@ -229,10 +229,11 @@ class RoutedSource(ExportSource):
 
     # The intermediates the worker reads.
 
-    def write_chiplet(self, path, *, interconnect_manifest, export_report):
+    def write_chiplet(self, path, *, interconnect_manifest, export_report,
+                      die_methods):
         from ..writers.intermediate_chiplet import emit_intermediate_chiplet
         prepared = self.prepared
-        emit_intermediate_chiplet(prepared.facts, path, prepared.stacks)
+        emit_intermediate_chiplet(prepared.facts, path, prepared.stacks, die_methods)
         return True
 
     def write_io_pads_json(self, path, *, export_report):
@@ -257,6 +258,10 @@ class RoutedSource(ExportSource):
 
     def read_die_thicknesses(self):
         return dict(self.prepared.die_thicknesses)
+
+    def list_flip_chip_refs(self):
+        return sorted(die.ref for die in self.prepared.facts.dies
+                      if die.orientation == "flip_chip")
 
     def list_die_refs(self):
         return [device["ref"] for device in self.prepared.document["devices"]]

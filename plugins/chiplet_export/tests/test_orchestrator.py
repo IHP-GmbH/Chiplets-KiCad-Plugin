@@ -1436,7 +1436,8 @@ def _carrier_entries_run(path):
 
 def _install_run_export_fakes(monkeypatch, writer_probe=None,
                               validation_probe=None, chiplet_body=None,
-                              die_connections=None, layout_worker=None):
+                              die_connections=None, layout_worker=None,
+                              flip_chips=()):
     """Install the smallest GUI/worker seam needed to reach assembly DRC.
 
     ``layout_worker``, when given, stands in for the hyp_to_gds subprocess: it
@@ -1445,13 +1446,16 @@ def _install_run_export_fakes(monkeypatch, writer_probe=None,
     """
     seams = {
         "writer_manifests": [],
+        "writer_die_methods": [],
         "validation_manifests": [],
         "runner_envs": [],
     }
     writer = types.ModuleType("chiplet_export.writers.chiplet_writer")
 
-    def write_chiplet(_board, path, interconnect_manifest=None, export_report=None):
+    def write_chiplet(_board, path, interconnect_manifest=None, export_report=None,
+                      die_methods=None):
         seams["writer_manifests"].append(interconnect_manifest)
+        seams["writer_die_methods"].append(die_methods)
         if writer_probe is not None:
             writer_probe(interconnect_manifest)
         Path(path).write_text(
@@ -1470,6 +1474,7 @@ def _install_run_export_fakes(monkeypatch, writer_probe=None,
         die_connections or {})
     writer.read_die_thicknesses = lambda *_a, **_kw: {}
     writer.list_die_refs = lambda *_a, **_kw: []
+    writer.list_flip_chip_refs = lambda *_a, **_kw: list(flip_chips)
     writer._iu_to_um = float
 
     stacks = types.ModuleType("chiplet_export.writers.connection_stacks")

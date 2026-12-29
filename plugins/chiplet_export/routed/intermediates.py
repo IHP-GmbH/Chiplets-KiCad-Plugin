@@ -352,7 +352,8 @@ def write_intermediates(document_path, chiplet_path, io_pads_path, *,
     if not os.path.isdir(pins_dir):
         raise RoutedRefused("the pin list folder %s does not exist" % pins_dir)
 
-    emit_intermediate_chiplet(prepared.facts, chiplet_output, prepared.stacks)
+    emit_intermediate_chiplet(prepared.facts, chiplet_output, prepared.stacks,
+                              prepared.die_connections)
     paths = write_pin_lists(prepared.pin_lists, pins_dir)
     return RoutedIntermediates(
         chiplet=chiplet_output, pin_lists=paths,
