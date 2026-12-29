@@ -33,7 +33,7 @@ that is kept and never rebased, squashed or deleted; never the head of a branch 
 because a record has to name a commit that survives whatever the merge does.
 
 **`vendor/chiplet_format_io/__init__.py`**
-from `reference/python/chiplet_format_io/__init__.py` at commit `14686c1b`,
+from `reference/python/chiplet_format_io/__init__.py` at commit `234afb36`,
 sha256 `5c5d1c7157add27383f52d0cf1b782cce5f33137eeec3928ab3692ef337c07a6`,
 reader release 1.48.0.
 Gated by `tests/test_vendored_copies.py`. `vendor/chiplet_format_io.SOURCE` states the
@@ -122,7 +122,7 @@ line-break and grammar oracle, so that is the frontier it covers.
 | 2026-09-05 | 1.4.0 to 1.5.0 | Additive: `split_top_level_keys` and `TopLevelKeys`. |
 
 **`tests/fixtures/top_level_blocks_cases.json`**
-from `conformance/fixtures/top_level_blocks_cases.json` at commit `14686c1b`,
+from `conformance/fixtures/top_level_blocks_cases.json` at commit `234afb36`,
 sha256 `45c37f47f142d88c63dfd3056a3dceba07afe6f2035d25243b7f87f2c37bccd0`,
 oracle version 5. Its commit is the reader's pin.
 Gated by `tests/test_top_level_block_grammar.py`
@@ -143,7 +143,7 @@ checkout's working tree, so when the oracle moves upstream this repo goes red an
 decide, which is the whole reason the fixture is consumed here instead of transcribed.
 
 **`vendor/package_rules/`**
-Five files of `reference/python/chiplet_format_io`, from chiplet-spec `14686c1b`:
+Five files of `reference/python/chiplet_format_io`, from chiplet-spec `234afb36`:
 `technology_package_manifest.py` (the one opening of `technology.json`, for every tool),
 `technology_package_members.py` (whether the path of a member travels with the package, and
 where it leads), `technology_package_version.py` (the versions of a technology package a tool
