@@ -76,7 +76,8 @@ plugins folder. The whole export was tested, from the command line, in two
 KiCads: the fork of the ADK,
 [KiCad-ADK-MOD](https://github.com/IHP-GmbH/KiCad-ADK-MOD), whose settings
 folder is `9.99`, and the KiCad project's own 10.0.9, whose folder is `10.0`.
-KiCad 9.0.2 cannot open the boards of the ADK. On Linux, with the fork:
+KiCad 9.0.2 cannot read the interposer's board template or the board of the
+reference design. On Linux, with the fork:
 
 ```bash
 ln -s /path/to/Chiplets-KiCad-Plugin/plugins/chiplet_export \
