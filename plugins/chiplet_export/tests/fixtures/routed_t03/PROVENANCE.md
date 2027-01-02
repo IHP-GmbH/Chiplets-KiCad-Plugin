@@ -51,7 +51,7 @@ Outputs, `oracle/` (sha256):
 
 `inputs/routed-geometry.json` and `inputs/routed-io-pads.json` are what the
 interposer-pnr routed geometry writer (commit
-`52e2ce04041fef2e6080c9b882793a937cf7dec6`) wrote from its own copy of this
+`2eb026ae9dcc086b538574a82791fb69d3d9ac6c`) wrote from its own copy of this
 run, `tests/data/routed_geometry_typical_03`, with the arguments its tests use
 (`--layout U1=../../dies/PAD_FRAME_L/layout.gds`, the same for U2,
 `--board-relative-layout`). The io_pads manifest is unchanged, sha256
@@ -72,7 +72,7 @@ The one normalising rule: the absolute folder of `inputs/` at run time becomes
 `<RUN>` in the oracle files. On this run it matched nothing.
 
 The die layouts are in `dies/`, copied from interposer-pnr's
-`tests/data/routed_geometry_typical_03/dies` (commit `dd9d941a0cc42f0562e28930dba6e7e3331004d7`):
+`tests/data/routed_geometry_typical_03/dies` (commit `2eb026ae9dcc086b538574a82791fb69d3d9ac6c`):
 `dies/PAD_FRAME_L/layout.gds` `36aa050b9898a580b7e18cd65d73aaa890e5ef951d5d09b1fb6da313e5863dd4` and `dies/PAD_FRAME_R/layout.gds` `3ba2845013c5475411298a6016db49c6db4c663b0fe25229747e8e44bfb8d3d9`, the
 sha256 the routed geometry binds and `inputs/export.json` records. The board
 names them `../../../../dies/PAD_FRAME_L/layout.gds` and
