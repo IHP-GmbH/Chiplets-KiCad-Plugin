@@ -36,6 +36,7 @@ if str(PLUGIN_ROOT.parent) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT.parent))
 
 from chiplet_export.writers.hyperlynx_writer import (  # noqa: E402
+    board_outlines,
     write_hyperlynx,
 )
 
@@ -66,8 +67,8 @@ def _candidate_boards():
 def _has_closed_outline(board_path):
     """Return True if the board loads and exposes a closed Edge.Cuts.
 
-    The hyperlynx writer (Python and C++) requires this; otherwise
-    GetBoardPolygonOutlines returns False and the exporter aborts.
+    The hyperlynx writer requires this; otherwise board_outlines returns
+    None and the exporter aborts.
     """
     pcbnew = pytest.importorskip(
         "pcbnew", reason="needs pcbnew (KiCad Python)")
@@ -75,7 +76,7 @@ def _has_closed_outline(board_path):
         board = pcbnew.LoadBoard(board_path)
     except Exception:
         return False
-    return bool(board.GetBoardPolygonOutlines(pcbnew.SHAPE_POLY_SET()))
+    return board_outlines(board) is not None
 
 
 @pytest.fixture(scope="module")

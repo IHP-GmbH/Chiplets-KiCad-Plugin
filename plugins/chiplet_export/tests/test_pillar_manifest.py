@@ -237,7 +237,7 @@ def test_positions_match_drawn_instances(tmp_path, monkeypatch):
     assert methods["U2"] == ("vendorx_microbump", 40)
 
 
-def test_auto_resolved_bump_recorded_at_moved_position(tmp_path, monkeypatch):
+def test_auto_resolved_bump_recorded_at_moved_position(tmp_path, monkeypatch, capsys):
     """Two U1 pads 60 um apart violate the opt1 separation (75 um):
     auto-resolve pushes them to +-37.5 um around the midpoint. The manifest
     must carry the moved (as-drawn) centers and flag them."""
@@ -258,6 +258,75 @@ def test_auto_resolved_bump_recorded_at_moved_position(tmp_path, monkeypatch):
     # so consumers can bound the expected deviation, not just excuse it.
     for p in m["pillars"]:
         assert p["auto_resolve_shift_um"] == pytest.approx(7.5, abs=1e-6)
+    # The person reads which pads they are, not only how many.
+    assert ("Warning: U1: 2 pillar(s) were drawn beside their pads, to keep the "
+            "smallest distance between pillars: p0 by 7.500 um, p1 by 7.500 um. "
+            "The pillar record holds the places as drawn.\n"
+            ) in capsys.readouterr().err
+
+
+def test_a_pillar_put_on_the_grid_is_reported(tmp_path, monkeypatch, capsys):
+    """One pad 1 nm and 2 nm off the 5 nm grid, its neighbour on it."""
+    out = _convert(
+        tmp_path, monkeypatch,
+        {"U1": _write_pins(tmp_path, "U1", [(-100.001, 0.002), (100.0, 0.0)])},
+        name="offgrid", connection_type="cupillar_opt1")
+
+    said = capsys.readouterr()
+    assert ("  U1: 1 pillar(s) were off the 5 nm manufacturing grid and were "
+            "moved onto it, by at most 0.0022 um\n") in said.out
+    assert "beside their pads" not in said.err
+    assert sorted((p["x_um"], p["y_um"]) for p in _manifest(out)["pillars"]
+                  ) == _drawn_centers(out, "U1") == [(100.0, 500.0), (300.0, 500.0)]
+
+
+def test_nothing_is_said_of_pillars_at_their_pads(tmp_path, monkeypatch, capsys):
+    _convert(tmp_path, monkeypatch,
+             {"U1": _write_pins(tmp_path, "U1", [(-100.0, 0.0), (100.0, 0.0)])},
+             name="still", connection_type="cupillar_opt1")
+
+    said = capsys.readouterr()
+    assert "beside their pads" not in said.err
+    assert "pillar(s) were off" not in said.out
+
+
+def test_a_moved_solder_bump_is_called_a_solder_bump(tmp_path, monkeypatch, capsys):
+    out = _convert(
+        tmp_path, monkeypatch,
+        {"U1": _write_pins(tmp_path, "U1", [(-30.0, 0.0), (30.0, 0.0)])},
+        name="solder", connection_type="sbump_sac305")
+    assert all(p["moved_by_auto_resolve"] for p in _manifest(out)["pillars"])
+    said = capsys.readouterr().err
+    assert "Warning: U1: 2 solder bump(s) were drawn beside their pads" in said
+    assert "smallest distance between solder bumps: " in said
+
+
+def test_a_pillar_moved_by_ten_nanometres_is_named(tmp_path, monkeypatch, capsys):
+    """Pads 74.98 um apart, 0.02 um under the separation: each pillar is
+    drawn 0.01 um from its pad, two steps of the manufacturing grid."""
+    out = _convert(
+        tmp_path, monkeypatch,
+        {"U1": _write_pins(tmp_path, "U1", [(-37.49, 0.0), (37.49, 0.0)])},
+        name="barely", connection_type="cupillar_opt1")
+    for p in _manifest(out)["pillars"]:
+        assert p["moved_by_auto_resolve"] is True
+        assert p["auto_resolve_shift_um"] == pytest.approx(0.01, abs=1e-6)
+    assert "U1: 2 pillar(s) were drawn beside their pads" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("pitch_um, method", [
+    (126.6, "sbump_sac305"), (76.6, "cupillar_opt2"), (71.6, "cupillar_opt1")])
+def test_each_move_that_is_drawn_is_recorded(tmp_path, monkeypatch, pitch_um, method):
+    """Three pads in a row, too close. The outer two are pushed out, and the
+    middle one can stay some 3 nm off its pad, which the grid turns into 5."""
+    pads = [(-pitch_um, 0.0), (0.0, 0.0), (pitch_um, 0.0)]
+    out = _convert(tmp_path, monkeypatch, {"U1": _write_pins(tmp_path, "U1", pads)},
+                   name="row", connection_type=method)
+    pillars = sorted(_manifest(out)["pillars"], key=lambda p: p["x_um"])
+    for pillar, (x, _) in zip(pillars, pads):
+        off = abs(pillar["x_um"] - (200.0 + x))
+        assert pillar["moved_by_auto_resolve"] is (off > 1e-6)
+        assert pillar.get("auto_resolve_shift_um", 0.0) == pytest.approx(off, abs=1e-6)
 
 
 # ---------------------------------------------------------------------------

@@ -47,6 +47,11 @@ class InterconnectManifestSnapshot:
             return {}
         return self.manifest["methods"]
 
+    @property
+    def path(self) -> str:
+        """The file the document was read from."""
+        return str(Path(self.root, "manifest", "interconnect_methods.json"))
+
 
 def _snapshot_data(manifest):
     """Return ``(is_snapshot, data)`` without changing legacy ``None``."""

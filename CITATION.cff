@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 IHP Open ADK Authors
+cff-version: 1.2.0
+message: If you use this software, please cite it as below.
+type: software
+title: Chiplets-KiCad-Plugin
+abstract: "KiCad plugins for the IHP Open ADK: they turn an assembly board into its .chiplet description, the interposer and assembly GDS and the assembly DRC report."
+authors:
+  - family-names: Montanares
+    given-names: Mauricio
+    affiliation: "IHP - Leibniz-Institut für innovative Mikroelektronik, Frankfurt (Oder), Germany"
+  - family-names: Sethu
+    given-names: Yegappan
+    affiliation: "IHP - Leibniz-Institut für innovative Mikroelektronik, Frankfurt (Oder), Germany"
+  - family-names: Yazici
+    given-names: Melik
+    affiliation: "IHP - Leibniz-Institut für innovative Mikroelektronik, Frankfurt (Oder), Germany"
+  - family-names: Vater
+    given-names: Frank
+    affiliation: "IHP - Leibniz-Institut für innovative Mikroelektronik, Frankfurt (Oder), Germany"
+  - family-names: Scholz
+    given-names: Rene
+    affiliation: "IHP - Leibniz-Institut für innovative Mikroelektronik, Frankfurt (Oder), Germany"
+  - family-names: Ibne Jamal
+    given-names: Farabi
+    affiliation: "IHP - Leibniz-Institut für innovative Mikroelektronik, Frankfurt (Oder), Germany"
+  - family-names: Queupumil
+    given-names: Gustavo
+    affiliation: "Universidad de La Frontera, Chile"
+repository-code: "https://github.com/IHP-GmbH/Chiplets-KiCad-Plugin"
+license: GPL-3.0-or-later
+version: "0.16.0"
+date-released: "2027-01-02"

@@ -70,11 +70,14 @@ class RoutedGeometryParser:
         self.device_origins_um: Dict[str, Tuple[float, float]] = {}
         #: {the planner's name of a net, as the I/O pads give it: the board's}.
         self.board_net_names: Dict[str, str] = {}
+        #: The bumps file the document was written from.
+        self.bumps_sha256: str = ""
 
     def parse(self) -> None:
         on_warn = lambda note: print(f"Warning: {note}", file=sys.stderr)  # noqa: E731
         doc = _routed_document.read_document(self.hyp_path, on_warn=on_warn)
         files = _routed_document.bound_files(doc, self.hyp_path)
+        self.bumps_sha256 = doc["inputs"]["bumps"]["sha256"]
         m = self.UM_TO_M
         metals = _routed_document.stack_metals(doc)
         self.stackup_layers = list(reversed(metals))

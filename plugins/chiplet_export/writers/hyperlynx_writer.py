@@ -28,6 +28,8 @@ import sys
 
 import pcbnew
 
+from . import board_stackup
+
 
 # C++ PAD_SHAPE enum -> Hyperlynx shape id (line 159-187 in
 # export_hyperlynx.cpp).  Anything not in this map falls back to
@@ -67,6 +69,18 @@ def _sanitize_hyp_token(value):
         .replace("\r", " ")
         .replace("\t", " ")
     )
+
+
+def board_outlines(board):
+    """The board's outline, or None when it is not closed."""
+    outlines = pcbnew.SHAPE_POLY_SET()
+    try:
+        closed = board.GetBoardPolygonOutlines(outlines)
+    except TypeError:
+        # KiCad 10 wants to be told whether to make up an outline from what is
+        # on the board when the drawn one is open.
+        closed = board.GetBoardPolygonOutlines(outlines, False)
+    return outlines if closed else None
 
 
 class _PadStack:
@@ -220,9 +234,9 @@ class _HyperlynxExporter:
         return True
 
     def _write_board_info(self):
-        outlines = pcbnew.SHAPE_POLY_SET()
         self._print(0, '{BOARD "%s"\n' % self.board.GetFileName())
-        if not self.board.GetBoardPolygonOutlines(outlines):
+        outlines = board_outlines(self.board)
+        if outlines is None:
             sys.stderr.write(
                 "Error: Board outline is malformed. Run DRC for a "
                 "full analysis.\n"
@@ -247,49 +261,33 @@ class _HyperlynxExporter:
         return True
 
     def _write_stackup_info(self):
-        stackup = self.board.GetDesignSettings().GetStackupDescriptor()
         self._print(0, "{STACKUP\n")
         layer_name = ""  # last copper layer name; dielectrics inherit it
-        for item in stackup.GetList():
-            t = item.GetType()
-            if t == pcbnew.BS_ITEM_TYPE_COPPER:
-                layer_name = self.board.GetLayerName(item.GetBrdLayerId())
+        for layer in board_stackup.of_board(self.board):
+            if layer.copper is not None:
+                layer_name = layer.copper
                 plating_thickness = 0
                 resistivity = 1.724e-8  # Good for copper
                 self._print(
                     1,
                     '(SIGNAL T=%g P=%g C=%g L="%.20s" M=COPPER)\n' % (
-                        _iu_to_hyp(item.GetThickness(0)),
+                        _iu_to_hyp(layer.sheets[0].thickness),
                         _iu_to_hyp(plating_thickness),
                         resistivity,
                         layer_name,
                     ),
                 )
-            elif t == pcbnew.BS_ITEM_TYPE_DIELECTRIC:
-                count = item.GetSublayersCount()
-                if count < 2:
-                    self._print(
-                        1,
-                        '(DIELECTRIC T=%g C=%g L="DE_%.17s" M="%.20s")\n' % (
-                            _iu_to_hyp(item.GetThickness(0)),
-                            item.GetEpsilonR(0),
-                            layer_name,
-                            item.GetMaterial(0),
-                        ),
-                    )
-                else:
-                    for idx in range(count):
-                        self._print(
-                            1,
-                            '(DIELECTRIC T=%g C=%g L="DE%d_%.16s" '
-                            'M="%.20s")\n' % (
-                                _iu_to_hyp(item.GetThickness(idx)),
-                                item.GetEpsilonR(idx),
-                                idx,
-                                layer_name,
-                                item.GetMaterial(idx),
-                            ),
-                        )
+                continue
+            for idx, sheet in enumerate(layer.sheets):
+                name = ("DE_%.17s" % layer_name if len(layer.sheets) < 2
+                        else "DE%d_%.16s" % (idx, layer_name))
+                self._print(
+                    1,
+                    '(DIELECTRIC T=%g C=%g L="%s" M="%.20s")\n' % (
+                        _iu_to_hyp(sheet.thickness), sheet.epsilon_r, name,
+                        sheet.material,
+                    ),
+                )
         self._print(0, "}\n\n")
         return True
 

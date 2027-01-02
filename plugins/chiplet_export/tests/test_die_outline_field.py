@@ -21,6 +21,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1].parent))
 
+from .conftest import settings_with_stackup  # noqa: E402
 from .test_carrier_layer_mapping import methods_for, write_lyp  # noqa: E402
 from .test_orchestrator import (  # noqa: E402
     _STAGED_CHIPLET, _install_run_export_fakes, _install_staged_finalize_fakes,
@@ -136,6 +137,9 @@ class _Settings(_Strict):
 
     def GetBoardThickness(self):
         return 400_000
+
+    def GetStackupDescriptor(self):
+        return settings_with_stackup().GetStackupDescriptor()
 
 
 class _Board(_Strict):
@@ -736,6 +740,7 @@ def test_the_argv_carries_the_preflights_map_and_exempt_list(
     board = SimpleNamespace(
         Footprints=lambda: [marked, _die("U2", "206/0")],
         GetLayerName=Mock(return_value="TopMetal2"),
+        GetDesignSettings=settings_with_stackup,
         GetFileName=lambda: "/project/design.kicad_pcb")
     options = ExportOptions(
         output_dir=str(tmp_path / "out"), emit_chiplet=False,

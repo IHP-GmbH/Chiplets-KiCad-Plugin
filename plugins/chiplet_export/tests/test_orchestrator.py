@@ -53,7 +53,8 @@ from chiplet_export.writers.connection_stacks import (  # noqa: E402
 )
 import chiplet_export.writers.connection_stacks as connection_stacks  # noqa: E402
 
-from .conftest import sibling_workspace, write_carrier_package  # noqa: E402
+from .conftest import (  # noqa: E402
+    settings_with_stackup, sibling_workspace, write_carrier_package)
 
 # Sibling-dependent tests: the walk and the manifest listing assert against
 # real ecosystem checkouts on disk. On a lone checkout (e.g. a bare CI
@@ -1430,7 +1431,8 @@ def _carrier_entries_run(path):
 
 def _install_run_export_fakes(monkeypatch, writer_probe=None,
                               validation_probe=None, chiplet_body=None,
-                              die_connections=None, layout_worker=None):
+                              die_connections=None, layout_worker=None,
+                              flip_chips=()):
     """Install the smallest GUI/worker seam needed to reach assembly DRC.
 
     ``layout_worker``, when given, stands in for the hyp_to_gds subprocess: it
@@ -1439,13 +1441,16 @@ def _install_run_export_fakes(monkeypatch, writer_probe=None,
     """
     seams = {
         "writer_manifests": [],
+        "writer_die_methods": [],
         "validation_manifests": [],
         "runner_envs": [],
     }
     writer = types.ModuleType("chiplet_export.writers.chiplet_writer")
 
-    def write_chiplet(_board, path, interconnect_manifest=None, export_report=None):
+    def write_chiplet(_board, path, interconnect_manifest=None, export_report=None,
+                      die_methods=None):
         seams["writer_manifests"].append(interconnect_manifest)
+        seams["writer_die_methods"].append(die_methods)
         if writer_probe is not None:
             writer_probe(interconnect_manifest)
         Path(path).write_text(
@@ -1464,6 +1469,7 @@ def _install_run_export_fakes(monkeypatch, writer_probe=None,
         die_connections or {})
     writer.read_die_thicknesses = lambda *_a, **_kw: {}
     writer.list_die_refs = lambda *_a, **_kw: []
+    writer.list_flip_chip_refs = lambda *_a, **_kw: list(flip_chips)
     writer._iu_to_um = float
 
     stacks = types.ModuleType("chiplet_export.writers.connection_stacks")
@@ -1533,6 +1539,9 @@ class _RunExportBoard:
 
     def Footprints(self):
         return []
+
+    def GetDesignSettings(self):
+        return settings_with_stackup()
 
 
 def _drc_options(tmp_path):
@@ -1904,6 +1913,36 @@ def test_the_via_check_report_is_filed_and_listed(tmp_path, monkeypatch):
     assert not (tmp_path / "out" / "layout" / "demo_via_check.json").exists()
     manifest = (tmp_path / "out" / "MANIFEST.md").read_text(encoding="utf-8")
     assert "- [x] `reports/demo_via_check.json`" in manifest
+
+
+@pytest.mark.parametrize("written", [True, False])
+def test_the_net_names_report_is_filed_and_listed_when_there_is_one(
+        tmp_path, monkeypatch, written):
+    layout = _layout_worker()
+    # What an earlier export left there is not this one's.
+    earlier = tmp_path / "out" / "reports"
+    earlier.mkdir(parents=True)
+    (earlier / "demo_net_names.json").write_text("earlier", encoding="utf-8")
+
+    def worker(command):
+        if written:
+            (tmp_path / "out" / "layout" / "demo_net_names.json").write_text(
+                "{}", encoding="utf-8")
+        return layout(command)
+
+    outputs_manifest = orchestrator._write_outputs_manifest
+    _install_staged_finalize_fakes(monkeypatch, layout_worker=worker)
+    monkeypatch.setattr(orchestrator, "_write_outputs_manifest",
+                        outputs_manifest)
+    result = orchestrator.run_export(
+        _RunExportBoard(), _staged_finalize_options(tmp_path), "/unused/plugin")
+    assert not result.error
+    report = tmp_path / "out" / "reports" / "demo_net_names.json"
+    assert result.net_names_path == (str(report) if written else "")
+    assert report.exists() is written
+    manifest = (tmp_path / "out" / "MANIFEST.md").read_text(encoding="utf-8")
+    assert ("- [x] `reports/demo_net_names.json`" in manifest) is written
+    assert ("net_names" in manifest) is written
 
 
 def _run_with_board_file(tmp_path, monkeypatch, compare, board=None):

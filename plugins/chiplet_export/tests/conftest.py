@@ -289,3 +289,9 @@ def check_spec_carries(commit, upstream, *, sha256):
     assert recorded is not None and hashlib.sha256(recorded).hexdigest() == sha256, (
         "chiplet-spec %s:%s does not hash to the copy's sha256: SOURCE records "
         "the wrong commit, or the copy came from somewhere else." % (commit, upstream))
+
+
+def settings_with_stackup():
+    """A board's design settings, from a KiCad that gives the layer stack."""
+    return types.SimpleNamespace(
+        GetStackupDescriptor=lambda: types.SimpleNamespace(GetList=list))

@@ -118,7 +118,9 @@ def _build_parser():
     )
     parser.add_argument(
         "--connection", default="",
-        help="Connection stack (e.g. cupillar_opt1/2/3). A cupillar stack "
+        help="Connection stack (e.g. cupillar_opt1/2/3) for every die whose "
+             "CONNECTION field is empty; a flip-chip die with neither is "
+             "refused. A cupillar stack "
              "or a solder bump auto-generates its landings from the die pads. "
              "A method whose "
              "landing the worker cannot draw (connection_methods.py) is "
@@ -184,6 +186,11 @@ def _build_parser():
         help="the cells that device-geometry wrote with --cells-out; they are "
              "placed as they are",
     )
+    parser.add_argument(
+        "--bumps", default="", metavar="FILE",
+        help="the bumps file of the run, which the routed geometry binds; "
+             "needed when a carrier device has a terminal on a net",
+    )
     return parser
 
 
@@ -196,7 +203,8 @@ def _check_routed_args(parser, args):
         stray = [flag for flag, value in (
             ("--name", args.name), ("--io-pads", args.io_pads),
             ("--carrier-devices", args.carrier_devices),
-            ("--carrier-cells", args.carrier_cells)) if value]
+            ("--carrier-cells", args.carrier_cells),
+            ("--bumps", args.bumps)) if value]
         if stray:
             parser.error("%s only with %s" % (" and ".join(stray), ROUTED_FLAG))
         return
@@ -292,7 +300,8 @@ def _main_routed(args):
     for label, path in (("die layouts sidecar", args.die_layouts),
                         ("export report", args.export_report),
                         ("carrier devices record", args.carrier_devices),
-                        ("carrier cells file", args.carrier_cells)):
+                        ("carrier cells file", args.carrier_cells),
+                        ("bumps file", args.bumps)):
         if path:
             code = _missing(label, path)
             if code is not None:
@@ -337,6 +346,7 @@ def _export(source, args, output_dir):
                               if args.carrier_devices else ""),
         carrier_cells_gds=(str(Path(args.carrier_cells).absolute())
                            if args.carrier_cells else ""),
+        bumps_json=str(Path(args.bumps).absolute()) if args.bumps else "",
     )
 
     def on_log(line):

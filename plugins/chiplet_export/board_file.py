@@ -9,6 +9,9 @@ writes both into the file, so only the file as it was tells.
 
 Zones are left out: KiCad does not change their net on loading.
 
+In KiCad 10 the layer stack is read from the file too
+(writers/board_stackup.py).
+
 Only loaded_pieces needs pcbnew.
 """
 
@@ -28,6 +31,9 @@ _ESCAPES = {"n": "\n", "r": "\r", '"': '"', "\\": "\\"}
 _KINDS = {"segment": ("track", "start"), "arc": ("track", "start"),
           "via": ("via", "at")}
 _MARKS = {"blind", "buried", "micro"}
+#: What is read of a sheet in the layer stack; a thickness in nm.
+_SHEET_VALUES = {"thickness": lambda mm: round(float(mm) * 1e6),
+                 "epsilon_r": float, "material": str}
 #: Older files write a net name with a bar over it in another way than KiCad
 #: holds it, so their names cannot be compared.
 _OLDEST_VERSION = 20210606
@@ -37,7 +43,8 @@ _NETS_BY_NAME_VERSION = 20251028
 
 
 class BoardFileRefused(Exception):
-    """The loaded board is not what the board file says."""
+    """The loaded board is not what the board file says, or the file cannot
+    give what this KiCad does not."""
 
 
 class BoardFileUnread(Exception):
@@ -218,6 +225,50 @@ def read(path) -> BoardFile:
             InvalidOperation) as exc:
         raise BoardFileUnread(str(exc)) from exc
     return BoardFile(tuple(sorted(copper, key=_copper_order)), tuple(pieces))
+
+
+def stackup_file(board) -> str:
+    """The file the layer stack of a ``pcbnew.BOARD`` has to be read from, ""
+    when KiCad gives the stack itself. KiCad 10 hands Python an object without
+    methods."""
+    if hasattr(board.GetDesignSettings().GetStackupDescriptor(), "GetList"):
+        return ""
+    path = board.GetFileName() or ""
+    if not os.path.isfile(path):
+        raise BoardFileRefused(
+            "This KiCad gives the layer stack only in the board file, and "
+            "this board has not been saved yet. Save it and export again.\n"
+            + LAST_LINE)
+    return path
+
+
+def read_stackup(path) -> List[Tuple[str, List[dict]]]:
+    """The layers of the physical stackup in a .kicad_pcb, top to bottom: each
+    one's name, and for each of its sheets the values the file states, by the
+    names it has for them. Empty when the file has no stackup."""
+    try:
+        with open(path, encoding="utf-8") as stream:
+            for item in _items(stream.read()):
+                if item[:1] == ["setup"]:
+                    return [(entry[1], _sheets(entry[2:]))
+                            for entry in _field(item, "stackup")
+                            if entry[:1] == ["layer"]]
+    except (BoardFileUnread, OSError, ValueError, IndexError, TypeError,
+            OverflowError) as exc:
+        raise BoardFileRefused(
+            "The layer stack in the board file cannot be read: %s\n%s"
+            % (exc, LAST_LINE)) from exc
+    return []
+
+
+def _sheets(entries) -> List[dict]:
+    sheets = [{}]
+    for entry in entries:
+        if entry == "addsublayer":
+            sheets.append({})
+        elif entry[0] in _SHEET_VALUES:
+            sheets[-1][entry[0]] = _SHEET_VALUES[entry[0]](entry[1])
+    return sheets
 
 
 def loaded_pieces(board) -> List[Piece]:

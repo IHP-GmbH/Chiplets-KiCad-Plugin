@@ -11,7 +11,7 @@ import hashlib
 import json
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
-from typing import Any, List, NamedTuple, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 try:
     from . import carrier_devices, layer_map
@@ -59,9 +59,11 @@ class RecordRefused(ValueError):
 
 class Drawing(NamedTuple):
     """The drawn cells as a KLayout layout, and of each device the id, the
-    name of its cell and the KLayout transformation that places it."""
+    name of its cell and the KLayout transformation that places it; and
+    {device: {terminal: (metal, its shapes where the device is placed)}}."""
     layout: Any
     placed: List[Tuple[str, str, Any]]
+    terminals: Dict[str, Dict[str, Tuple[str, Any]]]
 
 
 def not_given(design, design_path) -> Optional[str]:
@@ -105,7 +107,9 @@ def read(record_path, gds_path, design, design_path, package) -> Optional[Drawin
         if cell is None or _extent(cell) != device["extent_dbu"]:
             raise unreadable("the device %s has no usable cell" % device["id"])
         placed.append((device["id"], name, _placement(device, record["grid_dbu"])))
-    return Drawing(layout, placed)
+    terminals = {device["id"]: _terminals(device, turn)
+                 for device, (_, _, turn) in zip(devices, placed)}
+    return Drawing(layout, placed, terminals)
 
 
 def _sha256(path):
@@ -232,6 +236,26 @@ def _extent(cell):
     for index in cell.layout().layer_indexes():
         box += db.Region(cell.begin_shapes_rec(index)).bbox()
     return [box.left, box.bottom, box.right, box.top]
+
+
+def _outlines(polygons):
+    return isinstance(polygons, list) and all(
+        isinstance(polygon, list) and len(polygon) > 2
+        and all(_whole(point, 2) for point in polygon) for polygon in polygons)
+
+
+def _terminals(device, turn):
+    """The terminals of a device, turned and moved with it. One the record
+    states in no usable form is left out; who needs it refuses."""
+    import klayout.db as db
+    found = {}
+    for name, drawn in _mapping(device.get("terminals")).items():
+        layer, polygons = (_mapping(drawn).get(key) for key in ("layer", "polygons_dbu"))
+        if isinstance(layer, str) and polygons and _outlines(polygons):
+            region = db.Region([db.Polygon([db.Point(*point) for point in polygon])
+                                for polygon in polygons])
+            found[name] = layer, region.transformed(turn)
+    return found
 
 
 def _plain(value):

@@ -29,15 +29,51 @@ def resolve_die_methods(die_refs, die_connections, default_method):
     """``{ref: method}`` for the dies that use a method.
 
     A die's own entry wins, else the assembly-wide default; a die whose entry
-    or default is empty uses none and is left out. The worker's pad loop and
+    or default is empty or blank uses none and is left out. The worker's pad loop and
     every check made before it resolve dies with this.
     """
     resolved = {}
     for ref in die_refs:
         method = (die_connections or {}).get(ref, default_method)
-        if method:
+        if method and method.strip():
             resolved[ref] = method
     return resolved
+
+
+def no_method_refusal(refs, interconnect, availability, *, cupillar_gds=False):
+    """Why an export of the flip-chip dies ``refs`` is refused, and what to do.
+
+    ``interconnect`` is the run's InterconnectManifestSnapshot;
+    ``availability`` the worker's report on its methods, whose refused ones
+    are not offered. When it refuses every one, its reason is shown, because
+    the cause can be a missing interposer PDK and no fault of the methods.
+    ``cupillar_gds``: the pads come from a given layout, so what is missing
+    is the name in the .chiplet.
+    """
+    text = "No interconnect method for these flip-chip dies: %s. %s " % (
+        ", ".join(refs),
+        "The .chiplet cannot name how they are attached." if cupillar_gds
+        else "The export would draw no pads under them.")
+    text += ("Set the CONNECTION field of each die, or choose one method for "
+             "all dies (Connection stack in the dialog, --connection on the "
+             "command line). ")
+    if interconnect.manifest is None:
+        return text + ("The interconnect PDK was not found, so its methods "
+                       "cannot be listed; set INTERCONNECT_PDK_ROOT.")
+    default = interconnect.manifest.get("default_method")
+    declared = sorted(interconnect.methods,
+                      key=lambda method: method != default)
+    if not declared:
+        return text + "The interconnect PDK (%s) declares no method." % (
+            interconnect.path)
+    offered = [method for method in declared if not availability.get(method)]
+    if not offered:
+        return text + ("The interconnect PDK (%s) offers no method whose pads "
+                       "can be drawn now. %s"
+                       % (interconnect.path, availability[declared[0]]))
+    return text + "The interconnect PDK offers: %s." % ", ".join(
+        method + (" (its default)" if method == default else "")
+        for method in offered)
 
 
 def refused_landings(availability, die_methods):
@@ -89,7 +125,8 @@ def main(argv=None):
         description=__doc__.splitlines()[0],
         epilog="INTERCONNECT_PDK_ROOT and INTERPOSER_PDK_ROOT select the PDKs, "
                "as for hyp_to_gds.py. Exit 0 with the report on stdout; 5 or 6 "
-               "when the interconnect manifest is present but unusable.")
+               "when the interconnect manifest is present but unusable, 5 also "
+               "when the interposer PDK is.")
     parser.parse_args(argv)
     # Imported here, not at module level: hyp_to_gds exits without klayout,
     # and --help must work without it.

@@ -29,7 +29,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
 from ..carrier_profile import FabParamsRefused, method_fab_params
-from ..connection_methods import refused_landings, resolve_die_methods
+from ..connection_methods import (
+    no_method_refusal, refused_landings, resolve_die_methods)
 from ..layer_map import (
     PATH_VAR_MARKERS, CarrierPackageRefused, read_carrier_package,
 )
@@ -239,6 +240,9 @@ class ExportOptions:
     # device-geometry, for the carrier devices of system_chiplet. Both or none.
     carrier_devices_json: str = ""
     carrier_cells_gds: str = ""
+    # The routed path only: the bumps file the routed geometry binds. Needed
+    # when a carrier device has a terminal on a net.
+    bumps_json: str = ""
     cupillar_gds: str = ""             # non-empty = pre-generated GDS override
     worker_python_override: str = ""   # empty = use discovery chain
     # Assembly DRC against the ADK deck. Runs after hyp_to_gds when a
@@ -301,6 +305,7 @@ class ExportResult:
     complete_gds_path: str = ""
     cupillar_drc_path: str = ""
     via_check_path: str = ""
+    net_names_path: str = ""
     # Metal-fill read-back. The density report (per-metal coverage/state) lands
     # under reports/; the coarse coverage map (for the KiCad read-back layer)
     # stays next to the interposer GDS under layout/. Both empty when fill was
@@ -1166,6 +1171,28 @@ def query_connection_availability(worker_py: str, plugin_dir: str,
             "%s printed %s" % (shown, exc)) from exc
 
 
+def _refuse_unnamed_dies(refs, interconnect_manifest, ask_availability, *,
+                         cupillar_gds, cancel_event) -> "ExportResult":
+    """The refusal of the flip-chip dies ``refs``, which name no method.
+
+    It offers the methods the worker can draw. A pre-generated ``cupillar_gds``
+    needs no pads drawn, and a worker that gives no answer refuses none: then
+    every method the PDK declares is in the list."""
+    from .discovery import WorkerPythonNotFoundError
+
+    availability = {}
+    if interconnect_manifest.manifest is not None and not cupillar_gds:
+        try:
+            availability, _query = ask_availability()
+        except (ConnectionAvailabilityError, WorkerPythonNotFoundError):
+            pass
+    if cancel_event is not None and cancel_event.is_set():
+        return ExportResult(cancelled=True)
+    return ExportResult(error=no_method_refusal(
+        refs, interconnect_manifest, availability,
+        cupillar_gds=cupillar_gds))
+
+
 #: The worker command that lists an assembly's carrier device components.
 CARRIER_ENTRIES_SCRIPT = "carrier_entries.py"
 CARRIER_ENTRIES_TIMEOUT_SECONDS = 60
@@ -1401,6 +1428,9 @@ def build_cli_args(hyp_to_gds_path: str,
     if options.carrier_devices_json:
         args += ["--carrier-devices", options.carrier_devices_json,
                  "--carrier-cells", options.carrier_cells_gds]
+
+    if options.bumps_json:
+        args += ["--bumps", options.bumps_json]
 
     if options.connection_type:
         args += ["--connection-type", options.connection_type]
@@ -1755,6 +1785,10 @@ def _write_outputs_manifest(output_dir, board_name, content_guard_note="", *,
          "present when metal fill is inserted)"),
     ]
 
+    names = "reports/%s_net_names.json" % board_name
+    if present(names):
+        reports.append((names, "net names written into the layout, counted per metal"))
+
     def section(items):
         return ["- [%s] `%s` - %s"
                 % ("x" if present(rel) else " ", rel, role)
@@ -1936,6 +1970,13 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
                 or _discovery.find_worker_python(plugin_dir, board=discovery_board))
         return found_worker[0]
 
+    def connection_availability():
+        """What the worker says of the methods of this run's interconnect PDK."""
+        return query_connection_availability(
+            worker_python(), plugin_dir, dataclasses.replace(
+                options, interconnect_pdk_root=interconnect_manifest.root),
+            cancel_event=cancel_event)
+
     try:
         source.preflight(interconnect_manifest, worker_python=worker_python,
                          cancel_event=cancel_event)
@@ -2056,6 +2097,20 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
             error="A text variable of the board cannot be used: %s\n"
                   "Correct the variable in the board, then export again." % exc)
 
+    # A flip-chip die nobody named a method for would get no pads, and the
+    # .chiplet could not say how it is attached.
+    flip_chips = source.list_flip_chip_refs()
+    die_methods = resolve_die_methods(flip_chips, effective_die_conns,
+                                      options.connection_type)
+    unnamed = sorted(set(flip_chips) - set(die_methods))
+    if unnamed:
+        if die_conns_read_error is not None:
+            return ExportResult(error="Cannot read the CONNECTION fields of "
+                                      "the dies: %s" % die_conns_read_error)
+        return _refuse_unnamed_dies(
+            unnamed, interconnect_manifest, connection_availability,
+            cupillar_gds=bool(options.cupillar_gds), cancel_event=cancel_event)
+
     try:
         Path(options.output_dir).mkdir(parents=True, exist_ok=True)
         # The worker (KLayout layout.write + the boundaries sidecar) does not
@@ -2144,6 +2199,8 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
             _log(source_line)
         if source.file_check.warning:
             _log(source.file_check.warning)
+        if source.stackup_note:
+            _log(source.stackup_note)
         # The worker composes from a .hyp the source writes, or, for a source
         # that writes none, from its routed-geometry document.
         hyp_path = ""
@@ -2170,6 +2227,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
                 chiplet_intermediate,
                 interconnect_manifest=interconnect_manifest,
                 export_report=export_report,
+                die_methods=die_methods,
             )
         except Exception as exc:
             return _stopped_while_writing(
@@ -2350,11 +2408,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
         refused = []
         if landing_methods:
             try:
-                availability, query = query_connection_availability(
-                    worker_py, plugin_dir, dataclasses.replace(
-                        options,
-                        interconnect_pdk_root=interconnect_manifest.root),
-                    cancel_event=cancel_event)
+                availability, query = connection_availability()
             except ConnectionAvailabilityError as exc:
                 if cancel_event is not None and cancel_event.is_set():
                     _log("Cancelled during the connection methods check.")
@@ -2685,6 +2739,13 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
         # against the other nets, and what could not be judged.
         via_check_report = into_reports("%s_via_check.json" % board_name,
                                         "via check")
+        net_names_report = into_reports("%s_net_names.json" % board_name,
+                                        "net names")
+        if not net_names_report:
+            # An earlier export of the same folder may have left one, which
+            # says nothing about this layout.
+            Path(options.output_dir, "reports", "%s_net_names.json"
+                 % board_name).unlink(missing_ok=True)
 
         # Metal-fill read-back sidecars (written by the worker next to the
         # interposer GDS under layout/). The density report is a verdict, so it
@@ -2890,6 +2951,7 @@ def _run_export(source, options, plugin_dir, on_log, cancel_event):
             ),
             cupillar_drc_path=drc_report,
             via_check_path=via_check_report,
+            net_names_path=net_names_report,
             fill_density_report_path=fill_density_report,
             fill_coverage_path=fill_coverage,
             assembly_drc_exit_code=assembly_drc_exit,

@@ -72,24 +72,15 @@ def test_versions_are_read_as_the_package_validator_reads_them(spec_modules):
             == {repr(v): cfio._parse_contract_version(v) for v in VERSIONS})
 
 
-@pytest.mark.parametrize("fixture, refusal", [
-    ("intm4tm2", None),
-    ("synthetic_carrier", "CARRIER_UNSUPPORTED_TECHNOLOGY"),
-])
-def test_the_conformance_packages_are_read_or_refused_by_carrier_only(
-        fixture, refusal):
-    """The validator accepts both; the export draws only IntM4TM2."""
+@pytest.mark.parametrize("fixture", ["intm4tm2", "synthetic_carrier"])
+def test_the_conformance_packages_are_read(fixture):
+    """The validator accepts both, and so does the export's reader."""
     root = spec_root()
     if root is None:
         pytest.skip("chiplet-spec checkout not found (set CHIPLET_SPEC_ROOT)")
     package_root = os.path.join(root, "conformance", "fixtures",
                                 "technology_package", fixture)
-    if refusal is None:
-        assert read_carrier_package(package_root).id == fixture
-        return
-    with pytest.raises(CarrierPackageRefused) as exc_info:
-        read_carrier_package(package_root)
-    assert _refusal(exc_info) == refusal
+    assert read_carrier_package(package_root).id == fixture
 
 
 def test_the_manifests_the_tests_write_hold_every_required_member(tmp_path):
@@ -181,7 +172,7 @@ MANIFEST_CASES = [
     ({"roles": None}, "PACKAGE_SCHEMA_INVALID"),
     ({"roles": []}, "PACKAGE_SCHEMA_INVALID"),
     ({"id": None}, "PACKAGE_SCHEMA_INVALID"),
-    ({"id": "interposer_x"}, "CARRIER_UNSUPPORTED_TECHNOLOGY"),
+    ({"id": "interposer_x"}, None),
 ]
 MANIFEST_IDS = ["patch", "minor", "major", "no-minor", "number", "schema",
                 "die-role", "die-role-too", "no-roles", "empty-roles", "no-id",
@@ -192,7 +183,7 @@ MANIFEST_IDS = ["patch", "minor", "major", "no-minor", "number", "schema",
 def test_the_manifest_is_read_or_refused(tmp_path, fields, refusal):
     root = _package(tmp_path, **fields)
     if refusal is None:
-        assert read_carrier_package(root).id == "intm4tm2"
+        assert read_carrier_package(root).id == fields.get("id", "intm4tm2")
         return
     with pytest.raises(CarrierPackageRefused) as exc_info:
         read_carrier_package(root)
@@ -202,18 +193,16 @@ def test_the_manifest_is_read_or_refused(tmp_path, fields, refusal):
 @pytest.mark.parametrize("fields, refusal", MANIFEST_CASES, ids=MANIFEST_IDS)
 def test_the_package_validator_refuses_each_manifest_with_the_same_id(
         tmp_path, spec_modules, fields, refusal):
-    """The same table through chiplet-spec's load_manifest, which takes any
-    carrier: only CARRIER_UNSUPPORTED_TECHNOLOGY is the export's own."""
+    """The same table through chiplet-spec's load_manifest."""
     pytest.importorskip("jsonschema")
     _cfio, package = spec_modules
     root = _package(tmp_path, **fields)
-    expected = None if refusal == "CARRIER_UNSUPPORTED_TECHNOLOGY" else refusal
     try:
         package.load_manifest(root, on_warn=lambda text: None)
         got = None
     except package.TechnologyPackageError as exc:
         got = exc.message_id
-    assert got == expected
+    assert got == refusal
 
 
 # ---------------------------------------------------------------------------

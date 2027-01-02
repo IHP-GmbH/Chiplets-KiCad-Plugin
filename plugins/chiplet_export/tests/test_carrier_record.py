@@ -55,14 +55,14 @@ def region(polygons):
 class Case:
     """A design with devices, their record and cells, and the export of them."""
 
-    def __init__(self, tmp_path, package, devices):
+    def __init__(self, tmp_path, package, devices, drawn_from=PACKAGE, library=LIBRARY):
         self.folder, self.package = tmp_path, package
         self.cells, self.record = tmp_path / "cells.gds", tmp_path / "devices.json"
         self.design, self.layout = tmp_path / "design.chiplet", tmp_path / "layout"
         self.layout.mkdir()
         drawn = carrier_devices.device_cells(
-            PACKAGE, [{"id": d[0], "device": d[1], "params": d[2]} for d in devices],
-            self.cells, library=LIBRARY)
+            drawn_from, [{"id": d[0], "device": d[1], "params": d[2]} for d in devices],
+            self.cells, library=library)
         for device, (_, _, _, at, rotation) in zip(drawn["devices"], devices):
             device["placement"] = {"at": at, "rotation": rotation}
         self.data = dict(
@@ -84,7 +84,7 @@ class Case:
     def device(self, ident):
         return next(d for d in self.data["devices"] if d["id"] == ident)
 
-    def run(self, given=True, **options):
+    def run(self, given=True, edit=None, **options):
         self.record.write_text(self.data if isinstance(self.data, str) else json.dumps(self.data))
         self.design.write_text(yaml.safe_dump(self.design_data, sort_keys=False))
         target = self.folder / "out.chiplet"
@@ -95,7 +95,7 @@ class Case:
             options.update(carrier_devices_json=str(self.record), carrier_cells_gds=str(self.cells))
         ok = h.convert_hyp_to_gds(
             "", str(self.layout / "carrier.gds"), LYP,
-            routed_geometry_path=str(stage(self.folder)),
+            routed_geometry_path=str(stage(self.folder, edit)),
             chiplet_file_path=str(target), system_chiplet_path=str(self.design),
             die_outline_exempt=["U1", "U2"], **options)
         return ok
@@ -221,7 +221,7 @@ def test_the_export_leaves_a_device_that_it_would_change_in_its_own_metal(case, 
     notched(device, 0)
     before = metal(device)
     generator.add_carrier_devices(h._carrier_record.Drawing(cells, [
-        ("L1", "DEVICE", db.Trans(200000, 0))]))
+        ("L1", "DEVICE", db.Trans(200000, 0))], {"L1": {}}))
     generator._snap_layout_to_grid()
     generator._heal_notches()
     assert (before ^ metal(layout.cell("DEVICE"))).is_empty()

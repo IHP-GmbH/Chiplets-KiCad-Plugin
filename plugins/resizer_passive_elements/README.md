@@ -34,14 +34,16 @@ directory discoverable by pcbnew; do not copy or symlink the whole repository.
 ### 1. Make the plugin discoverable by pcbnew
 
 Symlink (recommended for development) or copy this plugin directory into the
-KiCad scripting plugins folder. Linux plus KiCad 9.0:
+KiCad scripting plugins folder. On Linux, with the KiCad fork of the ADK,
+[KiCad-ADK-MOD](https://github.com/IHP-GmbH/KiCad-ADK-MOD), whose settings
+folder is `9.99`:
 
 ```bash
 ln -s /path/to/Chiplets-KiCad-Plugin/plugins/resizer_passive_elements \
-      ~/.config/kicad/9.0/scripting/plugins/resizer_passive_elements
+      ~/.config/kicad/9.99/scripting/plugins/resizer_passive_elements
 ```
 
-Windows: `%APPDATA%\kicad\9.0\scripting\plugins\resizer_passive_elements`.
+Windows: `%APPDATA%\kicad\9.99\scripting\plugins\resizer_passive_elements`.
 
 ### 2. Restart pcbnew
 

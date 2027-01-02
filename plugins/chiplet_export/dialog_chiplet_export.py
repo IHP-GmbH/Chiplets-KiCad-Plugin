@@ -346,8 +346,9 @@ class ChipletExportDialog(wx.Dialog):
             "Interposer PDK checkout. Supplies the fab pad openings and the "
             "Cu-pillar placement tooling (bump_mirror). Resolved via "
             "$INTERPOSER_PDK_ROOT, the project text variable, or a sibling "
-            "checkout; override to use another IntM4TM2 checkout (a fork or a "
-            "release tag). A tree that is not IntM4TM2 is refused.")
+            "checkout; override to use another checkout (a fork, a release "
+            "tag, or another carrier whose technology package names its "
+            "routing file).")
         pdk_grid.Add(self._interposer_root_ctrl, 1, wx.EXPAND)
 
         pdk_grid.Add(wx.StaticText(panel, label="Interconnect PDK:"),

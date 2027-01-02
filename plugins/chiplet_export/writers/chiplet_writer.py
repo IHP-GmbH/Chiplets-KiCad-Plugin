@@ -36,14 +36,14 @@ from .intermediate_chiplet import (  # noqa: F401
 # pcbnew-bound module; they stay importable from here.
 if "." in (__package__ or ""):
     from ..die_outline import (  # noqa: F401
-        CMIM, CMIM_MODEL, FIELD as DIE_OUTLINE_LAYER_FIELD, IO_PAD,
+        ARCHIVED_DIE, CMIM, CMIM_MODEL, FIELD as DIE_OUTLINE_LAYER_FIELD, IO_PAD,
         NOT_EMITTED, OUTLINE_DIE, die_role, is_cmim,
     )
     from ..draft_net_names import BoardCarrier, planner_net, read_board_carriers
     from .. import io_pads_manifest as _io_pads_manifest
 else:
     from die_outline import (  # noqa: F401
-        CMIM, CMIM_MODEL, FIELD as DIE_OUTLINE_LAYER_FIELD, IO_PAD,
+        ARCHIVED_DIE, CMIM, CMIM_MODEL, FIELD as DIE_OUTLINE_LAYER_FIELD, IO_PAD,
         NOT_EMITTED, OUTLINE_DIE, die_role, is_cmim,
     )
     from draft_net_names import BoardCarrier, planner_net, read_board_carriers
@@ -432,12 +432,12 @@ def write_cmim_devices_json(board, output_path, skipped=None):
                   % (w_um, l_um, m))
             continue
 
-        # Y is negated for the GDS frame, so the rotation sense flips with it.
-        # A rotated rectangular cap_cmim is real: the PDK's generator emits
-        # CMIM_<w>x<l>um parts, and placing one unrotated draws it 90 degrees
-        # off in the fabrication GDS.
+        # KiCad counts the angle counter-clockwise as seen on the screen, and
+        # the GDS frame (Y up) shows the board as the screen does, so the angle
+        # is taken as it is, like a die's. A rotated rectangular cap_cmim is
+        # real: the PDK's generator emits CMIM_<w>x<l>um parts.
         try:
-            rotation_deg = -float(fp.GetOrientationDegrees()) % 360.0
+            rotation_deg = float(fp.GetOrientationDegrees()) % 360.0
         except Exception:
             rotation_deg = 0.0
 
@@ -673,6 +673,13 @@ def list_die_refs(board):
     """Sorted refs of the board's die footprints (GDS_FILE field present)."""
     return sorted(fp.GetReference() for fp in list(board.Footprints())
                   if _field_text(fp, "GDS_FILE"))
+
+
+def list_flip_chip_refs(board):
+    """Sorted refs of the dies the .chiplet writes as flip chips."""
+    return sorted(fp.GetReference() for fp in list(board.Footprints())
+                  if _field_text(fp, "ORIENTATION") == "flip_chip"
+                  and die_role(fp, pcbnew) in (OUTLINE_DIE, ARCHIVED_DIE))
 
 
 def read_die_connections(board):
@@ -1061,7 +1068,8 @@ def read_board_facts(board, interconnect_manifest=None, export_report=None):
         dies=tuple(dies))
 
 
-def write_chiplet(board, output_path, interconnect_manifest=None, export_report=None):
+def write_chiplet(board, output_path, interconnect_manifest=None, export_report=None,
+                  die_methods=None):
     """Write `board` to `output_path` as an intermediate .chiplet file.
 
     Args:
@@ -1073,6 +1081,10 @@ def write_chiplet(board, output_path, interconnect_manifest=None, export_report=
         export_report: The export report's net names
             (draft_net_names.read_export_report), or None; see
             carrier_identities.
+        die_methods: {ref: method id} of the dies, as the export resolved
+            them; None takes the board's CONNECTION fields. A flip-chip
+            die without one is written without a connection; run_export
+            refuses it before it comes here.
 
     Returns:
         True on success.
@@ -1083,4 +1095,5 @@ def write_chiplet(board, output_path, interconnect_manifest=None, export_report=
     """
     facts = read_board_facts(board, interconnect_manifest, export_report)
     return emit_intermediate_chiplet(
-        facts, output_path, emit_connection_stacks_block(interconnect_manifest))
+        facts, output_path, emit_connection_stacks_block(interconnect_manifest),
+        read_die_connections(board) if die_methods is None else die_methods)

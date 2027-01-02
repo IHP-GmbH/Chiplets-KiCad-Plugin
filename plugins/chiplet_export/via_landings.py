@@ -93,7 +93,19 @@ def named_pads(pads: db.Region,
     return found, rest
 
 
-def _text(landing: Landing, layer: str, other: str, distance: Optional[int],
+def gap(metal: db.Region, other: db.Region, limit: int) -> Optional[int]:
+    """How far apart two regions are: 0 where they touch, None from ``limit``
+    on (all in database units; with a limit of 0 only a touch counts)."""
+    if not (metal.sized(1) & other).is_empty():
+        return 0
+    pairs = metal.separation_check(other, limit, False, db.Metrics.Euclidian) if limit else None
+    if pairs is None or pairs.is_empty():
+        return None
+    # distance() rounds, and the check is strict.
+    return min(limit - 1, *(pair.distance() for pair in pairs.each()))
+
+
+def _text(landing: Landing, layer: str, other: str, distance: int,
           space_um: Optional[float], dbu: float) -> str:
     box = landing.metal[layer].bbox()
     size = (box.width() * dbu, box.height() * dbu)
@@ -101,7 +113,7 @@ def _text(landing: Landing, layer: str, other: str, distance: Optional[int],
                  for drawn, pad in zip(size, landing.pad_um))
     where = ("In the layout, the via of net %s at (%.3f, %.3f) um "
              % (landing.net, landing.x_um, landing.y_um))
-    if distance is None:
+    if not distance:
         what = "touches net %s on %s." % (other, layer)
     else:
         what = ("is %.3f um from net %s on %s, and the interposer PDK asks for "
@@ -171,19 +183,12 @@ def check(landings: List[Landing], metal: Dict[Tuple[str, str], db.Region],
                 if net == landing.net or (other is not None and other < index):
                     continue
                 near.setdefault((net, other), db.Region()).insert(shape.polygon)
-            worst: Dict[str, Optional[int]] = {}
+            worst: Dict[str, int] = {}
             for (net, _other), region in sorted(
                     near.items(), key=lambda kv: (kv[0][0], kv[0][1] or -1)):
-                if not (own.sized(1) & region).is_empty():
-                    worst[net] = None
-                elif limit and worst.get(net, limit) is not None:
-                    pairs = own.separation_check(region, limit, False,
-                                                 db.Metrics.Euclidian)
-                    if not pairs.is_empty():
-                        # distance() rounds, and the check is strict.
-                        gap = min(limit - 1, *(pair.distance()
-                                               for pair in pairs.each()))
-                        worst[net] = min(gap, worst.get(net, limit))
+                distance = gap(own, region, limit)
+                if distance is not None:
+                    worst[net] = min(distance, worst.get(net, distance))
             for net, distance in sorted(worst.items()):
                 faults.append(_text(landing, layer, net, distance, space, dbu))
     if faults:

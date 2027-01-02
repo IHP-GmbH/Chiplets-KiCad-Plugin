@@ -120,7 +120,8 @@ REAL_SIGNATURES = {{
     "write_hyperlynx": str(inspect.signature(hyperlynx_writer.write_hyperlynx)),
 }}
 
-def _fake_write_chiplet(board, output_path, interconnect_manifest=None, export_report=None):
+def _fake_write_chiplet(board, output_path, interconnect_manifest=None, export_report=None,
+                        die_methods=None):
     with open(output_path, "w", encoding="utf-8") as fh:
         fh.write({staged!r})
     return True
@@ -150,6 +151,8 @@ options = orc.ExportOptions(output_dir=OUT, emit_chiplet=True,
 # No project: the text variables read as unset, as on a board without any.
 board = types.SimpleNamespace(GetFileName=lambda: "", Footprints=lambda: [],
     GetProject=lambda: None,
+    GetDesignSettings=lambda: types.SimpleNamespace(
+        GetStackupDescriptor=lambda: types.SimpleNamespace(GetList=list)),
                               GetDrawings=lambda: [], Zones=lambda: [])
 result = orc.run_export(board, options, {plugin_root!r}, on_log=lines.append)
 

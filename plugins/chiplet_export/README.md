@@ -72,12 +72,21 @@ the repository's `LICENSES/Apache-2.0.txt`.
 
 Symlink (recommended for development) or copy this plugin directory
 (`plugins/chiplet_export`, not the whole repo) into the KiCad scripting
-plugins folder. Linux plus KiCad 9.0:
+plugins folder. The whole export was tested, from the command line, in two
+KiCads: the fork of the ADK,
+[KiCad-ADK-MOD](https://github.com/IHP-GmbH/KiCad-ADK-MOD), whose settings
+folder is `9.99`, and the KiCad project's own 10.0.9, whose folder is `10.0`.
+KiCad 9.0.2 cannot read the interposer's board template or the board of the
+reference design. On Linux, with the fork:
 
 ```bash
 ln -s /path/to/Chiplets-KiCad-Plugin/plugins/chiplet_export \
-      ~/.config/kicad/9.0/scripting/plugins/chiplet_export
+      ~/.config/kicad/9.99/scripting/plugins/chiplet_export
 ```
+
+KiCad 10 does not give a plugin the board's layer stack, so there the export
+reads it from the board file, and the log says so. After a change to the stack,
+save the board before you export it.
 
 ### 2. Set up the worker venv
 
@@ -200,18 +209,21 @@ Machine-readable sidecars land next to each generated GDS:
   chiplet (the PDK-agnostic assembly-DRC contract). A die with a declared
   outline gets that outline, where it lands at any rotation, as its
   boundary; an exempt die gets its placed cell's bounding box over all
-  layers (see *Die outlines*).
-- `<stem>.pillars.json` (schema `adk-pillar-manifest`, version `1.0.0`):
+  layers (see *Die outlines*). A die is drawn at the place recorded here,
+  facing up or down; the manufacturing grid pass does not move it.
+- `<stem>.pillars.json` (schema `adk-pillar-manifest`, version `1.1.0`):
   the as-drawn Cu-pillar/bump centers — one record per placed bump with
   device reference, pin name, connection method, x/y in the canonical
   interposer GDS-bbox-corner frame (the same frame the `.chiplet` die
   positions and io_pads use, so manifest-level checks can compare the two
   sidecars directly; y-up, micrometers, after collision auto-resolve;
   bumps the auto-resolve shifted are flagged `moved_by_auto_resolve`) and
-  the method's body diameter. Written whenever the bump-generation path runs,
-  including runs that place zero bumps (empty `pillars` array). The x/y
-  values are authoritative for manifest-level checks; the GDS remains
-  the fabrication ground truth.
+  the method's body diameter. The export warns of every bump the
+  auto-resolve shifted, by die and pad, and says how many it put on the
+  manufacturing grid. Written
+  whenever the bump-generation path runs, including runs that place zero
+  bumps (empty `pillars` array). The x/y values are authoritative for
+  manifest-level checks; the GDS remains the fabrication ground truth.
 - `<board>_cupillar_drc.json`: the complete landing DRC report for every
   connection method in the run, Cu pillar and solder bump alike (the file
   name is historical): per-method parameters, per-device results, so
@@ -230,8 +242,14 @@ Machine-readable sidecars land next to each generated GDS:
   hold the SHA-256 of the input and of the interposer GDS, so a file from an
   earlier export can be told apart. Every successful export writes it, also
   one without vias; a refused export writes none.
+- `<board>_net_names.json` (schema `adk-net-names`, version `1.0.0`): how
+  many net names the layout holds, per metal and per kind (`bump`, `io_pad`,
+  `device_terminal`), the number of nets they name and the SHA-256 of the
+  interposer GDS. Written only when a device on the carrier has a terminal on
+  a net; only then does the layout hold such names. Each is a text in the top
+  cell, on the `text` purpose of its metal, with the name the design gives.
 
-Readers of the two manifests and of the via check report exact-match the
+Readers of the two manifests and of the two reports exact-match the
 `version` string; producer and readers are bumped together.
 
 ### The board and its file
@@ -422,18 +440,30 @@ Every export needs the interposer PDK, OpenIntM4TM2 v2026.11 or later
 `.chiplet`'s `attachment_surface_z`) is its `beol.attachment_surface_z_um`,
 read on each run from the stack file its technology package
 (`libs.tech/adk/technology.json`) names; there is no value written from
-memory. The package also names the default layer properties. A package
-whose id is not `intm4tm2`, and a `--system-chiplet` whose interposer
-technology is not `intm4tm2`, are refused (`CARRIER_UNSUPPORTED_TECHNOLOGY`):
-pads and connections still land on IntM4TM2's TopMetal2. Without the PDK, or with a descriptor that does not
-give that key as a number, the export is refused before anything is
-written, and the message names `INTERPOSER_PDK_ROOT` and the key.
+memory. The package also names the default layer properties. Without the PDK,
+or with a descriptor that does not give that key as a number, the export is
+refused before anything is written, and the message names
+`INTERPOSER_PDK_ROOT` and the key.
 
 The via sizes, spaces and enclosures come from the interposer PDK too, from the
 file its DRC decks read
 (`libs.tech/klayout/tech/drc/rule_decks/interposer_tech_default.json`). There
 are no built-in values. The export is refused when a rule is missing, and when
 the SG13G2 `via_stack` cell draws cuts that do not follow these rules.
+
+A carrier other than IntM4TM2 is drawn from its own technology package: the
+metals, the vias and their rules from its routing file, the outline and pad
+mark layers from its default wire-bond profile, and the landing pads as squares
+on its top metal, with the sizes and spaces of the bump method. Still made for
+IntM4TM2 only are the wire-bond pads (`--io-pads`), the seal ring, the metal
+fill with its no-fill regions, and the MIM capacitors: on another carrier each
+of them is refused. So are a package without a routing file, and a
+`--system-chiplet` or `.chiplet` whose interposer technology is not the
+package's, or whose `interposer.adapter` is `intm4tm2`: the board writer puts
+that one there unless the board's text variable `INTERPOSER_ADAPTER` names
+another, and names IntM4TM2 as the technology when the board has the text
+variable `INTERPOSER_LYP`. So is copper on a layer that is none of the
+carrier's metals. Every vertex is on the grid of the routing file. All these refusals start with `CARRIER_UNSUPPORTED_TECHNOLOGY`.
 
 ### Pipeline options
 
@@ -532,7 +562,9 @@ the source of truth.
 **Interconnect method** (`CONNECTION` field). A die left on *(use
 default)* follows the assembly-wide *Connection stack* above; an
 explicit selection gives that die its own connection stack, 3D bodies
-and DRC numbers. A value the current PDK does not declare is kept in the
+and DRC numbers. A flip-chip die needs one of the two: without a method the
+export would draw no pads under it, so it stops before writing anything and
+lists the methods of the interconnect PDK. A value the current PDK does not declare is kept in the
 list rather than dropped, so pointing at another checkout never silently
 rewrites a board's selection.
 
@@ -773,8 +805,9 @@ move that shape inside the outline. The run leaves no GDS or sidecar.
 
 **Plugin not visible under External Plugins**
 
-KiCad scans `~/.config/kicad/9.0/scripting/plugins/` at startup. Verify
-the symlink, then in pcbnew use
+KiCad scans `~/.config/kicad/<version>/scripting/plugins/` at startup, with
+`9.99` for the fork of the ADK and `10.0` for KiCad 10. Verify the symlink,
+then in pcbnew use
 *Tools > External Plugins > Refresh Plugins*. If registration failed,
 KiCad's stdout logs the import error.
 
@@ -787,10 +820,12 @@ bounding box. Add an Edge.Cuts polygon enclosing the design and retry.
 **Cu-pillars or solder bumps missing in the chiplet-studio Detailed render**
 
 Landings are generated only when a die has a connection method (set via the
-per-die *Connection* row or the assembly-wide *Connection stack*). Confirm
-the die has a method selected, then re-run. A
+per-die *Connection* row or the assembly-wide *Connection stack*). An export
+of a flip-chip die without one stops; an output written before it did can
+lack them, so select a method and re-run. A
 pre-generated cu-pillar GDS can instead be supplied through the headless
-`ExportOptions.cupillar_gds`.
+`ExportOptions.cupillar_gds`; the die still needs its method, which the
+`.chiplet` names.
 
 **Run hangs with no log output / dialog freezes**
 
@@ -808,6 +843,7 @@ plugins/chiplet_export/
 ├── CLI.md                     chiplet-export reference
 ├── dialog_chiplet_export.py   wxPython dialog (options + log)
 ├── writers/
+│   ├── board_stackup.py       The board's layer stack, from KiCad or the board file
 │   ├── chiplet_writer.py      Python port of export_chiplet.cpp
 │   ├── connection_stacks.py   Connection-stack ids + interconnect validation
 │   └── hyperlynx_writer.py    Python port of export_hyperlynx.cpp
@@ -825,11 +861,19 @@ plugins/chiplet_export/
 │                              .pillars.json sidecars)
 ├── die_outline_gds.py         Die outline read from each die's GDS
 │                              (worker side, klayout.db)
+├── carrier_tables.py          Metals, vias and layers of a carrier other than
+│                              IntM4TM2, read from its technology package
+├── carrier_pads.py            Landing pads of such a carrier, drawn from the
+│                              numbers of the bump method (klayout.db)
 ├── carrier_devices.py         Cells of the carrier's devices, drawn by the
 │                              package's own library, and their geometry
 │                              (starts a child of its own, klayout.db)
 ├── carrier_record.py          The drawn devices of a carrier, checked before
 │                              the export places them (--carrier-devices)
+├── net_names.py               The design's net names as texts on the
+│                              carrier's metal (--bumps)
+├── device_metal.py            Wires and vias held against the metal of the
+│                              carrier's devices
 ├── die_layouts.py             Full die layouts sidecar and frame check
 │                              (worker side, --die-layouts)
 ├── technology_overlay.py      Technology ids from the System .chiplet
@@ -966,8 +1010,9 @@ the two pad parameters `passivation_opening_um` and `pad_metal_enclosure_um`
 (version 1: `passiv_opening_um` and `tm2_enclosure_um`; a record never holds
 both), and has no `carrier.kicad_layer` when the technology package has no
 KiCad view; the board path refuses such a record by name, since it has no
-KiCad layer to put the landing on. The plugin draws a layout for IntM4TM2
-only, with circular landings on TopMetal2, whatever the version. Their electrical
+KiCad layer to put the landing on. On IntM4TM2 the plugin draws circular
+landings on TopMetal2, whatever the version; on another carrier, squares on the
+top metal of its package. Their electrical
 KiCad pads represent **carrier landings**, sized by the selected interconnect
 manifest's passivation opening plus twice its metal enclosure. Die pin openings
 are separate, non-electrical F.Fab artwork. Equal layer names in different dies
@@ -1008,8 +1053,8 @@ is then passed to the worker. Check the board's copper layer names and selected
 LYP when this check fails; changing a KiCad layer's name does not change its
 internal layer identifier. Unmarked exports retain the existing layer policy.
 
-The supported fabrication profile is circular TopMetal2 landings on the
-IntM4TM2 interposer, mapped to the canonical KiCad copper layer recorded by
+On the IntM4TM2 interposer the supported fabrication profile is circular
+TopMetal2 landings, mapped to the canonical KiCad copper layer recorded by
 the producer. A version 2 record names its metal rather than assuming
 TopMetal2; on the routed path that metal must be the routed stack's top metal,
 the one every carrier pad lands on, and resolve in the selected LYP. The record's anchor

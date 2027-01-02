@@ -27,7 +27,7 @@ from pathlib import Path
 
 WORKER_ENV_VAR = "KICAD_CHIPLET_PYTHON"
 ADK_ROOT_ENV_VAR = "ADK_ROOT"
-PROBE_TIMEOUT_SECONDS = 10
+PROBE_TIMEOUT_SECONDS = 60
 
 
 class DiscoveryError(Exception):
@@ -51,7 +51,11 @@ def _is_executable(path):
 
 
 def _probe_imports(python_path):
-    """Return True if `python_path` can import klayout and yaml."""
+    """Return True if `python_path` can import klayout and yaml.
+
+    Raises WorkerPythonNotFoundError if it gives no answer in time: nothing
+    says that such a Python lacks the packages.
+    """
     try:
         result = subprocess.run(
             [str(python_path), "-c", "import klayout.db, yaml"],
@@ -59,7 +63,13 @@ def _probe_imports(python_path):
             capture_output=True,
             timeout=PROBE_TIMEOUT_SECONDS,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        raise WorkerPythonNotFoundError(
+            "%s did not answer within %g s when asked for klayout and yaml. "
+            "The machine may be busy: run again, or name the Python in %s."
+            % (python_path, PROBE_TIMEOUT_SECONDS, WORKER_ENV_VAR)
+        ) from None
+    except OSError:
         return False
     return result.returncode == 0
 
@@ -148,7 +158,8 @@ def find_worker_python(plugin_dir, board=None):
 
     Raises:
         WorkerPythonNotFoundError if no candidate succeeds. The error
-        message describes the recommended venv bootstrap.
+        message describes the recommended venv bootstrap, or says that the
+        PATH python3 did not answer in time.
     """
     plugin_dir = str(Path(plugin_dir).resolve())
     tried = []

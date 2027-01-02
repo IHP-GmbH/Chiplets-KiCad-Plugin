@@ -9,7 +9,7 @@ usage: chiplet-export [-h] --board BOARD [--routed-geometry ROUTED_GEOMETRY]
                       [--nofill-regions NOFILL_REGIONS]
                       [--export-report EXPORT_REPORT]
                       [--die-layouts DIE_LAYOUTS] [--carrier-devices RECORD]
-                      [--carrier-cells GDS]
+                      [--carrier-cells GDS] [--bumps FILE]
 
 Export a chiplet assembly headless (board -> .chiplet + .hyp + GDS + assembly DRC).
 
@@ -45,11 +45,13 @@ options:
                         no interconnect axis). Required with --routed-
                         geometry, empty for none.
   --connection CONNECTION
-                        Connection stack (e.g. cupillar_opt1/2/3). A cupillar
-                        stack or a solder bump auto-generates its landings
-                        from the die pads. A method whose landing the worker
-                        cannot draw (connection_methods.py) is refused before
-                        the export stages anything.
+                        Connection stack (e.g. cupillar_opt1/2/3) for every
+                        die whose CONNECTION field is empty; a flip-chip die
+                        with neither is refused. A cupillar stack or a solder
+                        bump auto-generates its landings from the die pads. A
+                        method whose landing the worker cannot draw
+                        (connection_methods.py) is refused before the export
+                        stages anything.
   --insert-metal-fill   Stamp metal density fill on the interposer GDS via the
                         interposer PDK engine. Needs the PDK fill work and the
                         klayout binary; off by default.
@@ -90,6 +92,9 @@ options:
                         carrier devices of the .chiplet; needs --carrier-cells
   --carrier-cells GDS   the cells that device-geometry wrote with --cells-out;
                         they are placed as they are
+  --bumps FILE          the bumps file of the run, which the routed geometry
+                        binds; needed when a carrier device has a terminal on
+                        a net
 
 exit codes:
   0  the files were written and the assembly DRC PASSED

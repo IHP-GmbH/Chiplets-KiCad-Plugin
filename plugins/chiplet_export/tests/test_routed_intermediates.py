@@ -173,7 +173,8 @@ def test_the_routed_source_writes_the_board_paths_chiplet_under_the_flows_flags(
     source.preflight(manifest_snapshot(), worker_python=lambda: sys.executable)
     path = tmp_path / oracle.CHIPLET
     assert source.write_chiplet(str(path), interconnect_manifest=manifest_snapshot(),
-                                export_report=None)
+                                export_report=None,
+                                die_methods=source.read_die_connections())
     assert_same_bytes(oracle.CHIPLET, oracle.normalise(path.read_bytes(), INPUTS),
                       oracle_bytes(oracle.CHIPLET))
 
